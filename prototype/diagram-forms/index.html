@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway code, not production.
+  Question: Q7 — which "极简图示" form fits Koharu v1's error loop better?
+  Four structurally different takes on one Godot-editor mock: A mind map / B sticky notes + arrows /
+  C 3-panel comic strip / D before-after compare cards. Plus an overview grid.
+  Sub-shape B (throwaway page): single file, open by double-click; switch with ?variant=A|B|C|D|all
+  (+ &theme=light, &mode=open&beat=3 for deep links). No persistence, no build step, no tests.
+  Extra prototype affordances: floating bottom bar switches variant + theme, and the mock controls
+  (beat advance / pause / replay / note / collapse) exercise the real interaction model.
+  Font: LXGW WenKai (OFL) from jsDelivr; falls back to local KaiTi when offline.
+-->
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · Q7 图示形态 · Koharu 小春</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-regular.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-bold.css">
+<style>
+/* ============================================================
+   Tokens — dark / light derive from the same semantic names
+   ============================================================ */
+:root{
+  --hand:"LXGW WenKai","霞鹜文楷","KaiTi","STKaiti","Kaiti SC",cursive;
+  --ui:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,"Courier New",monospace;
+}
+:root[data-theme="dark"]{
+  --bg:#191A17;
+  --ed-base:#252723;
+  --ed-panel:#2B2E29;
+  --ed-panel2:#1E201C;
+  --ed-code:#222420;
+  --ed-line:#383B34;
+  --ed-hover:#31342E;
+  --ed-active:#3B4339;
+  --ui-text:#C4C0B5;
+  --ui-dim:#8A8B80;
+  --ui-faint:#60635A;
+  --ui-key:#C99BB0;
+  --ui-fn:#9DB8C7;
+  --ui-str:#B4C391;
+  --ui-num:#D0A67C;
+  --ui-com:#73776C;
+  --code-text:#C8C4B8;
+  --ink:#E8E4DC;
+  --ink-sub:rgba(232,228,220,.76);
+  --line-ink:#9E9A90;
+  --paper:rgba(57,60,52,.88);
+  --paper-solid:#383B33;
+  --paper-edge:rgba(232,228,220,.34);
+  --shadow:rgba(0,0,0,.42);
+  --error:#CB8170;
+  --error-soft:rgba(203,129,112,.15);
+  --info:#8AA5B5;
+  --info-soft:rgba(138,165,181,.15);
+  --accent:#8FBF7F;
+  --accent-soft:rgba(143,191,127,.16);
+  --sakura:#E8A0A8;
+  --err-row:rgba(203,129,112,.12);
+  --out-bg:#1F211D;
+  --stage-shadow:0 18px 60px rgba(0,0,0,.55);
+  --char-skin:#F0D6C4; --char-hair:#57483F; --char-hair2:#705D52; --char-line:#43362F;
+  --char-cloth:#C9C2AF; --char-cloth2:#ABA491; --char-pad:#F2EAD7;
+}
+:root[data-theme="light"]{
+  --bg:#D7D4CB;
+  --ed-base:#EBE8DF;
+  --ed-panel:#E2DFD5;
+  --ed-panel2:#D8D5CA;
+  --ed-code:#F1EEE5;
+  --ed-line:#C9C5B8;
+  --ed-hover:#DDD9CE;
+  --ed-active:#D2D8CA;
+  --ui-text:#3E3D38;
+  --ui-dim:#75736A;
+  --ui-faint:#9A988E;
+  --ui-key:#9A5E7B;
+  --ui-fn:#3E6D8B;
+  --ui-str:#5E793B;
+  --ui-num:#996A3A;
+  --ui-com:#8E8C80;
+  --code-text:#35342F;
+  --ink:#2E2E2E;
+  --ink-sub:rgba(46,46,46,.72);
+  --line-ink:#7C786E;
+  --paper:rgba(253,250,240,.88);
+  --paper-solid:#FAF6EA;
+  --paper-edge:rgba(46,46,46,.30);
+  --shadow:rgba(70,60,45,.20);
+  --error:#AC5B4B;
+  --error-soft:rgba(172,91,75,.12);
+  --info:#5E7F93;
+  --info-soft:rgba(94,127,147,.13);
+  --accent:#6E9E62;
+  --accent-soft:rgba(110,158,98,.15);
+  --sakura:#E8A0A8;
+  --err-row:rgba(172,91,75,.10);
+  --out-bg:#E6E3D9;
+  --stage-shadow:0 18px 50px rgba(70,58,40,.28);
+  --char-skin:#F0D6C4; --char-hair:#57483F; --char-hair2:#705D52; --char-line:#43362F;
+  --char-cloth:#C9C2AF; --char-cloth2:#ABA491; --char-pad:#F2EAD7;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);font-family:var(--ui);overflow:hidden;transition:background .25s ease;color:var(--ui-text)}
+#app{height:100vh}
+
+/* ============================================================
+   Layout: single stage (scaled) / overview grid
+   ============================================================ */
+.viewport.single{height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:12px 14px 88px}
+#stage-wrap{position:relative;flex:0 0 auto}
+.stage{
+  position:absolute;left:0;top:0;width:1280px;height:760px;transform-origin:top left;
+  background:var(--ed-base);border-radius:10px;overflow:hidden;
+  box-shadow:var(--stage-shadow), 0 0 0 1px var(--ed-line);
+  font-family:var(--ui);color:var(--ui-text);
+}
+.overview{
+  height:100vh;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;
+  gap:14px 18px;padding:10px 24px 78px;
+}
+.ov-cell{
+  display:block;background:none;border:0;padding:0;cursor:pointer;text-align:left;
+  font-family:var(--ui);color:var(--ui-text);
+}
+.ov-cap{height:24px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ui-dim);white-space:nowrap}
+.ov-cap b{color:var(--ink);font-family:var(--hand);font-weight:700;font-size:13.5px}
+.ov-cap .ov-sub{color:var(--ui-faint);font-size:11px;margin-left:2px}
+.ov-frame{position:relative;overflow:hidden;border-radius:8px;box-shadow:0 10px 26px rgba(0,0,0,.35), 0 0 0 1px var(--ed-line);transition:box-shadow .15s ease}
+.ov-frame .stage{border-radius:8px;box-shadow:none}
+.ov-cell:hover .ov-frame{box-shadow:0 10px 26px rgba(0,0,0,.4), 0 0 0 2px var(--accent)}
+
+/* ============================================================
+   Godot editor mock (chrome only — never uses Koharu tokens)
+   ============================================================ */
+.ed-menu{
+  position:absolute;left:0;top:0;right:0;height:30px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 12px;background:var(--ed-panel);border-bottom:1px solid var(--ed-line);
+  font:12px/1 var(--ui);color:var(--ui-dim);z-index:5;
+}
+.em-left{display:flex;align-items:center;gap:15px}
+.em-logo{color:var(--info);font-size:12px}
+.em-center{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:20px;font-size:12px}
+.em-ws{padding:9px 2px;color:var(--ui-dim)}
+.em-ws.on{color:var(--ui-text);box-shadow:inset 0 -2px 0 var(--info)}
+.em-right{display:flex;align-items:center;gap:12px}
+.em-scene{color:var(--ui-faint);margin-right:4px}
+.em-run{color:var(--ui-dim);font-size:11px}
+
+.dock{position:absolute;top:30px;bottom:150px;background:var(--ed-panel);display:flex;flex-direction:column;z-index:4;overflow:hidden}
+.dock-left{left:0;width:184px;border-right:1px solid var(--ed-line)}
+.dock-right{right:0;width:204px;border-left:1px solid var(--ed-line)}
+.dock-tabs{display:flex;gap:2px;padding:5px 8px 0;border-bottom:1px solid var(--ed-line);font-size:11.5px;color:var(--ui-dim);flex:0 0 auto}
+.dock-tabs span{padding:4px 9px 6px;border-radius:4px 4px 0 0;border-bottom:1.5px solid transparent}
+.dock-tabs .on{color:var(--ui-text);border-bottom-color:var(--info)}
+.tree{padding:6px 0;font-size:12px;color:var(--ui-text)}
+.trow{display:flex;align-items:center;gap:5px;height:23px;padding:0 10px;white-space:nowrap}
+.trow .tw{width:10px;color:var(--ui-faint);font-size:9px;flex:0 0 auto}
+.trow .ic{color:var(--ui-faint);font-size:10px;width:11px;text-align:center;flex:0 0 auto}
+.trow .ty{margin-left:auto;color:var(--ui-faint);font-size:10.5px}
+.trow.sel{background:var(--ed-active);box-shadow:inset 2px 0 0 var(--info)}
+.trow.lvl1{padding-left:22px}
+.trow.lvl2{padding-left:37px}
+.dock-sub{margin-top:auto;border-top:1px solid var(--ed-line)}
+.dock-sub .tree{font-size:11.5px}
+.dock-sub .trow{height:21px}
+
+.dock-right .prop-head{padding:9px 12px 7px;border-bottom:1px solid var(--ed-line);display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ui-text)}
+.dock-right .prop-head .ic{color:var(--ui-faint);font-size:10px}
+.dock-right .prop-head .ty{margin-left:auto;color:var(--ui-faint);font-size:10.5px}
+.prop-sec{padding:8px 12px 2px;font-size:10.5px;letter-spacing:.06em;color:var(--ui-faint)}
+.prow{display:flex;align-items:center;gap:6px;padding:2px 12px;font-size:11.5px;color:var(--ui-dim);height:24px}
+.prow .pl{flex:0 0 54px;color:var(--ui-dim)}
+.prow .pv{flex:1;display:flex;gap:5px}
+.pbox{
+  flex:1;height:19px;border:1px solid var(--ed-line);border-radius:3px;background:var(--ed-panel2);
+  font:11px/17px var(--mono);color:var(--ui-text);padding:0 6px;overflow:hidden;white-space:nowrap;
+}
+.pbox.dim{color:var(--ui-faint)}
+
+.ed-center{position:absolute;left:184px;right:204px;top:30px;bottom:150px;background:var(--ed-code);display:flex;flex-direction:column;z-index:2}
+.script-tabs{height:30px;flex:0 0 auto;display:flex;align-items:flex-end;gap:1px;padding:0 8px;background:var(--ed-panel2);border-bottom:1px solid var(--ed-line);font-size:11.5px;color:var(--ui-dim)}
+.stab{padding:5px 12px 6px;display:flex;gap:8px;align-items:center;border-radius:4px 4px 0 0}
+.stab.on{background:var(--ed-code);color:var(--ui-text);border-bottom:1.5px solid var(--info);margin-bottom:-1px}
+.stab .x{color:var(--ui-faint);font-size:10px}
+.breadcrumb{height:24px;flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:11px;color:var(--ui-dim);border-bottom:1px solid var(--ed-line);background:var(--ed-code)}
+.breadcrumb .fn{color:var(--ui-text)}
+.code{flex:1;overflow:hidden;background:var(--ed-code);padding-top:0}
+.cl-row{position:relative;display:flex;height:21px;line-height:21px;font:13px/21px var(--mono);white-space:pre}
+.cl-row .ln{flex:0 0 46px;text-align:right;padding-right:12px;color:var(--ui-faint);font-size:11px;user-select:none}
+.cl-row .lt{flex:1;color:var(--code-text);overflow:visible}
+.cl-row .k{color:var(--ui-key)}
+.cl-row .f{color:var(--ui-fn)}
+.cl-row .s{color:var(--ui-str)}
+.cl-row .n{color:var(--ui-num)}
+.cl-row .d{color:var(--ui-key);opacity:.85}
+.cl-row .t{color:var(--ui-num)}
+.cl-row.err-line{background:var(--err-row);box-shadow:inset 2px 0 0 var(--error)}
+.cl-row.err-line .gutter-err{position:absolute;left:7px;top:0;width:12px;text-align:center;color:var(--error);font-size:10.5px;font-weight:700;font-family:var(--ui)}
+.cl-row.err-line .tok-getchild{text-decoration:underline wavy var(--error) 1.2px;text-underline-offset:3px}
+
+.ed-bottom{position:absolute;left:0;right:0;bottom:0;height:150px;background:var(--out-bg);border-top:1px solid var(--ed-line);display:flex;flex-direction:column;z-index:3}
+.bp-tabs{height:30px;flex:0 0 auto;display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--ed-line);font-size:11.5px;color:var(--ui-dim);background:var(--ed-panel2)}
+.bp-tabs span{padding:4px 10px;border-radius:4px;border-bottom:1.5px solid transparent;margin-top:2px}
+.bp-tabs .on{color:var(--ui-text);border-bottom-color:var(--info)}
+.bp-body{padding:10px 14px;font:12px/1.8 var(--mono);color:var(--ui-dim)}
+.blog{display:flex;gap:8px;align-items:flex-start;white-space:nowrap}
+.sev{flex:0 0 auto;padding:0 5px;border:1px solid var(--error);color:var(--error);border-radius:3px;font-size:10px;line-height:15px;margin-top:4px;background:var(--error-soft)}
+.blog .file{color:var(--info)}
+.blog .msg{color:var(--ui-text)}
+.bsub{padding-left:30px;color:var(--ui-faint);font-size:11px;white-space:nowrap}
+
+/* ============================================================
+   Koharu character placeholder (2D stand-in for the 3D SubViewport idle)
+   ============================================================ */
+.char{position:absolute;right:14px;bottom:2px;width:152px;height:176px;z-index:60;pointer-events:none}
+.char-nudge{width:100%;height:100%;transform-origin:60% 92%}
+.char svg{display:block;overflow:visible;filter:drop-shadow(0 3px 4px rgba(0,0,0,.18))}
+.char-breathe{animation:breathe 4.4s ease-in-out infinite;transform-origin:70% 95%}
+@keyframes breathe{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-2px) scaleY(1.012)}}
+.char-head{animation:headsway 5.6s ease-in-out infinite;transform-origin:78px 108px}
+@keyframes headsway{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-1.6deg)}}
+.char.nudge .char-nudge{animation:nudge 1.25s cubic-bezier(.3,1.25,.45,1) both}
+@keyframes nudge{0%{transform:none}18%{transform:translateY(-7px) rotate(-4deg)}42%{transform:translateY(0) rotate(2.4deg)}62%{transform:translateY(-3px) rotate(-1.6deg)}80%{transform:translateY(0) rotate(.6deg)}100%{transform:none}}
+.spark{opacity:0}
+.char.nudge .spark{animation:sparkle 1.3s ease-out both}
+@keyframes sparkle{0%{opacity:0;transform:translate(-3px,3px)}25%{opacity:1}100%{opacity:0;transform:translate(2px,-4px)}}
+.c-shadow{fill:rgba(0,0,0,.2)}
+.c-skin{fill:var(--char-skin)}
+.c-blush{fill:var(--sakura);opacity:.45}
+.c-line{fill:none;stroke:var(--char-line);stroke-width:1.7;stroke-linecap:round}
+.c-line-soft{fill:none;stroke:var(--char-line);stroke-width:1.2;opacity:.35}
+.c-hair{fill:var(--char-hair)}
+.c-hair2{fill:var(--char-hair2)}
+.c-hairline{fill:none;stroke:var(--char-hair2);stroke-width:1.8;stroke-linecap:round}
+.c-cloth{fill:var(--char-cloth)}
+.c-cloth2{fill:var(--char-cloth2)}
+.c-pad{fill:var(--char-pad);stroke:var(--char-line);stroke-width:1.3}
+.c-pad-spine{fill:none;stroke:var(--char-line);stroke-width:1.1;opacity:.45}
+.c-sprout-stem{fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round}
+.c-sprout{fill:var(--accent)}
+.c-sakura{fill:var(--sakura)}
+.c-sakura-deep{fill:#D98D96}
+.c-ribbon-tail{fill:none;stroke:var(--sakura);stroke-width:3;stroke-linecap:round}
+.c-accent{fill:var(--accent)}
+.c-accent-stroke{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
+
+/* ============================================================
+   Koharu overlay layer (anchored annotations) — uses tokens only
+   ============================================================ */
+.overlay{position:absolute;inset:0;z-index:40;pointer-events:none;font-family:var(--hand)}
+.overlay .hand{font-family:var(--hand);color:var(--ink);letter-spacing:.01em}
+.ink{position:absolute;left:0;top:0;width:1280px;height:760px;pointer-events:none;overflow:visible;z-index:1}
+.ink path{fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ink .path-ink{stroke:var(--line-ink)}
+.ink .path-error{stroke:var(--error)}
+.ink .path-accent{stroke:var(--accent)}
+.ink .path-info{stroke:var(--info)}
+.ink .draw{stroke-dasharray:1;stroke-dashoffset:0}
+.ink [data-from].future{opacity:0}
+.ink [data-from].past{opacity:.55}
+.ink .now .draw{animation:drawIn .55s ease-out both}
+@keyframes drawIn{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+.overlay [data-from]{transition:opacity .25s ease}
+.overlay [data-from].future{opacity:0;visibility:hidden}
+.overlay [data-from].past{opacity:.55}
+.overlay .now.pop{animation:popIn .32s cubic-bezier(.2,.9,.3,1.12) both}
+@keyframes popIn{from{transform:translateY(5px) scale(.975)}to{transform:none}}
+
+.overlay .pop{position:absolute}
+.tick{display:inline-block;flex:0 0 auto;width:8px;height:8px;background:var(--accent);border-radius:50% 0 50% 50%;transform:rotate(-45deg)}
+
+/* first beat + collapsed note near character */
+.first-note{
+  position:absolute;right:178px;bottom:124px;display:flex;align-items:center;gap:7px;
+  font-family:var(--hand);font-size:19px;line-height:1.3;color:var(--ink);white-space:nowrap;
+  pointer-events:auto;cursor:pointer;transform-origin:right bottom;
+}
+.first-note.now{animation:popIn .45s cubic-bezier(.2,.9,.3,1.15) both}
+.first-hint{
+  position:absolute;right:180px;bottom:100px;display:flex;align-items:center;gap:6px;
+  font:12px var(--ui);color:var(--ui-dim);white-space:nowrap;
+  animation:fadeIn .5s ease .25s both;
+}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+kbd{
+  font:11px var(--ui);padding:1px 6px;border:1px solid var(--line-ink);border-radius:4px;
+  color:var(--ink-sub);background:var(--paper);letter-spacing:.02em;
+}
+.noted-dot{color:var(--accent)}
+
+/* ---------- shared controls (beat driver) ---------- */
+.controls{position:absolute;display:flex;align-items:center;gap:5px;pointer-events:auto;z-index:5}
+.ctl{
+  height:26px;padding:0 10px;display:inline-flex;align-items:center;gap:4px;
+  font-family:var(--hand);font-size:13px;line-height:1;color:var(--ink);white-space:nowrap;
+  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:999px;cursor:pointer;
+  box-shadow:1.5px 1.5px 0 var(--shadow);
+  transition:transform .12s ease,border-color .12s ease,background .12s ease,opacity .12s ease;
+}
+.ctl:hover:not(:disabled){border-color:var(--accent);transform:translateY(-1px)}
+.ctl:active:not(:disabled){transform:translateY(0);box-shadow:none}
+.ctl:disabled{opacity:.32;cursor:default;box-shadow:none}
+.ctl.icon{padding:0 8px;font-size:15px;font-family:var(--ui)}
+.ctl.primary{border-color:var(--ink-sub)}
+.ctl.is-on{border-color:var(--accent)}
+.ctl.note-btn.is-noted{border-color:var(--accent);background:var(--accent-soft)}
+.dots{display:flex;align-items:center;gap:5px;height:26px;padding:0 3px}
+.dot{width:8px;height:8px;padding:0;border-radius:50%;border:1.5px solid var(--line-ink);background:transparent;cursor:pointer;transition:all .15s ease}
+.dot.done{background:var(--line-ink)}
+.dot.on{width:11px;height:11px;border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.dot:hover{border-color:var(--accent)}
+
+/* ---------- shared bits ---------- */
+.focus-ring{position:absolute;border:1.5px solid var(--accent);border-radius:10px;background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent-soft);z-index:0}
+.stick{
+  position:absolute;padding:2px 9px;font-family:var(--hand);font-size:12.5px;line-height:1.5;color:var(--ink);
+  background:var(--paper-solid);border:1.5px solid var(--accent);border-radius:999px 999px 999px 4px;
+  box-shadow:1.5px 1.5px 0 var(--shadow);white-space:nowrap;z-index:3;
+}
+.close-note{display:flex;align-items:center;gap:7px;font-size:15.5px;line-height:1.4;white-space:nowrap;color:var(--ink);z-index:3}
+.bookmark{position:absolute;z-index:4;filter:drop-shadow(1px 1.5px 0 var(--shadow));animation:bmIn .35s cubic-bezier(.2,.9,.3,1.25) both}
+@keyframes bmIn{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+.toast{position:absolute;display:flex;align-items:center;gap:6px;font-size:15px;line-height:1.4;color:var(--ink);white-space:nowrap;z-index:4;animation:popIn .3s ease both}
+/* current-beat refocus: a past element that is the subject of the current beat stays full strength */
+.overlay .past.refocus{opacity:1}
+/* current-beat accent focus (one accent token only) */
+.overlay .mm-bnum.now{border-color:var(--accent);background:var(--accent-soft)}
+.overlay .mm-node.now{box-shadow:2px 2px 0 var(--shadow),0 0 0 2px var(--accent-soft)}
+.overlay .comic-frame.now{border-color:var(--accent);box-shadow:2px 2px 0 var(--shadow),0 0 0 2px var(--accent-soft)}
+.overlay .comic-frame.now .cf-num{border-color:var(--accent);background:var(--accent-soft)}
+.overlay .dcard.now{border-color:var(--accent)}
+
+/* ---------- Variant A: mind map ---------- */
+.mm-node{
+  position:absolute;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:0 12px 0 14px;
+  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:9px 11px 8px 10px;
+  box-shadow:2px 2px 0 var(--shadow);z-index:2;
+}
+.mm-node::before{content:"";position:absolute;left:-1.5px;top:11px;bottom:11px;width:3px;border-radius:2px;background:var(--error)}
+.mm-kicker{font:600 9.5px var(--ui);letter-spacing:.14em;color:var(--ui-dim)}
+.mm-name{font-family:var(--hand);font-size:21px;line-height:1.15;color:var(--ink)}
+.mm-mono{font:11px/1.3 var(--mono);color:var(--ink-sub)}
+.mm-mono b{color:var(--error);font-weight:700}
+.mm-anchor{font-size:14.5px;line-height:1.3;white-space:nowrap;color:var(--ink)}
+.mm-bnum{
+  width:22px;height:22px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--hand);font-size:13px;line-height:1;color:var(--ink);
+  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:50%;
+  box-shadow:1.5px 1.5px 0 var(--shadow);z-index:3;
+}
+.mm-branch{display:flex;flex-direction:column;gap:1px;white-space:nowrap;z-index:2}
+.mm-bt{font-size:17px;line-height:1.35;color:var(--ink)}
+.mm-bs{font-size:12.5px;line-height:1.45;color:var(--ink-sub);opacity:.85}
+
+/* ---------- Variant B: sticky notes ---------- */
+.sticky{
+  position:absolute;padding:11px 13px 11px;z-index:2;
+  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:4px 9px 6px 8px;
+  box-shadow:2.5px 3px 0 var(--shadow);
+}
+.sticky::after{
+  content:"";position:absolute;top:-1.5px;right:-1.5px;width:0;height:0;
+  border-style:solid;border-width:0 14px 14px 0;
+  border-color:transparent var(--sakura) transparent transparent;opacity:.92;
+}
+.st-kicker{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.4;color:var(--ink-sub)}
+.st-main{font-size:17.5px;line-height:1.45;color:var(--ink);margin-top:2px}
+.st-sub{font-size:13.5px;line-height:1.5;color:var(--ink-sub);margin-top:2px}
+.st-code{font-family:var(--mono);font-size:12.5px;line-height:25px;letter-spacing:-.01em}
+.st-code .st-str{color:var(--ink)}
+
+/* ---------- Variant C: 3-frame comic strip ---------- */
+.comic-frame{
+  position:absolute;z-index:2;background:var(--paper);border:1.5px solid var(--line-ink);
+  border-radius:8px 9px 7px 10px;box-shadow:2px 2px 0 var(--shadow);
+}
+.cf-num{
+  position:absolute;left:-8px;top:-9px;width:20px;height:20px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--hand);font-size:12.5px;line-height:1;color:var(--ink);
+  background:var(--paper-solid);border:1.5px solid var(--line-ink);border-radius:50%;
+  box-shadow:1.5px 1.5px 0 var(--shadow);
+}
+.cf-head{font:600 10.5px var(--ui);letter-spacing:.1em;color:var(--ui-dim);padding:8px 10px 5px}
+.cf-num + .cf-head{border-bottom:1px dashed var(--paper-edge);margin:0 8px;padding:9px 2px 5px}
+.cf-tree{padding:7px 9px;font-family:var(--hand);font-size:13.5px;line-height:1.55;color:var(--ink)}
+.ct-row{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.ct-row.root{font-weight:700}
+.ct-row.child{padding-left:13px}
+.ct-tw{color:var(--ink-sub);font-size:11px}
+.ct-dot{width:5px;height:5px;border-radius:50%;border:1.2px solid var(--line-ink);display:inline-block;flex:0 0 auto}
+.ct-row.missing{
+  margin-top:3px;padding:0 4px 0 6px;color:var(--error);border:1.3px dashed var(--error);border-radius:4px;
+  font-size:13px;line-height:1.55;
+}
+.ct-q{font-style:normal;font-weight:700;font-size:12px}
+.cf-code{padding:12px 9px 0;font:10px/1.65 var(--mono);color:var(--code-text);white-space:pre}
+.cf-fn{color:var(--ui-fn)}
+.cf-str{color:var(--ui-str)}
+.cf-obj{color:var(--ui-num)}
+.cf-num2{color:var(--ui-num)}
+.cf-res{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:9px}
+.cf-arrow{color:var(--ink-sub);font-size:14px;line-height:1;font-family:var(--ui)}
+.cf-null{font-family:var(--hand);font-size:14px;line-height:1.3;color:var(--error);border:1.5px dashed var(--error);border-radius:5px;padding:1px 7px;white-space:nowrap}
+.cf-cross{color:var(--error);font:700 13px var(--ui);line-height:1}
+.comic-cap{position:absolute;text-align:center;z-index:2;white-space:nowrap}
+.comic-cap .cap-main{font-family:var(--hand);font-size:15px;line-height:1.45;color:var(--ink)}
+.comic-cap .cap-sub{font-family:var(--hand);font-size:12.5px;line-height:1.5;color:var(--ink-sub);margin-top:1px}
+.gap-lab{display:block;text-align:center;font-family:var(--hand);font-size:11.5px;line-height:16px;color:var(--ink-sub);z-index:3}
+
+/* ---------- Variant D: compare cards ---------- */
+.dcard{
+  position:absolute;z-index:2;padding:10px 10px 10px;
+  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:9px 10px 8px 9px;
+  box-shadow:2.5px 3px 0 var(--shadow);
+}
+.dcard-head{height:20px;display:flex;align-items:center;margin-bottom:7px}
+.tagchip{
+  display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;
+  font-family:var(--hand);font-size:12.5px;line-height:1;border:1.5px solid var(--line-ink);color:var(--ink);
+  background:transparent;white-space:nowrap;
+}
+.tagchip.chip-error{border-color:var(--error);color:var(--error);background:var(--error-soft)}
+.tagchip.chip-info{border-color:var(--info);color:var(--info);background:var(--info-soft)}
+.dcard-code{padding:2px 0 2px;font:9.5px/16px var(--mono);color:var(--code-text);white-space:pre;letter-spacing:-.01em}
+.dcard-code .cl{height:16px;overflow:visible}
+.dcard-code .c-com{color:var(--ui-com)}
+.dcard-code .c-str{color:var(--ui-str)}
+.dcard-foot{margin-top:8px;font-family:var(--hand);font-size:13px;line-height:19px;color:var(--ink);white-space:nowrap}
+.dcard-foot.ft-error{color:var(--error)}
+.diff-mark{border-radius:2px;padding:0 1px}
+.diff-mark.lit{background:var(--accent-soft);box-shadow:0 1.5px 0 var(--accent)}
+.diff-mark.focus{animation:markPop .45s ease both}
+@keyframes markPop{0%{background:transparent;box-shadow:none}100%{background:var(--accent-soft);box-shadow:0 1.5px 0 var(--accent)}}
+.diff-here{font-size:17px;line-height:1.2;color:var(--accent);white-space:nowrap;text-align:center;width:56px;z-index:3}
+
+/* ============================================================
+   Prototype switcher bar (fixed, always dark — clearly not the design)
+   ============================================================ */
+.proto-bar{
+  position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:999;
+  display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;
+  background:rgba(16,17,15,.93);color:#EDEAE2;border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 12px 34px rgba(0,0,0,.5);font:12px/1 var(--ui);white-space:nowrap;
+}
+.ptag{
+  font:600 9px var(--ui);letter-spacing:.16em;color:#8FBF7F;border:1px solid rgba(143,191,127,.55);
+  padding:3px 6px;border-radius:4px;margin-right:4px;
+}
+.parrow{
+  width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:transparent;
+  color:#EDEAE2;font:16px/1 var(--ui);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+  transition:background .12s ease,border-color .12s ease;
+}
+.parrow:hover{background:rgba(255,255,255,.10);border-color:rgba(143,191,127,.7)}
+.plabel{min-width:188px;text-align:center;font-size:12.5px;color:#EDEAE2}
+.plabel b{color:#8FBF7F;font-weight:700;margin-right:3px}
+.psep{width:1px;height:18px;background:rgba(255,255,255,.16);margin:0 5px}
+.ppicks{display:flex;gap:3px}
+.ppick{
+  min-width:24px;height:24px;padding:0 6px;border-radius:6px;border:1px solid transparent;background:transparent;
+  color:#B9B6AC;font:600 11.5px var(--ui);cursor:pointer;transition:all .12s ease;
+}
+.ppick:hover{color:#EDEAE2;background:rgba(255,255,255,.07)}
+.ppick.on{color:#191A17;background:#8FBF7F;border-color:#8FBF7F}
+.pbtn{
+  height:26px;padding:0 11px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:transparent;
+  color:#EDEAE2;font:12px var(--ui);cursor:pointer;transition:background .12s ease,border-color .12s ease;
+}
+.pbtn:hover{background:rgba(255,255,255,.08);border-color:rgba(143,191,127,.7)}
+@media (max-width:1120px){
+  .plabel{min-width:140px}
+  .ppicks{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div class="proto-bar" id="proto-bar">
+  <span class="ptag">PROTOTYPE</span>
+  <button class="parrow" data-action="cycle" data-dir="-1" title="上一个形态（←）">‹</button>
+  <span class="plabel"></span>
+  <button class="parrow" data-action="cycle" data-dir="1" title="下一个形态（→）">›</button>
+  <span class="psep"></span>
+  <span class="ppicks">
+    <button class="ppick" data-action="pick" data-variant="A" title="A · 三分支思维导图">A</button>
+    <button class="ppick" data-action="pick" data-variant="B" title="B · 便利贴 + 箭头">B</button>
+    <button class="ppick" data-action="pick" data-variant="C" title="C · 三步小漫画">C</button>
+    <button class="ppick" data-action="pick" data-variant="D" title="D · 对比卡">D</button>
+    <button class="ppick" data-action="pick" data-variant="all" title="四形并排对比">⊞</button>
+  </span>
+  <span class="psep"></span>
+  <button class="pbtn theme-btn" data-action="toggle-theme" title="切换模拟的 Godot 编辑器主题">主题：深色</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================================================
+   Config & state
+   ============================================================ */
+const ORDER = ['A','B','C','D','all'];
+const VARIANTS = {
+  A: {key:'A', name:'三分支思维导图', sub:'中心=错误类型 · 三分支=可能方向 · 当前卡点高亮', beats:5},
+  B: {key:'B', name:'便利贴 + 箭头',   sub:'便签贴着报错行长出来，一两行字', beats:4},
+  C: {key:'C', name:'三步小漫画',     sub:'横向三格线框 + 箭头 + 短注', beats:4},
+  D: {key:'D', name:'对比卡',         sub:'左「现在这样」右「应该这样」，中间「差在这」', beats:4},
+  all:{key:'all', name:'四形并排',     sub:'四种形态同屏对比', beats:1}
+};
+
+const q = new URLSearchParams(location.search);
+const qv = (q.get('variant') || 'A');
+const state = {
+  variant: VARIANTS[qv] ? (qv === 'all' ? 'all' : qv.toUpperCase()) : 'A',
+  theme: q.get('theme') === 'light' ? 'light' : 'dark',
+  mode: ['first','open','collapsed'].includes(q.get('mode')) ? q.get('mode') : 'first',
+  beat: Math.max(0, parseInt(q.get('beat') || '0', 10) || 0),
+  auto: false,
+  noted: q.get('noted') === '1'
+};
+
+const app = document.getElementById('app');
+const bar = document.getElementById('proto-bar');
+let currentStage = null;
+let timer = null;
+
+function beatsOf(key){ return VARIANTS[key || state.variant].beats; }
+function clampFor(key, b){ return Math.max(0, Math.min(b, VARIANTS[key].beats - 1)); }
+
+/* ============================================================
+   Small helpers
+   ============================================================ */
+const r1 = n => Math.round(n * 10) / 10;
+
+function arrowPath(x1, y1, cx, cy, x2, y2, cls = 'path-ink'){
+  const ang = Math.atan2(y2 - cy, x2 - cx), L = 9.5, sp = 0.52;
+  const a = [x2 - L * Math.cos(ang - sp), y2 - L * Math.sin(ang - sp)];
+  const b = [x2 - L * Math.cos(ang + sp), y2 - L * Math.sin(ang + sp)];
+  return `<path class="draw ${cls}" pathLength="1" d="M${r1(x1)},${r1(y1)} Q${r1(cx)},${r1(cy)} ${r1(x2)},${r1(y2)}"/>`
+       + `<path class="head ${cls}" d="M${r1(a[0])},${r1(a[1])} L${r1(x2)},${r1(y2)} L${r1(b[0])},${r1(b[1])}"/>`;
+}
+function svgWrap(inner){
+  return `<svg class="ink" viewBox="0 0 1280 760" width="1280" height="760" aria-hidden="true">${inner}</svg>`;
+}
+/* element geometry in 1280x760 stage coordinates (works while stage is CSS-scaled) */
+function geom(stage, sel){
+  const el = stage.querySelector(sel);
+  if(!el) return {x:0,y:0,w:0,h:0,l:0,r:0,t:0,b:0,cx:0,cy:0};
+  const sr = stage.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const s = sr.width / 1280 || 1;
+  const x = (r.left - sr.left) / s, y = (r.top - sr.top) / s, w = r.width / s, h = r.height / s;
+  return {x,y,w,h,l:x,r:x+w,t:y,b:y+h,cx:x+w/2,cy:y+h/2};
+}
+
+/* ============================================================
+   Editor mock chrome
+   ============================================================ */
+function chromeHTML(){
+  const rows = [
+    [31, `<span class="k">extends</span> Node2D`],
+    [32, ``],
+    [33, `<span class="k">const</span> PET_SCENE := preload(<span class="s">"res://scenes/pet.tscn"</span>)`],
+    [34, `<span class="d">@onready</span> <span class="k">var</span> slots: Node2D = <span class="n">$Slots</span>`],
+    [35, `<span class="d">@onready</span> <span class="k">var</span> label: Label = <span class="n">$HUD/Count</span>`],
+    [36, ``],
+    [37, `<span class="k">func</span> <span class="f">_ready</span>() -&gt; <span class="t">void</span>:`],
+    [38, `    <span class="n">$SpawnTimer</span>.timeout.connect(<span class="f">_on_spawn</span>)`],
+    [39, ``],
+    [40, `<span class="k">func</span> <span class="f">_on_spawn</span>() -&gt; <span class="t">void</span>:`],
+    [41, `    <span class="k">var</span> target := slots.<span class="f tok-getnode">get_node_or_null</span>(<span class="s tok-pot">"Pot"</span>)`],
+    [42, `    <span class="k">var</span> card := <span class="tok-target">target</span>.<span class="f tok-getchild">get_child</span>(<span class="n">0</span>)`, true],
+    [43, `    <span class="k">var</span> pet := PET_SCENE.<span class="f">instantiate</span>()`],
+    [44, `    target.<span class="f">add_child</span>(pet)`],
+    [45, `    card.text = <span class="s">"新芽 +1"</span>`],
+    [46, `    label.text = <span class="f">str</span>(<span class="f">int</span>(label.text) + <span class="n">1</span>)`],
+    [47, ``],
+    [48, ``],
+    [49, `<span class="k">func</span> <span class="f">_on_pet_tapped</span>(which: <span class="t">int</span>) -&gt; <span class="t">void</span>:`],
+    [50, `    <span class="k">var</span> pot := slots.<span class="f">get_child</span>(which)`],
+    [51, `    pot.modulate = Color(<span class="n">1</span>, <span class="n">1</span>, <span class="n">1</span>, <span class="n">0.8</span>)`],
+    [52, ``],
+    [53, `<span class="k">func</span> <span class="f">_on_shop_closed</span>() -&gt; <span class="t">void</span>:`],
+    [54, `    <span class="f">set_process</span>(<span class="k">true</span>)`],
+    [55, `    <span class="f">queue_redraw</span>()`]
+  ];
+  const codeRows = rows.map(([n, html, err]) =>
+    `<div class="cl-row${err ? ' err-line' : ''}">${err ? '<span class="gutter-err">✕</span>' : ''}<span class="ln">${n}</span><span class="lt">${html}</span></div>`
+  ).join('');
+
+  return `
+  <div class="ed-menu">
+    <div class="em-left">
+      <span class="em-logo">◆</span>
+      <span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span>
+    </div>
+    <div class="em-center">
+      <span class="em-ws">2D</span><span class="em-ws">3D</span><span class="em-ws on">脚本</span>
+    </div>
+    <div class="em-right">
+      <span class="em-scene">flower_pot.tscn</span>
+      <span class="em-run">▶</span><span class="em-run">⏸</span><span class="em-run">⏹</span>
+    </div>
+  </div>
+
+  <aside class="dock dock-left">
+    <div class="dock-tabs"><span class="on">场景</span><span>导入</span></div>
+    <div class="tree">
+      <div class="trow"><span class="tw">▾</span><span class="ic">◇</span>Main<span class="ty">Node2D</span></div>
+      <div class="trow lvl1"><span class="tw">▸</span><span class="ic">◇</span>Background</div>
+      <div class="trow lvl1 sel"><span class="tw">▾</span><span class="ic">◇</span>Slots<span class="ty">Node2D</span></div>
+      <div class="trow lvl2"><span class="tw"></span><span class="ic">◦</span>Pot_01</div>
+      <div class="trow lvl2"><span class="tw"></span><span class="ic">◦</span>Pot_02</div>
+      <div class="trow lvl1"><span class="tw">▾</span><span class="ic">▣</span>HUD</div>
+      <div class="trow lvl2"><span class="tw"></span><span class="ic">▢</span>Count<span class="ty">Label</span></div>
+      <div class="trow lvl1"><span class="tw">▸</span><span class="ic">◷</span>SpawnTimer<span class="ty">Timer</span></div>
+    </div>
+    <div class="dock-sub">
+      <div class="dock-tabs"><span class="on">文件系统</span></div>
+      <div class="tree">
+        <div class="trow"><span class="tw">▾</span><span class="ic">▰</span>res://</div>
+        <div class="trow lvl1"><span class="tw">▾</span><span class="ic">▰</span>scripts</div>
+        <div class="trow lvl2"><span class="tw"></span><span class="ic">▤</span>flower_pot.gd<span class="ty">●</span></div>
+        <div class="trow lvl2"><span class="tw"></span><span class="ic">▤</span>main.gd</div>
+        <div class="trow lvl1"><span class="tw">▸</span><span class="ic">▰</span>scenes</div>
+        <div class="trow lvl1"><span class="tw">▸</span><span class="ic">▰</span>art</div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="ed-center">
+    <div class="script-tabs">
+      <div class="stab on"><span>flower_pot.gd</span><span class="x">×</span></div>
+      <div class="stab"><span>main.gd</span><span class="x">×</span></div>
+    </div>
+    <div class="breadcrumb"><span>res://scripts</span><span>›</span><span class="fn">flower_pot.gd</span><span>›</span><span>_on_spawn()</span></div>
+    <div class="code">${codeRows}</div>
+  </section>
+
+  <aside class="dock dock-right">
+    <div class="dock-tabs"><span class="on">检查器</span><span>节点</span></div>
+    <div class="prop-head"><span class="ic">◇</span>Slots<span class="ty">Node2D</span></div>
+    <div class="prop-sec">变换</div>
+    <div class="prow"><span class="pl">位置</span><div class="pv"><div class="pbox">x 0.0</div><div class="pbox">y 0.0</div></div></div>
+    <div class="prow"><span class="pl">旋转</span><div class="pv"><div class="pbox">0.0°</div></div></div>
+    <div class="prow"><span class="pl">缩放</span><div class="pv"><div class="pbox">x 1.0</div><div class="pbox">y 1.0</div></div></div>
+    <div class="prop-sec">节点</div>
+    <div class="prow"><span class="pl">子节点</span><div class="pv"><div class="pbox">2</div></div></div>
+    <div class="prow"><span class="pl">场景文件</span><div class="pv"><div class="pbox dim">（内置）</div></div></div>
+    <div class="prop-sec">可见性</div>
+    <div class="prow"><span class="pl">可见</span><div class="pv"><div class="pbox">开</div></div></div>
+    <div class="prow"><span class="pl">调制</span><div class="pv"><div class="pbox">#FFFFFF</div></div></div>
+  </aside>
+
+  <div class="ed-bottom">
+    <div class="bp-tabs"><span class="on">输出</span><span>调试器</span><span>音频</span><span>着色器</span><span>动画</span></div>
+    <div class="bp-body">
+      <div class="blog"><span class="sev">E</span><span><span class="file">res://scripts/flower_pot.gd:42</span> @ <span>_on_spawn()</span>: <span class="msg">Invalid call. Nonexistent function 'get_child' in base 'Nil'.</span></span></div>
+      <div class="bsub">&lt;C++ 错误&gt;  Method/function failed. Returning: Nil</div>
+      <div class="bsub">&lt;堆栈&gt;  flower_pot.gd:42 @ _on_spawn()  ·  SpawnTimer.timeout</div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   Character placeholder (2D standing in for the 3D SubViewport idle)
+   ============================================================ */
+function charHTML(){
+  return `
+  <div class="char" aria-hidden="true">
+    <div class="char-nudge">
+      <svg viewBox="0 0 160 184" width="152" height="176">
+        <g class="char-breathe">
+          <ellipse cx="88" cy="177" rx="54" ry="6" class="c-shadow"/>
+          <path class="c-cloth" d="M38,184 C34,156 42,130 62,118 C74,112 90,110 102,113 C122,118 136,138 138,160 C139,170 138,178 136,184 Z"/>
+          <path class="c-skin" d="M72,98 L71,114 C71,121 87,121 88,114 L88,96 Z"/>
+          <path class="c-cloth2" d="M68,115 C75,126 88,127 97,116 C93,114 89,112 86,110 C80,115 74,116 68,115 Z"/>
+          <path class="c-line-soft" d="M86,118 L84,150"/>
+          <g transform="rotate(-11 42 156)">
+            <rect x="10" y="134" width="64" height="46" rx="3" class="c-pad"/>
+            <path class="c-pad-spine" d="M20,134 L20,180"/>
+            <path class="c-sprout-stem" d="M48,166 C48,158 50,153 55,150"/>
+            <path class="c-sprout" d="M48,160 C42,160 40,156 40,153 C45,153 48,156 48,160 Z"/>
+            <path class="c-sprout" d="M52,156 C53,151 57,149 60,149 C60,153 57,156 52,156 Z"/>
+            <path class="c-sakura" d="M65,134 h7 v13 l-3.5,-3.5 l-3.5,3.5 Z"/>
+          </g>
+          <path class="c-cloth" d="M50,128 C38,138 28,150 22,163 C19,170 27,176 36,170 L64,156 C58,148 55,138 50,128 Z"/>
+          <path class="c-cloth2" d="M27,160 L37,167 L33,173 L23,167 Z" opacity=".6"/>
+          <ellipse cx="62" cy="157" rx="8" ry="5.5" class="c-skin" transform="rotate(-20 62 157)"/>
+          <g class="char-head">
+            <ellipse cx="66" cy="82" rx="17" ry="19" class="c-skin"/>
+            <ellipse cx="55" cy="90.5" rx="4.5" ry="2.4" class="c-blush"/>
+            <path class="c-line" d="M50,84 q4.5,3.4 9,0"/>
+            <path class="c-line" d="M56,95 q2.5,1.6 4.5,0" opacity=".55"/>
+            <path class="c-hair" d="M43,79 C40,51 57,32 83,34 C109,36 122,56 120,85 C119,105 112,122 99,132 C91,127 87,114 85,101 C77,100 68,96 63,89 C57,94 49,90 43,79 Z"/>
+            <path class="c-hair2" d="M46,66 C54,50 76,44 95,53 C85,53 68,57 58,70 Z"/>
+            <path class="c-hairline" d="M53,54 C65,42 86,41 100,49"/>
+            <g class="char-ribbon">
+              <path class="c-ribbon-tail" d="M112,74 C110,86 108,94 103,102"/>
+              <path class="c-ribbon-tail" d="M116,75 C118,87 121,94 126,100"/>
+              <path class="c-sakura" d="M113,63 C103,51 98,58 106,68 C99,72 102,81 114,74 Z"/>
+              <path class="c-sakura" d="M116,67 C127,59 132,66 122,74 C127,83 118,87 113,76 Z"/>
+              <circle cx="114.5" cy="70" r="4.6" class="c-sakura-deep"/>
+            </g>
+            <path class="c-accent" d="M73,52 C75,45 82,43 86,43 C85,49 80,53 73,52 Z"/>
+          </g>
+        </g>
+        <g class="spark">
+          <path class="c-accent-stroke" d="M132,34 l6,-6 M138,46 l8,-2 M124,26 l1,-8"/>
+        </g>
+      </svg>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   First beat / collapsed overlays
+   ============================================================ */
+function firstBeatHTML(){
+  return `
+    <div class="first-note now" data-action="expand" role="button" title="展开图示（空格）">
+      <span class="tick"></span>别急，这个我见过。
+    </div>
+    <div class="first-hint">按 <kbd>空格</kbd> 展开图示</div>`;
+}
+function collapsedHTML(noted){
+  return `
+    <div class="first-note now" data-action="reopen" role="button" title="再展开（空格）">
+      <span class="tick"></span>我在这儿，需要再叫我。
+    </div>
+    <div class="first-hint">按 <kbd>空格</kbd> 再展开${noted ? ' · <span class="noted-dot">已记下 1 条</span>' : ''}</div>`;
+}
+
+/* ============================================================
+   Beat controls (shared by all variants)
+   ============================================================ */
+function controlsHTML(key, o, pos){
+  if(o.mini) return '';
+  const total = VARIANTS[key].beats;
+  const b = Math.max(0, Math.min(o.beat, total - 1));
+  let dots = '';
+  for(let i = 0; i < total; i++){
+    dots += `<button class="dot${i === b ? ' on' : ''}${i < b ? ' done' : ''}" data-action="beat" data-beat="${i}" title="第 ${i + 1} 拍"></button>`;
+  }
+  const nextBtn = b < total - 1
+    ? `<button class="ctl primary" data-action="next" title="下一拍（空格）">下一步 <span style="font-family:var(--ui)">›</span></button>`
+    : `<button class="ctl primary" data-action="replay" title="重播（R）">重播 ↺</button>`;
+  return `
+    <div class="controls" style="left:${pos.left}px;top:${pos.top}px">
+      <button class="ctl icon" data-action="prev" title="上一拍"${b === 0 ? ' disabled' : ''}>‹</button>
+      <div class="dots">${dots}</div>
+      ${nextBtn}
+      <button class="ctl${o.auto ? ' is-on' : ''}" data-action="auto" title="自动推进 / 暂停">${o.auto ? '⏸ 暂停' : '▶ 自动'}</button>
+      <button class="ctl note-btn${o.noted ? ' is-noted' : ''}" data-action="note" title="记下这个疑惑（记忆锚点）">${o.noted ? '✓ 已记下' : '✎ 记下这个疑惑'}</button>
+      <button class="ctl" data-action="collapse" title="收起（Esc）">收起</button>
+    </div>`;
+}
+
+/* ============================================================
+   Variant A — 三分支思维导图
+   ============================================================ */
+function diagramA(stage, o){
+  const GC = geom(stage, '.tok-getchild');
+  const node = {left:636, top:298, w:142, h:66};
+  const nR = node.left + node.w, nMy = node.top + node.h / 2;
+  const cx = 808;
+  const branches = [
+    {y:196, num:'1', t:'还没 add_child', s:'节点还没进场景树'},
+    {y:330, num:'2', t:'名字 / 路径写错', s:'场景里叫 Pot_01、Pot_02'},
+    {y:464, num:'3', t:'已经被释放了', s:'queue_free 之后就是空'}
+  ];
+  let svg = '';
+  svg += `<g data-from="0">${arrowPath(GC.r + 8, GC.cy - 1, 562, 298, node.left - 5, nMy - 3)}</g>`;
+  branches.forEach((b, i) => {
+    const d = `M${nR},${nMy} C${nR + 10},${nMy} ${cx - 22},${b.y} ${cx - 12},${b.y}`;
+    svg += `<g data-from="${i + 1}"><path class="draw path-ink" pathLength="1" d="${d}"/></g>`;
+  });
+
+  const refocus = o.beat === 4;
+  let html = svgWrap(svg);
+  html += `<div class="mm-node pop" data-from="0" style="left:${node.left}px;top:${node.top}px;width:${node.w}px;height:${node.h}px">
+      <span class="mm-kicker">错误类型</span>
+      <span class="mm-name">空实例</span>
+      <span class="mm-mono">target = <b>null</b></span>
+    </div>`;
+  branches.forEach((b, i) => {
+    const rf = (i === 0 && refocus) ? ' refocus' : '';
+    html += `<div class="mm-bnum pop${rf}" data-from="${i + 1}" style="left:${cx - 11}px;top:${b.y - 11}px">${b.num}</div>`;
+    html += `<div class="mm-branch pop${rf}" data-from="${i + 1}" style="left:${cx + 22}px;top:${b.y - 22}px">
+        <div class="mm-bt">${b.t}</div>
+        <div class="mm-bs">${b.s}</div>
+      </div>`;
+  });
+  // beat 5: highlight the step it is stuck on + closing note
+  html += `<div class="focus-ring pop" data-from="4" style="left:784px;top:166px;width:284px;height:62px"></div>`;
+  html += `<div class="stick pop" data-from="4" style="left:956px;top:150px">先看这步</div>`;
+  html += `<div class="close-note pop" data-from="4" style="left:826px;top:508px"><span class="tick"></span>先查第 1 步：加进树了吗？</div>`;
+
+  return {html, controls:{left:610, top:570}, toast:{left:612, top:540}, bookmark:{left:758, top:284}};
+}
+
+/* ============================================================
+   Variant B — 便利贴 + 箭头
+   ============================================================ */
+function diagramB(stage, o){
+  const GC = geom(stage, '.tok-getchild');
+  const POT = geom(stage, '.tok-pot');
+  let svg = '';
+  svg += `<g data-from="0">${arrowPath(GC.r + 8, GC.cy - 6, 552, 272, 624, 172)}</g>`;
+  svg += `<g data-from="1">${arrowPath(POT.r + 6, POT.cy, 678, 270, 784, 292)}</g>`;
+  svg += `<g data-from="2">${arrowPath(842, 338, 862, 350, 874, 369)}</g>`;
+
+  let html = svgWrap(svg);
+  html += `<div class="sticky pop" data-from="0" style="left:628px;top:108px;width:214px;transform:rotate(-1.3deg)">
+      <div class="st-kicker"><span class="tick"></span>先看这里</div>
+      <div class="st-main">target 是空的</div>
+      <div class="st-sub">空的东西取不了 child</div>
+    </div>`;
+  html += `<div class="sticky pop" data-from="1" style="left:788px;top:250px;width:242px;transform:rotate(1.1deg)">
+      <div class="st-kicker"><span class="tick"></span>它去这儿找</div>
+      <div class="st-main st-code">get_node_or_null(<span class="st-str">"Pot"</span>)</div>
+      <div class="st-sub">可场景里只有 Pot_01、Pot_02</div>
+    </div>`;
+  html += `<div class="sticky pop" data-from="2" style="left:700px;top:374px;width:224px;transform:rotate(0.8deg)">
+      <div class="st-kicker"><span class="tick"></span>所以</div>
+      <div class="st-main">名字没对上</div>
+      <div class="st-sub">场景树里没有叫 Pot 的</div>
+    </div>`;
+  html += `<div class="close-note pop" data-from="3" style="left:636px;top:506px"><span class="tick"></span>先去场景树，把名字对上。</div>`;
+
+  return {html, controls:{left:610, top:570}, toast:{left:612, top:540}, bookmark:{left:826, top:100}};
+}
+
+/* ============================================================
+   Variant C — 三步小漫画
+   ============================================================ */
+function diagramC(stage, o){
+  const GC = geom(stage, '.tok-getchild');
+  const fx = [608, 774, 940], fw = 126, fh = 142, ft = 104;
+  let svg = '';
+  svg += `<g data-from="1">${arrowPath(738, 172, 754, 160, 770, 172)}</g>`;
+  svg += `<g data-from="2">${arrowPath(904, 172, 920, 160, 936, 172)}</g>`;
+  svg += `<g data-from="2">${arrowPath(1003, 300, 800, 396, GC.r + 10, GC.cy + 5)}</g>`;
+
+  let html = svgWrap(svg);
+  const frames = [
+    {head:'场景树', body:`
+      <div class="cf-tree">
+        <div class="ct-row root"><span class="ct-tw">▾</span> Slots</div>
+        <div class="ct-row child"><i class="ct-dot"></i> Pot_01</div>
+        <div class="ct-row child"><i class="ct-dot"></i> Pot_02</div>
+        <div class="ct-row child missing"><i class="ct-q">?</i> Pot 不在</div>
+      </div>`},
+    {head:'找节点', body:`
+      <div class="cf-code"><div><span class="cf-fn">get_node_or_null</span></div><div>(<span class="cf-str">"Pot"</span>)</div></div>
+      <div class="cf-res"><span class="cf-arrow">↓</span><span class="cf-null">拿到 null</span></div>`},
+    {head:'取子节点', body:`
+      <div class="cf-code"><div><span class="cf-obj">target</span>.</div><div><span class="cf-fn">get_child</span>(<span class="cf-num2">0</span>)</div></div>
+      <div class="cf-res"><span class="cf-cross">✕</span><span class="cf-null">这里报错</span></div>`}
+  ];
+  const caps = [
+    ['先看场景树', '有 Pot_01、Pot_02'],
+    ['找 "Pot" 没找到', '只拿到一个 null'],
+    ['再取 child', '就报错了']
+  ];
+  frames.forEach((fr, i) => {
+    const x = fx[i];
+    const rf = (i === 0 && o.beat === 3) ? ' refocus' : '';
+    html += `<div class="comic-frame pop${rf}" data-from="${i}" style="left:${x}px;top:${ft}px;width:${fw}px;height:${fh}px">
+        <div class="cf-num">${i + 1}</div>
+        <div class="cf-head">${fr.head}</div>
+        ${fr.body}
+      </div>`;
+    html += `<div class="comic-cap pop${rf}" data-from="${i}" style="left:${x - 16}px;top:${ft + fh + 8}px;width:${fw + 32}px">
+        <div class="cap-main">${caps[i][0]}</div>
+        <div class="cap-sub">${caps[i][1]}</div>
+      </div>`;
+  });
+  html += `<div class="gap-lab pop" data-from="1" style="left:${fx[0] + fw - 2}px;top:182px;width:44px">没找着</div>`;
+  html += `<div class="gap-lab pop" data-from="2" style="left:${fx[1] + fw - 2}px;top:182px;width:44px">拿到空</div>`;
+  // beat 4: the root frame gets the accent focus + closing note
+  html += `<div class="focus-ring pop" data-from="3" style="left:${fx[0] - 6}px;top:${ft - 6}px;width:${fw + 12}px;height:${fh + 12}px"></div>`;
+  html += `<div class="stick pop" data-from="3" style="left:${fx[0] + 30}px;top:${ft - 18}px">根在这儿</div>`;
+  html += `<div class="close-note pop" data-from="3" style="left:630px;top:414px"><span class="tick"></span>先回第 ① 格看看名字。</div>`;
+
+  return {html, controls:{left:616, top:480}, toast:{left:612, top:448}, bookmark:{left:704, top:92}};
+}
+
+/* ============================================================
+   Variant D — 对比卡
+   ============================================================ */
+function diagramD(stage, o){
+  const GC = geom(stage, '.tok-getchild');
+  const top = 150, leftX = 596, rightX = 866, leftW = 200, rightW = 200;
+  const lit = o.beat >= 2, focus = o.beat === 2;
+  const dm = (inner) => `<span class="diff-mark${lit ? ' lit' : ''}${focus ? ' focus' : ''}">${inner}</span>`;
+
+  const leftLines = [
+    `var target := slots`,
+    `&nbsp;&nbsp;&nbsp;&nbsp;.get_node_or_null(${dm('"Pot"')})`,
+    `<span class="c-com"># target == null</span>`,
+    `var card := target.get_child(0)`
+  ];
+  const rightLines = [
+    `var target := slots`,
+    `&nbsp;&nbsp;&nbsp;&nbsp;.get_node_or_null(${dm('"Pot_01"')})`,
+    `${dm('if target == null:')}`,
+    `&nbsp;&nbsp;&nbsp;&nbsp;push_warning(<span class="c-str">"还没放好"</span>)`,
+    `&nbsp;&nbsp;&nbsp;&nbsp;return`,
+    `var card := target.get_child(0)`
+  ];
+
+  let svg = '';
+  svg += `<g data-from="0">${arrowPath(GC.r + 8, GC.cy + 4, 606, 326, 646, top + 141)}</g>`;
+  svg += `<g data-from="2">${arrowPath(828, 214, 814, 205, 800, 209, 'path-accent')}${arrowPath(834, 214, 848, 205, 862, 209, 'path-accent')}</g>`;
+
+  let html = svgWrap(svg);
+  const rfCard = o.beat === 2 ? ' refocus' : '';
+  html += `<div class="dcard pop${rfCard}" data-from="0" style="left:${leftX}px;top:${top}px;width:${leftW}px">
+      <div class="dcard-head"><span class="tagchip chip-error">✕ 现在这样</span></div>
+      <div class="dcard-code">${leftLines.map(l => `<div class="cl">${l}</div>`).join('')}</div>
+      <div class="dcard-foot ft-error">空值取 child，就会报错</div>
+    </div>`;
+  html += `<div class="dcard pop${rfCard}" data-from="1" style="left:${rightX}px;top:${top}px;width:${rightW}px">
+      <div class="dcard-head"><span class="tagchip chip-info">✓ 应该这样</span></div>
+      <div class="dcard-code">${rightLines.map(l => `<div class="cl">${l}</div>`).join('')}</div>
+      <div class="dcard-foot">名字先对上，再拦空值</div>
+    </div>`;
+  html += `<div class="diff-here pop" data-from="2" style="left:805px;top:168px">差在这</div>`;
+  html += `<div class="close-note pop" data-from="3" style="left:628px;top:364px"><span class="tick"></span>先对名字，再拦一下空值。</div>`;
+
+  return {html, controls:{left:612, top:446}, toast:{left:612, top:410}, bookmark:{left:766, top:142}};
+}
+
+const DIAGRAMS = {A: diagramA, B: diagramB, C: diagramC, D: diagramD};
+
+/* ============================================================
+   Overlay paint / stage render
+   ============================================================ */
+function overlayHTML(key, stage, o){
+  if(o.mode === 'first') return firstBeatHTML();
+  if(o.mode === 'collapsed') return collapsedHTML(o.noted);
+  const built = DIAGRAMS[key](stage, o);
+  let html = built.html;
+  if(o.noted){
+    html += `<div class="bookmark" style="left:${built.bookmark.left}px;top:${built.bookmark.top}px" title="已记下疑惑">
+        <svg width="22" height="34" viewBox="0 0 22 34"><path d="M3,2 H19 V32 L11,25.5 L3,32 Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/><path d="M9,12.5 l2.2,2.2 l4,-4.6" fill="none" stroke="var(--paper-solid)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>`;
+    html += `<div class="toast" style="left:${built.toast.left}px;top:${built.toast.top}px"><span class="tick"></span>这个我记下来了，回头一起看。</div>`;
+  }
+  html += controlsHTML(key, o, built.controls);
+  return html;
+}
+
+function buildStage(key, opts){
+  const stage = document.createElement('div');
+  stage.className = `stage mode-${opts.mode}`;
+  stage.dataset.variant = key;
+  stage.innerHTML = chromeHTML() + charHTML() + `<div class="overlay"></div>`;
+  return stage;
+}
+
+function paintOverlay(stage, ov = {}){
+  if(!stage) return;
+  const key = stage.dataset.variant;
+  const mode = ov.mode !== undefined ? ov.mode : state.mode;
+  const beat = ov.beat !== undefined ? ov.beat : state.beat;
+  const noted = ov.noted !== undefined ? ov.noted : state.noted;
+  const auto = ov.auto !== undefined ? ov.auto : state.auto;
+  const mini = !!ov.mini;
+  stage.className = `stage mode-${mode}`;
+  const overlay = stage.querySelector('.overlay');
+  overlay.innerHTML = overlayHTML(key, stage, {mode, beat, noted, auto, mini});
+  overlay.querySelectorAll('[data-from]').forEach(el => {
+    const f = +el.dataset.from;
+    el.classList.toggle('future', f > beat);
+    el.classList.toggle('now', f === beat);
+    el.classList.toggle('past', f < beat);
+  });
+}
+
+function triggerNudge(stage){
+  if(!stage) return;
+  const ch = stage.querySelector('.char');
+  if(!ch) return;
+  ch.classList.remove('nudge');
+  void ch.offsetWidth;
+  ch.classList.add('nudge');
+  clearTimeout(triggerNudge._t);
+  triggerNudge._t = setTimeout(() => ch.classList.remove('nudge'), 1500);
+}
+
+function renderSingle(){
+  state.beat = clampFor(state.variant, state.beat);
+  app.innerHTML = `<div class="viewport single"><div id="stage-wrap"></div></div>`;
+  const wrap = document.getElementById('stage-wrap');
+  const stage = buildStage(state.variant, {mode: state.mode, beat: state.beat, noted: state.noted});
+  wrap.appendChild(stage);
+  currentStage = stage;
+  paintOverlay(stage);
+  fitSingle();
+  if(state.mode === 'first') triggerNudge(stage);
+}
+
+function renderOverview(){
+  currentStage = null;
+  const keys = ['A','B','C','D'];
+  app.innerHTML = `<div class="overview">${keys.map(k => `
+      <div class="ov-cell" role="button" tabindex="0" data-action="open-variant" data-variant="${k}" title="点开看 ${k} 的全尺寸">
+        <div class="ov-cap"><b>${k}</b> ${VARIANTS[k].name}<span class="ov-sub">· ${VARIANTS[k].sub}</span></div>
+        <div class="ov-frame" data-key="${k}"></div>
+      </div>`).join('')}</div>`;
+  keys.forEach(k => {
+    const frame = app.querySelector(`.ov-frame[data-key="${k}"]`);
+    const stage = buildStage(k, {mode:'open', beat: VARIANTS[k].beats - 1, noted:false});
+    frame.appendChild(stage);
+    paintOverlay(stage, {mode:'open', beat: VARIANTS[k].beats - 1, noted:false, auto:false, mini:true});
+  });
+  fitOverview();
+}
+
+/* ============================================================
+   Fitting to viewport
+   ============================================================ */
+function fitSingle(){
+  const wrap = document.getElementById('stage-wrap');
+  if(!wrap) return;
+  const availW = window.innerWidth - 28;
+  const availH = window.innerHeight - 12 - 88;
+  const s = Math.min(availW / 1280, availH / 760, 1.45);
+  const stage = wrap.querySelector('.stage');
+  stage.style.transform = `scale(${s})`;
+  wrap.style.width = (1280 * s) + 'px';
+  wrap.style.height = (760 * s) + 'px';
+}
+function fitOverview(){
+  const cells = [...document.querySelectorAll('.ov-cell')];
+  if(!cells.length) return;
+  const gap = 18, padX = 28, top = 10, bottom = 78, cap = 24, vgap = 14;
+  const cw = (window.innerWidth - padX * 2 - gap) / 2;
+  const ch = (window.innerHeight - top - bottom - vgap) / 2 - cap;
+  const s = Math.max(0.2, Math.min(cw / 1280, ch / 760));
+  cells.forEach(cell => {
+    const frame = cell.querySelector('.ov-frame');
+    const stage = frame.querySelector('.stage');
+    frame.style.width = (1280 * s) + 'px';
+    frame.style.height = (760 * s) + 'px';
+    stage.style.transform = `scale(${s})`;
+    cell.style.width = (1280 * s) + 'px';
+  });
+}
+
+/* ============================================================
+   State transitions
+   ============================================================ */
+function syncURL(){
+  const p = new URLSearchParams();
+  p.set('variant', state.variant);
+  if(state.theme !== 'dark') p.set('theme', state.theme);
+  if(state.variant !== 'all' && state.mode !== 'first'){
+    p.set('mode', state.mode);
+    p.set('beat', String(state.beat));
+  }
+  if(state.noted && state.variant !== 'all') p.set('noted', '1');
+  try{
+    history.replaceState(null, '', location.pathname + '?' + p.toString() + location.hash);
+  }catch(e){ /* file:// in some browsers — URL stays put, prototype still works */ }
+}
+
+function clearTimer(){ if(timer){ clearInterval(timer); timer = null; } }
+function syncTimer(){
+  clearTimer();
+  if(!state.auto || state.variant === 'all' || state.mode !== 'open') return;
+  timer = setInterval(() => {
+    if(state.variant === 'all' || state.mode !== 'open'){ clearTimer(); return; }
+    const total = beatsOf();
+    if(state.beat < total - 1){
+      state.beat++;
+      if(state.beat >= total - 1) state.auto = false;
+      paintOverlay(currentStage);
+      syncURL();
+      if(!state.auto){ clearTimer(); }
+    }
+  }, 2400);
+}
+
+function updateBar(){
+  const label = bar.querySelector('.plabel');
+  if(state.variant === 'all'){
+    label.innerHTML = `<b>并排</b>四种形态对比`;
+  }else{
+    const v = VARIANTS[state.variant];
+    label.innerHTML = `<b>${v.key}</b>${v.name}`;
+  }
+  bar.querySelectorAll('.ppick').forEach(b => b.classList.toggle('on', b.dataset.variant === state.variant));
+  bar.querySelector('.theme-btn').textContent = state.theme === 'dark' ? '主题：深色' : '主题：浅色';
+}
+
+function renderApp(){
+  document.documentElement.dataset.theme = state.theme;
+  if(state.variant === 'all') renderOverview(); else renderSingle();
+  updateBar();
+  syncURL();
+  syncTimer();
+}
+
+function setVariant(key){
+  if(!VARIANTS[key] || key === state.variant) return;
+  state.variant = key;
+  state.auto = false;
+  state.noted = false;
+  if(key !== 'all') state.beat = clampFor(key, state.beat);
+  renderApp();
+}
+function cycleVariant(dir){
+  const i = ORDER.indexOf(state.variant);
+  const next = ORDER[(i + dir + ORDER.length) % ORDER.length];
+  setVariant(next);
+}
+function setMode(mode, beat){
+  if(state.variant === 'all') return;
+  state.mode = mode;
+  if(beat !== undefined) state.beat = beat;
+  if(mode !== 'open') state.auto = false;
+  state.beat = clampFor(state.variant, state.beat);
+  paintOverlay(currentStage);
+  if(mode === 'first') triggerNudge(currentStage);
+  syncURL();
+  syncTimer();
+}
+
+function handleAction(act, el){
+  if(act === 'cycle'){ cycleVariant(+el.dataset.dir); return; }
+  if(act === 'pick'){ setVariant(el.dataset.variant); return; }
+  if(act === 'open-variant'){
+    state.variant = el.dataset.variant;
+    state.mode = 'open'; state.auto = false; state.noted = false;
+    state.beat = beatsOf() - 1;
+    renderApp();
+    return;
+  }
+  if(act === 'toggle-theme'){
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = state.theme;
+    updateBar();
+    syncURL();
+    return;
+  }
+  if(state.variant === 'all') return;
+  switch(act){
+    case 'expand': setMode('open', 0); break;
+    case 'reopen': setMode('open', state.beat); break;
+    case 'collapse': setMode('collapsed'); break;
+    case 'next':
+      if(state.mode !== 'open'){ setMode('open', 0); break; }
+      if(state.beat < beatsOf() - 1){
+        state.beat++;
+        paintOverlay(currentStage);
+        syncURL(); syncTimer();
+      }
+      break;
+    case 'prev':
+      if(state.beat > 0){
+        state.beat--;
+        paintOverlay(currentStage);
+        syncURL(); syncTimer();
+      }
+      break;
+    case 'replay':
+      state.beat = 0; state.auto = false;
+      paintOverlay(currentStage);
+      syncURL(); syncTimer();
+      break;
+    case 'beat':
+      state.beat = clampFor(state.variant, +el.dataset.beat);
+      state.auto = false;
+      paintOverlay(currentStage);
+      syncURL(); syncTimer();
+      break;
+    case 'auto':
+      if(state.mode !== 'open') break;
+      state.auto = !state.auto;
+      if(state.auto && state.beat >= beatsOf() - 1) state.beat = 0;
+      paintOverlay(currentStage);
+      syncURL(); syncTimer();
+      break;
+    case 'note':
+      state.noted = !state.noted;
+      paintOverlay(currentStage);
+      syncURL();
+      break;
+  }
+}
+
+/* ============================================================
+   Events
+   ============================================================ */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]');
+  if(!el || el.disabled) return;
+  handleAction(el.dataset.action, el);
+  if(el.tagName === 'BUTTON') el.blur();
+});
+
+window.addEventListener('keydown', e => {
+  const t = e.target;
+  if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if(e.key === 'ArrowLeft'){ e.preventDefault(); cycleVariant(-1); return; }
+  if(e.key === 'ArrowRight'){ e.preventDefault(); cycleVariant(1); return; }
+  if(e.key === ' ' || e.code === 'Space'){
+    e.preventDefault();
+    if(state.variant === 'all') return;
+    if(state.mode === 'open'){
+      if(state.beat < beatsOf() - 1){
+        state.beat++;
+        paintOverlay(currentStage);
+        syncURL(); syncTimer();
+      }
+    }else{
+      setMode('open', state.mode === 'collapsed' ? state.beat : 0);
+    }
+    return;
+  }
+  if(state.variant === 'all') return;
+  if(e.key === 'r' || e.key === 'R'){
+    if(state.mode === 'open'){
+      state.beat = 0; state.auto = false;
+      paintOverlay(currentStage);
+      syncURL(); syncTimer();
+    }
+  }else if(e.key === 'Escape'){
+    if(state.mode === 'open') setMode('collapsed');
+  }
+});
+
+window.addEventListener('resize', () => {
+  if(state.variant === 'all') fitOverview(); else fitSingle();
+});
+
+/* ============================================================
+   Boot
+   ============================================================ */
+state.beat = clampFor(state.variant === 'all' ? 'A' : state.variant, state.beat);
+renderApp();
+})();
+</script>
+</body>
+</html>
