@@ -36,8 +36,9 @@ var _bridge: KoharuErrorBridge
 var _responder: KoharuErrorResponder
 
 var _diagram_builder: KoharuDiagramBuilder
-## 记忆存储接口（#22 契约）；JSON 实现是 [KoharuNotesStore]，插件只经接口读写。
-var _notes_store: KoharuMemoryStore
+## 记忆存储的本地 JSON 实现；#22 契约是 [KoharuMemoryStore] 接口，记录写入经接口类型调用，
+## 静态路径 / 项目上下文助手取自本实现。
+var _notes_store: KoharuNotesStore
 var _diagram: KoharuDiagramView
 var _diagram_base: Control
 var _diagram_loaded_key: String = ""
@@ -391,7 +392,8 @@ func _on_question_submitted(question: String) -> void:
 	if _notes_store == null:
 		_show_question_save_failed()
 		return
-	var record := _notes_store.add_question(
+	var store: KoharuMemoryStore = _notes_store
+	var record := store.add_question(
 		question,
 		_question_anchor,
 		_question_anchor_type,
@@ -526,7 +528,8 @@ func _on_note_requested() -> void:
 	var theme_id := str(payload_dict.get("theme", ""))
 	var raw_beats: Variant = payload_dict.get("beats", [])
 	var beats: Array = raw_beats if raw_beats is Array else []
-	var record := _notes_store.add_memory_anchor(
+	var store: KoharuMemoryStore = _notes_store
+	var record := store.add_memory_anchor(
 		_last_anchor,
 		theme_id,
 		beats,

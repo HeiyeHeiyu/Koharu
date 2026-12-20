@@ -3,8 +3,8 @@ class_name KoharuMemoryStore
 extends RefCounted
 
 ## 记忆存储接口（纯逻辑，不依赖 EditorPlugin / 场景树）——#22 的存储契约：
-## 疑问记录与记忆锚点都只经本接口读写；v2 用本地 JSON [KoharuNotesStore] 实现，
-## 将来换 SQLite 只换实现。插件只持有本接口类型。
+## 疑问记录与记忆锚点都经本接口读写；v2 用本地 JSON [KoharuNotesStore] 实现，
+## 将来换 SQLite 只换实现。插件的记录写入路径以本接口类型调用。
 ## - [method load]：读取全部记录（v1 旧记录读时归一化为 `memory_anchor`）
 ## - [method save]：把给定记录原子写回（`version: 2`）
 ## - [method add]：追加一条记录并落盘，缺 `id` / `created_at` 时自动补上；失败返回 `{}`
