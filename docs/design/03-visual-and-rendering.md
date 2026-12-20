@@ -61,9 +61,9 @@
 | `TextureRect.modulate` 做主题微调（深色过亮/浅色过暗时整体调明度，不改材质或灯光） | 已定 | spec #1（`TextureRect.modulate` 做主题微调）；票 #2 |
 | 缩放只施加在 `TextureRect` 或 `SubViewportContainer`，不缩放角色根节点或 `Skeleton3D` | 已定 | spec #1（已知坑）；票 #2 验收 |
 | 更新频率分级状态机（idle：`UPDATE_WHEN_VISIBLE` + 10–15fps 低帧；轻动 pointing/reacting：`UPDATE_ALWAYS`，动作结束回 idle；隐藏/折叠：`UPDATE_DISABLED`） | 已定 | spec #1（显式设置状态机 + `_process` 兜底）；票 #2 |
-| speaking（配音播放中）：`UPDATE_ALWAYS` 或按需 `UPDATE_ONCE` | 待定 | #20（v1 不配音、无口型：ADR 0005） |
+| speaking（配音播放中）：`UPDATE_ALWAYS` 或按需 `UPDATE_ONCE` | 已定 | #20 决议：v4 表现力包进预生成配音包与振幅驱动口型；`UPDATE_ALWAYS` / `UPDATE_ONCE` 取哪种属 v4 实现细节；v1–v3 静音、无口型（ADR 0005） |
 | 已知陷阱：`render_target_update_mode` 在 4.3/4.4 某些情况会被重置为 `UPDATE_ALWAYS`；不信任 Inspector 里的值，代码显式设置并在 `_process` 兜底 | 已定 | spec #1（已知坑）；票 #2 验收 |
-| 肉摇与低帧耦合：idle 低帧晃动幅度偏大，可当作「呼吸感」接受；不要为了肉摇把 idle 设成 `UPDATE_ALWAYS` | 待定 | #20（v1 无肉摇：ADR 0005）；见 [05](05-presence-jiggle-voice.md) |
+| 肉摇与低帧耦合：idle 低帧晃动幅度偏大，可当作「呼吸感」接受；不要为了肉摇把 idle 设成 `UPDATE_ALWAYS` | 已定 | #20 决议：v4 表现力包进 SpringBone 肉摇，idle 低帧手感差异接受、不做固定步长解耦；v1–v3 无肉摇（ADR 0005）；见 [05](05-presence-jiggle-voice.md) |
 | 角色资源包 `CharacterPack` 的渲染字段：`subviewport_size`（建议 256×256 或 512×512）、`msaa_level`（2×/4×）、`camera_3d`（独立相机、`current = true`、`cull_mask` 只渲染角色层）、`lighting_preset`、`theme_token_overrides`、`update_state_map` | 已定 | spec #1（契约字段沿用）；票 #2 验收 |
 
 ## 5. 色彩与渲染的交汇
@@ -95,11 +95,11 @@
 | 角落同学/卡片：自定义 `Control` 挂 `EditorInterface.get_base_control()`，定位角落/侧边，监听 `size_changed` 或在 `_process` 重算位置 | 已定 | 角色宿主挂 `base_control` 角落：ADR 0005 / spec #1；具体布局重算方式属实现细节（票 #2） |
 | 卡片/气泡：非模态 `PanelContainer` + `VBoxContainer` 自绘或 `PopupPanel`；**不用 `AcceptDialog` 等模态弹窗** | 已定 | 禁模态：spec #1（User Story 3）；票 #4 验收（禁止模态弹窗、不抢焦点、不阻塞输入） |
 | 图示：`Control` 自绘 + `Tween` / `AnimationPlayer` | 已定 | spec #1（自绘图示层 `Control` 自绘 + `Tween`）；ADR 0007（GDScript 自绘重写）；票 #4 |
-| 动画：`VideoStreamPlayer` 播预渲染循环动画 | 待定 | #20（表现力交付顺序；v1 无动画：ADR 0005） |
-| 配音：`AudioStreamPlayer` 播配音；无音频设备时降级为静默文字 | 待定 | 静默降级为已定口径（地图 #10 Notes）；具体落点 #20；v1 静音（ADR 0005） |
+| 动画：`VideoStreamPlayer` 播预渲染循环动画 | 已被取代 | → #20 决议 / [05 §2](05-presence-jiggle-voice.md)。旧：用 `VideoStreamPlayer` 播预渲染循环动画 → 新：v4 动作库走 2–4 帧循环（`Tween` / `AnimationPlayer` 片段）+ SubViewport 实时肉摇 / 口型；`VideoStreamPlayer` 路线未见采用（v1–v3 无这些表现力：ADR 0005） |
+| 配音：`AudioStreamPlayer` 播配音；无音频设备时降级为静默文字 | 已定 | #20 决议：v4 表现力包进预生成配音 OGG 音频包（`voice_manifest`；无音频设备自动静默降级；整包可替换、可静音）；v1–v3 全程静音（ADR 0005） |
 | `RichTextLabel`（BBCode）做说明文字/富文本足够 | 探索记录 | 技术选项，未见票引用 |
 | 不嵌 WebView，不引 React/Vue 等 Web 前端栈；不做独立桌面窗口作为主前端 | 已定 | 地图 #10（Out of scope：WebView 主前端、独立桌面窗口主前端） |
-| 独立窗口最多用于用户主动触发的「展开大图示 / 长动画」 | 待定（未归类，待确认） | 原始设定里的例外；现行票与地图雾均未提 |
+| 独立窗口最多用于用户主动触发的「展开大图示 / 长动画」 | 已被取代 | → 地图 #10（Out of scope：独立桌面窗口主前端）/ spec #1（Out of Scope）/ spec #21（Out of Scope）。旧：独立窗口最多用于用户主动触发的「展开大图示 / 长动画」→ 新：不采纳为 v1/v2 的主前端（out of scope）；例外留待以后（无票落点） |
 
 ## 8. 开工建议（`2界面.md` §五）
 
