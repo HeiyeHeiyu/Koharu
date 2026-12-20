@@ -109,6 +109,16 @@ func test_character_material_tokens_exist_and_are_opaque() -> void:
 		assert_almost_eq(theme.color(token).a, 1.0, 0.001)
 
 
+func test_shadow_token_is_translucent_and_follows_theme() -> void:
+	var dark := _dark()
+	var light := _light()
+	assert_true(dark.has_token("koharu_shadow"))
+	assert_true(light.has_token("koharu_shadow"))
+	assert_lt(dark.color("koharu_shadow").a, 1.0, "paper shadow stays translucent")
+	assert_lt(light.color("koharu_shadow").a, 1.0)
+	assert_ne(dark.color("koharu_shadow"), light.color("koharu_shadow"), "shadow derives from base_color per theme")
+
+
 func test_overrides_apply_only_to_known_prefixed_color_tokens() -> void:
 	var override_accent := Color("#3366CC")
 	var theme := KoharuTheme.derive(DARK_BASE, EDITOR_ACCENT, {

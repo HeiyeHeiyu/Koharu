@@ -291,6 +291,22 @@ func test_first_beat_note_follows_theme_and_hidden_setting() -> void:
 	assert_false(quiet_corner.is_first_beat_visible(), "presentation while hidden is dropped, not replayed later")
 
 
+func test_corner_message_api_shows_and_clears_without_reacting() -> void:
+	var corner := _mount()
+	corner.set_corner_message("我在这儿，需要再叫我。")
+	assert_true(corner.is_first_beat_visible())
+	assert_eq(corner.first_beat_text(), "我在这儿，需要再叫我。")
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_IDLE, "collapsed message must not nudge")
+	assert_eq(corner.get_stage().render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE)
+	corner.clear_corner_message()
+	assert_false(corner.is_first_beat_visible())
+	corner.set_hidden(true)
+	corner.set_corner_message("我在这儿，需要再叫我。")
+	assert_false(corner.is_first_beat_visible(), "hidden corner keeps messages hidden")
+	corner.set_hidden(false)
+	assert_true(corner.is_first_beat_visible())
+
+
 func test_first_beat_font_names_can_be_replaced() -> void:
 	var corner := KoharuCorner.new()
 	_base.add_child(corner)

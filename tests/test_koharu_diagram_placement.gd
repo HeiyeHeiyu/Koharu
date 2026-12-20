@@ -1,0 +1,81 @@
+extends GutTest
+
+const KoharuDiagramPlacement := preload("res://addons/koharu/core/koharu_diagram_placement.gd")
+
+const BOUNDS := Rect2(0, 0, 1280, 720)
+const DIAGRAM := Vector2(420, 410)
+const CORNER := Rect2(1110, 548, 160, 160)
+
+
+func _place(anchor_rect: Rect2, anchor_known: bool = true, bounds: Rect2 = BOUNDS, corner: Rect2 = CORNER, size: Vector2 = DIAGRAM) -> Dictionary:
+	return KoharuDiagramPlacement.place(size, anchor_known, anchor_rect, corner, bounds)
+
+
+func test_diagram_prefers_right_of_error_line() -> void:
+	var line := Rect2(300, 200, 300, 20)
+	var result := _place(line)
+	var rect: Rect2 = result["rect"]
+	assert_eq(result["side"], "right")
+	assert_eq(rect.position, Vector2(614, 200))
+	assert_false(rect.intersects(line), "must not cover the error line")
+
+
+func test_diagram_flips_to_left_when_no_space_on_right() -> void:
+	var line := Rect2(900, 200, 300, 20)
+	var result := _place(line)
+	var rect: Rect2 = result["rect"]
+	assert_eq(result["side"], "left")
+	assert_lte(rect.end.x, line.position.x, "left placement stays clear of the line")
+	assert_false(rect.intersects(line))
+	assert_gte(rect.position.x, 0.0)
+
+
+func test_diagram_drops_below_then_above_when_sides_are_blocked() -> void:
+	var narrow := Rect2(0, 0, 500, 600)
+	var corner := Rect2(330, 430, 160, 160)
+	var line := Rect2(40, 60, 300, 20)
+	var below := _place(line, true, narrow, corner)
+	assert_eq(below["side"], "below")
+	assert_gte(below["rect"].position.y, line.end.y)
+	assert_false(below["rect"].intersects(line))
+
+	var line_low := Rect2(40, 540, 300, 20)
+	var above := _place(line_low, true, narrow, corner)
+	assert_eq(above["side"], "above")
+	assert_lte(above["rect"].end.y, line_low.position.y)
+	assert_false(above["rect"].intersects(line_low))
+
+
+func test_known_anchor_placement_always_stays_inside_editor_bounds() -> void:
+	for line_pos: Vector2 in [Vector2(20, 20), Vector2(1200, 20), Vector2(20, 660), Vector2(1180, 670), Vector2(640, 360)]:
+		var line := Rect2(line_pos, Vector2(180, 20))
+		var rect: Rect2 = _place(line)["rect"]
+		assert_true(BOUNDS.encloses(rect), "placement %s must stay inside editor bounds: %s" % [str(line_pos), str(rect)])
+		assert_false(rect.intersects(line), "placement %s must not cover the error line" % str(line_pos))
+
+
+func test_unknown_anchor_falls_back_next_to_corner_character() -> void:
+	var result := _place(Rect2(), false)
+	var rect: Rect2 = result["rect"]
+	assert_eq(result["side"], "corner")
+	assert_true(BOUNDS.encloses(rect), "fallback placement stays inside editor bounds")
+	assert_false(rect.intersects(CORNER), "fallback placement does not cover the corner character")
+	assert_lte(rect.end.x, CORNER.position.x, "diagram sits beside the corner character")
+
+
+func test_fallback_is_clamped_inside_small_bounds() -> void:
+	var small := Rect2(0, 0, 820, 520)
+	var corner := Rect2(650, 350, 160, 160)
+	var result := _place(Rect2(), false, small, corner, Vector2(420, 410))
+	var rect: Rect2 = result["rect"]
+	assert_eq(result["side"], "corner")
+	assert_true(small.encloses(rect), "fallback rect must remain within bounds: %s" % str(rect))
+	assert_false(rect.intersects(corner), "fallback avoids covering the character")
+
+
+func test_unknown_anchor_without_corner_still_returns_valid_rect() -> void:
+	var result := _place(Rect2(), false, BOUNDS, Rect2())
+	var rect: Rect2 = result["rect"]
+	assert_eq(result["side"], "corner")
+	assert_true(BOUNDS.encloses(rect))
+	assert_eq(rect.size, DIAGRAM)

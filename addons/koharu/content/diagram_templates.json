@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "themes": {
+    "note": {
+      "id": "note",
+      "label": "便签",
+      "beat_count": 4,
+      "kickers": ["先看这里", "关键线索", "所以"],
+      "categories": {
+        "parse_syntax": [
+          {
+            "id": "beat_1",
+            "focus": "code_token",
+            "code_ref": "error_line",
+            "text": "先看这里。解析器读到这儿，读不下去了。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "sticky_2",
+            "text": "它说：这行本来到这儿该结束了，却多出来一个符号。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "sticky_3",
+            "text": "多半是括号或引号没配对，或者上一行漏了个符号。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先回上一行，把括号和引号补齐。"
+          }
+        ],
+        "undeclared_missing_member": [
+          {
+            "id": "beat_1",
+            "focus": "code_token",
+            "code_ref": "error_line",
+            "text": "先看这里。它不认识这个名字。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "sticky_2",
+            "text": "它去找「{name}」，可在当前作用域里没找到。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "sticky_3",
+            "text": "多半是拼错了，或者还没声明就用了。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先把名字拼对，或者先声明它。"
+          }
+        ],
+        "type_mismatch": [
+          {
+            "id": "beat_1",
+            "focus": "code_token",
+            "code_ref": "error_line",
+            "text": "先看这里。它说两边的类型对不上。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "sticky_2",
+            "text": "左边要的是「{expected}」，右边给的是「{actual}」。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "sticky_3",
+            "text": "要么换值，要么换类型，要么显式转换一下。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先看等号两边的类型。"
+          }
+        ],
+        "call_argument": [
+          {
+            "id": "beat_1",
+            "focus": "code_token",
+            "code_ref": "error_line",
+            "text": "先看这里。它在说这次调用对不上。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "sticky_2",
+            "text": "它要的参数，和你给的对不上：个数或类型。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "sticky_3",
+            "text": "先把调用和函数定义放一起对一遍。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "对一下定义要几个、是什么类型。"
+          }
+        ],
+        "resource_engine": [
+          {
+            "id": "beat_1",
+            "focus": "code_token",
+            "code_ref": "error_line",
+            "text": "先看这里。它在找这个文件，没找到或读不了。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "sticky_2",
+            "text": "先核对路径：拼写、大小写、后缀、在不在 res:// 里。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "sticky_3",
+            "text": "路径没问题的话，看它是不是导入失败了。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先确认文件在不在，再看导入。"
+          }
+        ],
+        "fallback": [
+          {
+            "id": "beat_1",
+            "focus": "code_token",
+            "code_ref": "error_line",
+            "text": "先看这里。它把这处标出来了。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "sticky_2",
+            "text": "读一遍这句报错：说的是哪个文件、哪一行。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "sticky_3",
+            "text": "再看这一行和它上一行在做什么。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先把这条记下来，回头一起看。"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -20,6 +20,7 @@ const TOKEN_WARN := "koharu_warn"
 const TOKEN_INFO := "koharu_info"
 const TOKEN_ACCENT := "koharu_accent"
 const TOKEN_SAKURA := "koharu_sakura"
+const TOKEN_SHADOW := "koharu_shadow"
 
 const TOKEN_CHAR_SKIN := "koharu_char_skin"
 const TOKEN_CHAR_HAIR := "koharu_char_hair"
@@ -92,12 +93,14 @@ func _build(base_color: Color, accent_color: Color, overrides: Dictionary) -> vo
 		_colors[TOKEN_INK] = ink
 		_colors[TOKEN_LINE] = _desaturate(base_color.lerp(ink, 0.5), 0.2)
 		_colors[TOKEN_SURFACE] = Color(base_color.lightened(0.10), SURFACE_ALPHA)
+		_colors[TOKEN_SHADOW] = Color(0.0, 0.0, 0.0, 0.42)
 		_colors.merge(_DARK_SEMANTIC, true)
 	else:
 		var ink := _desaturate(base_color.darkened(0.80), 0.35)
 		_colors[TOKEN_INK] = ink
 		_colors[TOKEN_LINE] = _desaturate(base_color.lerp(ink, 0.55), 0.2)
 		_colors[TOKEN_SURFACE] = Color(base_color.lightened(0.50), SURFACE_ALPHA)
+		_colors[TOKEN_SHADOW] = Color(base_color.darkened(0.55), 0.22)
 		_colors.merge(_LIGHT_SEMANTIC, true)
 
 	_colors.merge(_CHARACTER_PALETTE, true)
@@ -105,7 +108,7 @@ func _build(base_color: Color, accent_color: Color, overrides: Dictionary) -> vo
 
 
 static func is_known_token(token: String) -> bool:
-	if token in [TOKEN_INK, TOKEN_LINE, TOKEN_SURFACE]:
+	if token in [TOKEN_INK, TOKEN_LINE, TOKEN_SURFACE, TOKEN_SHADOW]:
 		return true
 	return _DARK_SEMANTIC.has(token) or _CHARACTER_PALETTE.has(token)
 

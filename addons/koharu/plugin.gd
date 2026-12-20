@@ -5,15 +5,19 @@ extends EditorPlugin
 ##
 ## 启用后：读取编辑器主题 token 与角色资源包（本机用户数据目录优先，其次内置
 ## 占位包），在 `EditorInterface.get_base_control()` 的右下角挂上 [KoharuCorner]，
-## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：命中出场
-## 预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）。
-## 停用时：移除 Logger 钩子、断开设置监听、移除角落控件与 SubViewport，不留残留。
+## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：
+## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；
+## - 按快捷键（默认 Ctrl+Alt+K）在报错行旁展开「便签」4 拍图示，空格/点击下一拍，
+##   自动播放、重播、收起（Esc 或再按快捷键）；定位不到报错行时退到角落小春旁。
+## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留。
 
 const SETTING_VISIBLE := "koharu/character_visible"
 const DEFAULT_VISIBLE := true
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
+
+const COLLAPSED_MESSAGE := "我在这儿，需要再叫我。"
 
 var _corner: KoharuCorner
 var _pack: KoharuCharacterPack
@@ -22,12 +26,19 @@ var _settings: EditorSettings
 var _bridge: KoharuErrorBridge
 var _responder: KoharuErrorResponder
 
+var _diagram_builder: KoharuDiagramBuilder
+var _diagram: KoharuDiagramView
+var _diagram_base: Control
+var _diagram_loaded_ref: String = ""
+var _last_anchor: Dictionary = {}
+
 
 func _enter_tree() -> void:
 	_settings = EditorInterface.get_editor_settings()
 	if _settings == null:
 		push_warning("Koharu: 编辑器设置不可用，跳过插件启动")
 		return
+	_diagram_builder = KoharuDiagramBuilder.new()
 	_ensure_visible_setting()
 	_start_error_capture()
 	_mount_corner()
@@ -40,7 +51,10 @@ func _exit_tree() -> void:
 	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.disconnect(_on_settings_changed)
 	_settings = null
+	_unmount_diagram()
 	_unmount_corner()
+	_diagram_builder = null
+	_last_anchor = {}
 
 
 ## 从编辑器设置派生主题 token；测试可传入带 `has_setting` / `get_setting` 的替身。
@@ -99,10 +113,7 @@ func _mount_corner() -> void:
 	_corner = KoharuCorner.new()
 	_corner.name = "KoharuCorner"
 	base_control.add_child(_corner)
-	var font_names := PackedStringArray()
-	if _responder != null:
-		font_names = _responder.classifier.first_beat_font_names()
-	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), font_names)
+	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names())
 	_corner.set_hidden(not is_character_visible(_settings))
 
 
@@ -115,6 +126,12 @@ func _unmount_corner() -> void:
 			_corner.queue_free()
 		_corner = null
 	_pack = null
+
+
+func _font_names() -> PackedStringArray:
+	if _responder != null:
+		return _responder.classifier.first_beat_font_names()
+	return PackedStringArray()
 
 
 func _start_error_capture() -> void:
@@ -152,14 +169,138 @@ func _process(_delta: float) -> void:
 		_responder.handle_raw_event(raw_event, now)
 
 
-func _on_first_beat_triggered(_anchor: Dictionary) -> void:
+func _on_first_beat_triggered(anchor: Dictionary) -> void:
 	if not _can_present_first_beat() or _responder == null:
 		return
+	_last_anchor = anchor.duplicate(true)
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		# 图示展开时不打断当前节拍（新报错只记下，收起后按冷却再评估由 #8 完善）。
+		return
+	# 新报错命中第一拍：旧图示缓存作废，下次展开从第 1 拍重新讲这条报错。
+	_diagram_loaded_ref = ""
 	_corner.present_first_beat(_responder.first_beat_text(), _responder.first_beat_duration())
 
 
 func _can_present_first_beat() -> bool:
 	return _corner != null and is_instance_valid(_corner) and not _corner.is_hidden()
+
+
+func _input(event: InputEvent) -> void:
+	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
+	var action := KoharuDiagramKeys.action_for(event, diagram_open)
+	match action:
+		KoharuDiagramKeys.ACTION_TOGGLE:
+			if _last_anchor.is_empty():
+				return
+			_toggle_diagram()
+			get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_NEXT:
+			_diagram.next_beat()
+			get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_REPLAY:
+			_diagram.replay()
+			get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_COLLAPSE:
+			_collapse_diagram()
+			get_viewport().set_input_as_handled()
+
+
+func _toggle_diagram() -> void:
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		_collapse_diagram()
+	else:
+		_open_diagram()
+
+
+func _ensure_diagram_view() -> KoharuDiagramView:
+	if _diagram != null and is_instance_valid(_diagram):
+		return _diagram
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return null
+	var theme := derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {})
+	_diagram = KoharuDiagramView.new()
+	_diagram.name = "KoharuDiagram"
+	_diagram.visible = false
+	_diagram_base = base_control
+	base_control.add_child(_diagram)
+	_diagram.setup(theme, _font_names())
+	_diagram.collapse_requested.connect(_collapse_diagram)
+	if not _diagram_base.resized.is_connected(_on_editor_resized):
+		_diagram_base.resized.connect(_on_editor_resized)
+	return _diagram
+
+
+func _open_diagram() -> void:
+	if _last_anchor.is_empty() or _settings == null or _diagram_builder == null:
+		return
+	var view := _ensure_diagram_view()
+	if view == null:
+		return
+	var anchor_ref := KoharuDiagramBuilder.anchor_ref_for(_last_anchor)
+	if _diagram_loaded_ref != anchor_ref:
+		var output := _diagram_builder.build_output(_last_anchor, KoharuDiagramBuilder.DEFAULT_THEME)
+		var theme_id := str(output["payload"]["theme"])
+		view.load_output(output, _diagram_builder.kickers(theme_id))
+		_diagram_loaded_ref = anchor_ref
+	_position_diagram()
+	view.open()
+	if _corner != null and is_instance_valid(_corner):
+		_corner.clear_corner_message()
+
+
+func _collapse_diagram() -> void:
+	if _diagram != null and is_instance_valid(_diagram):
+		_diagram.close()
+	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden():
+		_corner.set_corner_message(COLLAPSED_MESSAGE)
+
+
+func _position_diagram() -> void:
+	if _diagram == null or not is_instance_valid(_diagram):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var location := KoharuScriptLineLocator.locate(_last_anchor, base_control)
+	var bounds := Rect2(Vector2.ZERO, base_control.size)
+	var placement := KoharuDiagramPlacement.place(
+		_diagram.get_diagram_size(),
+		bool(location.get("found", false)),
+		location.get("rect", Rect2()),
+		_corner_rect_in_base(base_control),
+		bounds)
+	var rect: Rect2 = placement["rect"]
+	_diagram.size = _diagram.get_diagram_size()
+	_diagram.position = rect.position
+	_diagram.set_placement_side(str(placement["side"]))
+
+
+func _corner_rect_in_base(base_control: Control) -> Rect2:
+	if _corner == null or not is_instance_valid(_corner):
+		return Rect2()
+	var to_base := base_control.get_global_transform().affine_inverse()
+	return to_base * (_corner.get_global_transform() * Rect2(Vector2.ZERO, _corner.size))
+
+
+func _on_editor_resized() -> void:
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		_position_diagram()
+
+
+func _unmount_diagram() -> void:
+	if _diagram_base != null and is_instance_valid(_diagram_base):
+		if _diagram_base.resized.is_connected(_on_editor_resized):
+			_diagram_base.resized.disconnect(_on_editor_resized)
+	if _diagram != null:
+		if is_instance_valid(_diagram):
+			var parent := _diagram.get_parent()
+			if parent != null:
+				parent.remove_child(_diagram)
+			_diagram.queue_free()
+		_diagram = null
+	_diagram_base = null
+	_diagram_loaded_ref = ""
 
 
 static func _now_seconds() -> float:
@@ -169,5 +310,13 @@ static func _now_seconds() -> float:
 func _on_settings_changed() -> void:
 	if _settings == null or _pack == null or _corner == null or not is_instance_valid(_corner):
 		return
-	_corner.apply_theme(derive_theme(_settings, _pack.theme_token_overrides))
-	_corner.set_hidden(not is_character_visible(_settings))
+	var theme := derive_theme(_settings, _pack.theme_token_overrides)
+	var character_visible := is_character_visible(_settings)
+	_corner.apply_theme(theme)
+	_corner.set_hidden(not character_visible)
+	if _diagram != null and is_instance_valid(_diagram):
+		_diagram.apply_theme(theme)
+		if not character_visible and _diagram.visible:
+			_collapse_diagram()
+		elif _diagram.visible:
+			_position_diagram()

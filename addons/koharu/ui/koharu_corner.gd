@@ -129,10 +129,24 @@ func react(duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
 func present_first_beat(text: String, duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
 	if _machine == null or is_hidden():
 		return
+	set_corner_message(text)
+	react(duration)
+
+
+## 在角落显示一行手写短句（不触发轻动）：用于收起后的「我在这儿，需要再叫我。」。
+func set_corner_message(text: String) -> void:
+	if _first_beat_label == null:
+		return
 	_first_beat_shown = true
 	_first_beat_label.text = text
 	_layout_first_beat_note()
-	react(duration)
+	_apply_first_beat_visibility()
+
+
+## 清掉角落当前短句（展开图示时把位置让给图示）。
+func clear_corner_message() -> void:
+	_first_beat_shown = false
+	_apply_first_beat_visibility()
 
 
 func tick(delta: float) -> void:
