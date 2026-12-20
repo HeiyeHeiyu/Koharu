@@ -1,3 +1,6 @@
+# Local agent workspace
+.workbuddy/
+
 # OS
 .DS_Store
 Thumbs.db
