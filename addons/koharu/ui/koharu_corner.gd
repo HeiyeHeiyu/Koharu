@@ -4,21 +4,45 @@ extends TextureRect
 
 ## 编辑器角落的角色宿主（Control 层）。
 ##
-## 结构：`TextureRect`（本节点，左下角锚定在右下角、`mouse_filter = IGNORE`、
-## `focus_mode = NONE`）→ `SubViewport`（[KoharuCharacterStage]）。
-## 只做四件事：按角色包配置展示尺寸、把主题 token 应用到角色、驱动更新频率
-## 状态机（idle 低帧 / react 全帧 / hidden 停渲染）、在 `_process` 里兜底修正
+## 结构：`TextureRect`（本节点，右下角锚定、`mouse_filter = IGNORE`、
+## `focus_mode = NONE`）→ `SubViewport`（[KoharuCharacterStage]），外加一行
+## 贴着角色左侧的手写第一拍短句（[member _first_beat_note]，同样鼠标穿透）。
+## 负责：按角色包配置展示尺寸、应用主题 token、驱动更新频率状态机
+## （idle 低帧 / react 全帧 / hidden 停渲染）、第一拍呈现、`_process` 兜底修正
 ## 被重置的 `render_target_update_mode`。
 
 const CORNER_MARGIN := 10.0
 const IDLE_ANIMATION := &"idle"
+const REACT_ANIMATION := &"react"
+
+const FIRST_BEAT_NOTE_NAME := "KoharuFirstBeatNote"
+const FIRST_BEAT_FONT_SIZE := 18
+const FIRST_BEAT_OUTLINE_SIZE := 4
+const FIRST_BEAT_DOT_SIZE := 8.0
+const FIRST_BEAT_NOTE_SEPARATION := 7
+const FIRST_BEAT_NOTE_GAP := 8.0
+const FIRST_BEAT_NOTE_TOP := 20.0
+## 手写体：默认 LXGW WenKai，离线退 KaiTi；用 SystemFont 以便用户替换。
+const HANDWRITING_FONT_NAMES := ["LXGW WenKai", "霞鹜文楷", "KaiTi", "STKaiti", "Kaiti SC"]
 
 var _pack: KoharuCharacterPack
 var _stage: KoharuCharacterStage
 var _machine: KoharuUpdateStateMachine
+
 var _anim_player: AnimationPlayer
-var _anim_length: float = 0.0
+var _idle_animation: StringName = IDLE_ANIMATION
+var _react_animation: StringName = &""
+var _current_animation: StringName = &""
+var _idle_length: float = 0.0
+var _react_length: float = 0.0
 var _anim_time: float = 0.0
+var _react_time: float = 0.0
+
+var _first_beat_note: HBoxContainer
+var _first_beat_label: Label
+var _first_beat_dot: Panel
+var _first_beat_dot_style: StyleBoxFlat
+var _first_beat_shown: bool = false
 
 
 ## 只在节点已加入场景树后调用（插件先 `add_child` 再 `setup`）。
@@ -38,6 +62,7 @@ func setup(pack: KoharuCharacterPack, theme: KoharuTheme) -> void:
 	texture = _stage.get_texture()
 
 	_machine = KoharuUpdateStateMachine.new(pack.update_state_map)
+	_build_first_beat_note()
 	_bind_idle_animation()
 	apply_theme(theme)
 	_publish_state()
@@ -55,12 +80,21 @@ func is_hidden() -> bool:
 	return _machine != null and not _machine.is_visible()
 
 
+func is_first_beat_visible() -> bool:
+	return _first_beat_note != null and _first_beat_note.is_visible_in_tree()
+
+
+func first_beat_text() -> String:
+	return _first_beat_label.text if _first_beat_label != null else ""
+
+
 func apply_theme(theme: KoharuTheme) -> void:
 	if theme == null:
 		return
 	modulate = theme.character_modulate()
 	if _stage != null and is_instance_valid(_stage):
 		_stage.apply_theme(theme)
+	_apply_note_theme(theme)
 
 
 func set_hidden(hidden: bool) -> void:
@@ -74,6 +108,20 @@ func react(duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
 	if _machine == null:
 		return
 	_machine.start_react(duration)
+	if _machine.is_reacting() and _anim_player != null:
+		_react_time = 0.0
+		_select_animation(_react_animation, 0.0)
+	_publish_state()
+
+
+## 第一拍：轻动一下 + 角落露出这一行手写短句（不展开完整图示）。
+func present_first_beat(text: String, duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
+	if _machine == null:
+		return
+	_first_beat_shown = true
+	_first_beat_label.text = text
+	_layout_first_beat_note()
+	react(duration)
 	_publish_state()
 
 
@@ -82,6 +130,7 @@ func tick(delta: float) -> void:
 		return
 	if _machine.is_reacting():
 		_machine.advance(delta)
+	_sync_animation_to_state()
 	var ticks := _machine.consume_frame(delta)
 	if ticks > 0:
 		_advance_animation(ticks, delta)
@@ -95,6 +144,8 @@ func _process(delta: float) -> void:
 func _exit_tree() -> void:
 	if _stage != null and is_instance_valid(_stage):
 		_stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if _first_beat_note != null:
+		_first_beat_note.visible = false
 
 
 func _apply_corner_layout(pack: KoharuCharacterPack) -> void:
@@ -112,25 +163,120 @@ func _apply_corner_layout(pack: KoharuCharacterPack) -> void:
 	offset_bottom = -CORNER_MARGIN
 
 
+func _build_first_beat_note() -> void:
+	_first_beat_dot_style = StyleBoxFlat.new()
+	_first_beat_dot_style.set_corner_radius_all(int(FIRST_BEAT_DOT_SIZE / 2.0))
+	_first_beat_dot = Panel.new()
+	_first_beat_dot.name = "Dot"
+	_first_beat_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_first_beat_dot.focus_mode = Control.FOCUS_NONE
+	_first_beat_dot.custom_minimum_size = Vector2(FIRST_BEAT_DOT_SIZE, FIRST_BEAT_DOT_SIZE)
+	_first_beat_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_first_beat_dot.add_theme_stylebox_override("panel", _first_beat_dot_style)
+
+	_first_beat_label = Label.new()
+	_first_beat_label.name = "Text"
+	_first_beat_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_first_beat_label.focus_mode = Control.FOCUS_NONE
+	_first_beat_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_first_beat_label.text = ""
+	_first_beat_label.add_theme_font_override("font", _make_handwriting_font())
+	_first_beat_label.add_theme_font_size_override("font_size", FIRST_BEAT_FONT_SIZE)
+	_first_beat_label.add_theme_constant_override("outline_size", FIRST_BEAT_OUTLINE_SIZE)
+
+	_first_beat_note = HBoxContainer.new()
+	_first_beat_note.name = FIRST_BEAT_NOTE_NAME
+	_first_beat_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_first_beat_note.focus_mode = Control.FOCUS_NONE
+	_first_beat_note.add_theme_constant_override("separation", FIRST_BEAT_NOTE_SEPARATION)
+	_first_beat_note.visible = false
+	_first_beat_note.add_child(_first_beat_dot)
+	_first_beat_note.add_child(_first_beat_label)
+	add_child(_first_beat_note)
+
+
+static func _make_handwriting_font() -> SystemFont:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(HANDWRITING_FONT_NAMES)
+	font.allow_system_fallback = true
+	return font
+
+
+func _apply_note_theme(theme: KoharuTheme) -> void:
+	if _first_beat_note == null:
+		return
+	_first_beat_label.add_theme_color_override("font_color", theme.color(KoharuTheme.TOKEN_INK))
+	_first_beat_label.add_theme_color_override("font_outline_color", theme.color(KoharuTheme.TOKEN_SURFACE))
+	_first_beat_dot_style.bg_color = theme.color(KoharuTheme.TOKEN_ACCENT)
+	_layout_first_beat_note()
+
+
+func _layout_first_beat_note() -> void:
+	if _first_beat_note == null:
+		return
+	var font := _first_beat_label.get_theme_font("font")
+	var font_size := _first_beat_label.get_theme_font_size("font_size")
+	var text_size := Vector2.ZERO
+	if font != null:
+		text_size = font.get_string_size(_first_beat_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var note_size := Vector2(
+		text_size.x + FIRST_BEAT_DOT_SIZE + float(FIRST_BEAT_NOTE_SEPARATION) + 8.0,
+		maxf(text_size.y, 20.0) + 4.0)
+	_first_beat_note.size = note_size
+	_first_beat_note.position = Vector2(-note_size.x - FIRST_BEAT_NOTE_GAP, FIRST_BEAT_NOTE_TOP)
+
+
+func _apply_first_beat_visibility() -> void:
+	if _first_beat_note == null:
+		return
+	var should_show := _first_beat_shown and visible and _machine != null and _machine.is_visible()
+	if _first_beat_note.visible != should_show:
+		_first_beat_note.visible = should_show
+
+
 func _bind_idle_animation() -> void:
 	_anim_player = null
-	_anim_length = 0.0
+	_current_animation = &""
+	_idle_length = 0.0
+	_react_length = 0.0
 	_anim_time = 0.0
+	_react_time = 0.0
 	if _stage == null or _stage.character == null:
 		return
 	_anim_player = _find_animation_player(_stage.character)
 	if _anim_player == null:
 		return
-	var animation_name := _pick_animation(_anim_player)
-	if animation_name.is_empty():
+	_idle_animation = _pick_animation(_anim_player)
+	if _idle_animation.is_empty():
 		_anim_player = null
 		return
-	_anim_length = _anim_player.get_animation(animation_name).length
-	# 播放器保持“已选中 idle、不自行推进”：动画只由低帧/全帧时钟 seek 驱动。
+	_idle_length = _anim_player.get_animation(_idle_animation).length
+	_react_animation = REACT_ANIMATION if _anim_player.has_animation(REACT_ANIMATION) else _idle_animation
+	_react_length = _anim_player.get_animation(_react_animation).length
+	# 播放器保持“已选中当前动画、不自行推进”：动画只由低帧/全帧时钟 seek 驱动。
+	_select_animation(_idle_animation, 0.0)
+
+
+func _select_animation(animation_name: StringName, at_time: float) -> void:
+	if _anim_player == null or animation_name.is_empty():
+		return
 	_anim_player.play(animation_name)
 	_anim_player.speed_scale = 0.0
-	if _anim_length > 0.0:
-		_anim_player.seek(0.0, true)
+	_anim_player.seek(at_time, true)
+	_current_animation = animation_name
+
+
+func _sync_animation_to_state() -> void:
+	if _anim_player == null:
+		return
+	var desired: StringName = _react_animation if _machine.is_reacting() else _idle_animation
+	if desired == _current_animation:
+		return
+	if desired == _react_animation:
+		_react_time = 0.0
+		_select_animation(desired, 0.0)
+	else:
+		_select_animation(desired, _anim_time)
 
 
 static func _find_animation_player(root: Node) -> AnimationPlayer:
@@ -149,10 +295,16 @@ static func _pick_animation(player: AnimationPlayer) -> StringName:
 
 
 func _advance_animation(ticks: int, delta: float) -> void:
-	if _anim_player == null or _anim_length <= 0.0:
+	if _anim_player == null:
 		return
 	var step := _machine.step_seconds(delta)
-	_anim_time = fposmod(_anim_time + step * float(ticks), _anim_length)
+	if _machine.is_reacting():
+		_react_time = minf(_react_time + step * float(ticks), _react_length)
+		_anim_player.seek(_react_time, true)
+		return
+	if _idle_length <= 0.0:
+		return
+	_anim_time = fposmod(_anim_time + step * float(ticks), _idle_length)
 	_anim_player.seek(_anim_time, true)
 
 
@@ -162,5 +314,6 @@ func _publish_state() -> void:
 	var should_show := _machine.is_visible()
 	if visible != should_show:
 		visible = should_show
+	_apply_first_beat_visibility()
 	if _machine.should_repair(_stage.render_target_update_mode):
 		_stage.render_target_update_mode = _machine.update_mode()

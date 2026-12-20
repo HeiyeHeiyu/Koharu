@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "first_beat": {
+    "text": "别急，这个我见过。",
+    "duration_seconds": 1.25
+  },
+  "categories": [
+    {
+      "id": "parse_syntax",
+      "label": "解析 / 语法错误",
+      "patterns": [
+        "parse error",
+        "unexpected token",
+        "unexpected \"",
+        "expected .*(found|end)",
+        "unclosed",
+        "unmatched"
+      ]
+    },
+    {
+      "id": "undeclared_missing_member",
+      "label": "未声明标识符 / 找不到成员",
+      "patterns": [
+        "not declared in the current scope",
+        "not found in base",
+        "has no member",
+        "cannot find member",
+        "invalid access to property or key",
+        "nonexistent function",
+        "could not find type",
+        "not found in the current scope"
+      ]
+    },
+    {
+      "id": "type_mismatch",
+      "label": "类型不匹配",
+      "patterns": [
+        "cannot assign a value of type",
+        "cannot pass a value of type",
+        "cannot return value of type",
+        "cannot convert",
+        "type mismatch",
+        "is not a valid type"
+      ]
+    },
+    {
+      "id": "call_argument",
+      "label": "参数 / 调用错误",
+      "patterns": [
+        "too many arguments",
+        "too few arguments",
+        "expected at most",
+        "expected at least",
+        "invalid argument",
+        "cannot call non-callable",
+        "invalid call"
+      ]
+    },
+    {
+      "id": "resource_engine",
+      "label": "资源加载 / 引擎错误",
+      "patterns": [
+        "failed loading resource",
+        "cannot open file",
+        "can't open file",
+        "error opening file",
+        "failed to load",
+        "no loader found",
+        "(?=[\\s\\S]*does not exist)(?=[\\s\\S]*res://)"
+      ]
+    },
+    {
+      "id": "fallback",
+      "label": "通用兜底",
+      "patterns": []
+    }
+  ]
+}

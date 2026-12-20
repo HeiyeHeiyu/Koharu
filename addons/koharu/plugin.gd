@@ -4,8 +4,10 @@ extends EditorPlugin
 ## Koharu（小春）编辑器插件入口（薄前端）。
 ##
 ## 启用后：读取编辑器主题 token 与角色资源包（本机用户数据目录优先，其次内置
-## 占位包），在 `EditorInterface.get_base_control()` 的右下角挂上 [KoharuCorner]。
-## 停用时：断开设置监听，移除角落控件与 SubViewport，不留残留。
+## 占位包），在 `EditorInterface.get_base_control()` 的右下角挂上 [KoharuCorner]，
+## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：命中出场
+## 预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）。
+## 停用时：移除 Logger 钩子、断开设置监听、移除角落控件与 SubViewport，不留残留。
 
 const SETTING_VISIBLE := "koharu/character_visible"
 const DEFAULT_VISIBLE := true
@@ -17,6 +19,9 @@ var _corner: KoharuCorner
 var _pack: KoharuCharacterPack
 var _settings: EditorSettings
 
+var _bridge: KoharuErrorBridge
+var _responder: KoharuErrorResponder
+
 
 func _enter_tree() -> void:
 	_settings = EditorInterface.get_editor_settings()
@@ -25,11 +30,13 @@ func _enter_tree() -> void:
 		return
 	_ensure_visible_setting()
 	_mount_corner()
+	_start_error_capture()
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.connect(_on_settings_changed)
 
 
 func _exit_tree() -> void:
+	_stop_error_capture()
 	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.disconnect(_on_settings_changed)
 	_settings = null
@@ -105,6 +112,50 @@ func _unmount_corner() -> void:
 			_corner.queue_free()
 		_corner = null
 	_pack = null
+
+
+func _start_error_capture() -> void:
+	if _bridge != null:
+		return
+	_responder = KoharuErrorResponder.new(KoharuErrorClassifier.new(), KoharuPresenceBudget.new())
+	_responder.first_beat_triggered.connect(_on_first_beat_triggered)
+	_bridge = KoharuErrorBridge.new()
+	OS.add_logger(_bridge)
+	set_process(true)
+
+
+func _stop_error_capture() -> void:
+	set_process(false)
+	if _responder != null:
+		if _responder.first_beat_triggered.is_connected(_on_first_beat_triggered):
+			_responder.first_beat_triggered.disconnect(_on_first_beat_triggered)
+		_responder = null
+	if _bridge != null:
+		OS.remove_logger(_bridge)
+		_bridge = null
+
+
+func _process(_delta: float) -> void:
+	if _bridge == null or _responder == null:
+		return
+	var events := _bridge.drain()
+	if events.is_empty():
+		return
+	if _corner == null or not is_instance_valid(_corner) or _corner.is_hidden():
+		return
+	var now := _now_seconds()
+	for raw_event: Dictionary in events:
+		_responder.handle_raw_event(raw_event, now)
+
+
+func _on_first_beat_triggered(_anchor: Dictionary) -> void:
+	if _corner == null or not is_instance_valid(_corner) or _responder == null or _corner.is_hidden():
+		return
+	_corner.present_first_beat(_responder.first_beat_text(), _responder.first_beat_duration())
+
+
+static func _now_seconds() -> float:
+	return float(Time.get_ticks_msec()) / 1000.0
 
 
 func _on_settings_changed() -> void:

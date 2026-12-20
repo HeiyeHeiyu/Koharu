@@ -51,7 +51,7 @@ func test_corner_mounts_passthrough_texture_rect_in_bottom_right() -> void:
 	assert_almost_eq(corner.offset_bottom, -KoharuCorner.CORNER_MARGIN, 0.001)
 	var expected_size := Vector2(_pack.subviewport_size) * _pack.display_scale
 	assert_eq(corner.size, expected_size, "display size is derived from pack viewport * display_scale")
-	assert_eq(corner.get_child_count(), 1, "only the character stage is mounted")
+	assert_eq(corner.get_child_count(), 2, "corner mounts only the character stage and the first-beat note")
 	assert_eq(corner.find_children("*", "AcceptDialog", true, false).size(), 0, "no modal dialogs")
 	assert_eq(corner.find_children("*", "Window", true, false).size(), 0, "no extra windows")
 
@@ -227,3 +227,99 @@ func test_unmount_removes_corner_stage_and_render_resources() -> void:
 	assert_false(is_instance_valid(stage), "SubViewport freed with the corner")
 	assert_false(is_instance_valid(character), "character scene freed with the corner")
 	assert_eq(_base.get_child_count(), 0, "no leftover controls on the editor base control")
+
+
+func test_first_beat_note_is_hidden_until_presented() -> void:
+	var corner := _mount()
+	assert_false(corner.is_first_beat_visible(), "no first beat before an error")
+	assert_eq(corner.first_beat_text(), "")
+	corner.present_first_beat("别急，这个我见过。")
+	assert_true(corner.is_first_beat_visible(), "first beat line shows up")
+	assert_eq(corner.first_beat_text(), "别急，这个我见过。")
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_REACT, "first beat also nudges Koharu")
+	assert_eq(corner.get_stage().render_target_update_mode, SubViewport.UPDATE_ALWAYS)
+	var note := corner.get_node_or_null("KoharuFirstBeatNote") as Control
+	assert_not_null(note, "handwriting note control expected")
+	assert_eq(note.mouse_filter, Control.MOUSE_FILTER_IGNORE, "note never blocks the editor mouse")
+	assert_eq(note.focus_mode, Control.FOCUS_NONE, "note never steals focus")
+	assert_lt(note.position.x, 0.0, "note sits to the left of the corner character")
+	var label := note.find_child("Text", true, false) as Label
+	assert_not_null(label)
+	assert_eq(label.text, "别急，这个我见过。")
+	assert_eq(label.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	var font := label.get_theme_font("font")
+	assert_true(font is SystemFont, "handwriting font is a replaceable system font resource")
+	if font is SystemFont:
+		var names: PackedStringArray = (font as SystemFont).font_names
+		assert_true(names.has("LXGW WenKai"), "prefers LXGW WenKai")
+		assert_true(names.has("KaiTi"), "falls back to KaiTi offline")
+	assert_eq(label.get_theme_color("font_color"), _dark.color("koharu_ink"))
+	var dot := note.find_child("Dot", true, false) as Panel
+	assert_not_null(dot)
+	var dot_style := dot.get_theme_stylebox("panel") as StyleBoxFlat
+	assert_not_null(dot_style)
+	assert_eq(dot_style.bg_color, _dark.color("koharu_accent"), "accent tick dot uses the shared accent token")
+	_tick_frames(corner, 80)
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_IDLE, "nudge ends after ~1.25s")
+	assert_true(corner.is_first_beat_visible(), "the first-beat line stays visible after the nudge")
+
+
+func test_first_beat_note_follows_theme_and_hidden_setting() -> void:
+	var corner := _mount()
+	corner.present_first_beat("别急，这个我见过。")
+	var note := corner.get_node("KoharuFirstBeatNote") as Control
+	var label := note.find_child("Text", true, false) as Label
+	var dot := note.find_child("Dot", true, false) as Panel
+	var light := KoharuTheme.derive(LIGHT_BASE, EDITOR_ACCENT, {
+		"koharu_ink": Color(0.2, 0.2, 0.2),
+		"koharu_accent": Color(0.3, 0.5, 0.3),
+	})
+	corner.apply_theme(light)
+	assert_eq(label.get_theme_color("font_color"), Color(0.2, 0.2, 0.2), "ink token follows editor theme")
+	assert_eq((dot.get_theme_stylebox("panel") as StyleBoxFlat).bg_color, Color(0.3, 0.5, 0.3), "accent follows theme")
+	corner.set_hidden(true)
+	assert_false(corner.is_first_beat_visible(), "hidden corner shows no first-beat line")
+	corner.set_hidden(false)
+	assert_true(corner.is_first_beat_visible(), "unhiding brings the active first-beat line back")
+	assert_eq(corner.first_beat_text(), "别急，这个我见过。")
+	corner.set_hidden(true)
+	corner.present_first_beat("别急，这个我见过。")
+	assert_false(corner.is_first_beat_visible(), "hidden corner stays quiet even when presented")
+	corner.set_hidden(false)
+	assert_true(corner.is_first_beat_visible())
+
+
+func test_react_plays_nudge_animation_then_returns_to_idle_pose() -> void:
+	var corner := _mount()
+	var player := _idle_player(corner)
+	assert_not_null(player)
+	assert_true(player.has_animation("react"), "placeholder ships a react nudge clip")
+	var body_group := corner.get_stage().character.find_child("BodyGroup", true, false) as Node3D
+	var head_group := body_group.find_child("HeadGroup", true, false) as Node3D
+	corner.react()
+	assert_eq(player.current_animation, "react", "react switches to the nudge clip")
+	corner.tick(0.2)
+	assert_gt(body_group.position.y, 0.01, "nudge lifts the body slightly")
+	assert_ne(body_group.rotation_degrees.z, 0.0, "nudge sways the body")
+	assert_almost_eq(player.current_animation_position, 0.2, 0.01)
+	corner.tick(1.1)
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_IDLE, "react ends after 1.25s")
+	assert_eq(player.current_animation, "idle", "returns to the idle loop")
+	assert_almost_eq(body_group.position.y, 0.0, 0.001, "idle pose resets the nudge offset")
+	assert_almost_eq(body_group.rotation_degrees.z, 0.0, 0.001)
+	assert_almost_eq(head_group.rotation_degrees.z, 0.0, 0.001)
+	assert_eq(corner.get_stage().render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE)
+
+
+func test_hiding_mid_react_clears_nudge_pose_and_stops_rendering() -> void:
+	var corner := _mount()
+	var player := _idle_player(corner)
+	var body_group := corner.get_stage().character.find_child("BodyGroup", true, false) as Node3D
+	corner.react()
+	corner.tick(0.2)
+	assert_gt(body_group.position.y, 0.01)
+	corner.set_hidden(true)
+	corner.tick(1.0 / 60.0)
+	assert_eq(player.current_animation, "idle")
+	assert_almost_eq(body_group.position.y, 0.0, 0.001, "hiding mid-nudge returns to neutral pose")
+	assert_eq(corner.get_stage().render_target_update_mode, SubViewport.UPDATE_DISABLED)

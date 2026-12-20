@@ -268,3 +268,35 @@ func test_loader_skips_invalid_project_local_pack_and_uses_user_data_dir() -> vo
 	assert_eq(ResourceSaver.save(user_pack, user_path), OK)
 	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root, _project_pack_path())
 	assert_eq(resolved.display_name, "用户目录包")
+
+
+func test_placeholder_scene_has_react_nudge_animation() -> void:
+	var pack := load(BUNDLED_PACK_PATH) as KoharuCharacterPack
+	var character := pack.scene.instantiate()
+	add_child_autofree(character)
+	var player := character.get_node_or_null("AnimationPlayer") as AnimationPlayer
+	assert_not_null(player)
+	assert_true(player.has_animation("react"), "react nudge clip expected")
+	var react := player.get_animation("react")
+	assert_almost_eq(react.length, 1.25, 0.01, "react nudge lasts about 1.25s")
+	var paths: Array[String] = []
+	for i in react.get_track_count():
+		paths.append(str(react.track_get_path(i)))
+	assert_true(paths.has("BodyGroup:position"), "nudge lifts the body")
+	assert_true(paths.has("BodyGroup:rotation_degrees"), "nudge sways the body")
+	assert_true(paths.has("BodyGroup/HeadGroup:rotation_degrees"), "nudge tilts the head")
+	var pos_track := paths.find("BodyGroup:position")
+	var peak_y := 0.0
+	var last_key: Vector3 = Vector3.ZERO
+	for k in react.track_get_key_count(pos_track):
+		var value: Vector3 = react.track_get_key_value(pos_track, k)
+		peak_y = maxf(peak_y, value.y)
+		last_key = value
+	assert_gt(peak_y, 0.02, "body actually moves during the nudge")
+	assert_almost_eq(last_key.y, 0.0, 0.0001, "nudge ends neutral")
+	var idle := player.get_animation("idle")
+	var idle_paths: Array[String] = []
+	for i in idle.get_track_count():
+		idle_paths.append(str(idle.track_get_path(i)))
+	for reset_path: String in ["BodyGroup:position", "BodyGroup:rotation_degrees", "BodyGroup/HeadGroup:rotation_degrees"]:
+		assert_true(idle_paths.has(reset_path), "idle owns neutral reset track %s" % reset_path)
