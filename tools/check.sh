@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Koharu 本地检查闸门：
-#   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑）
+#   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑；只对个人手写测试空间
+#      `node_3d/` 下的脚本报错宽容，其余目录仍严格）
 #   2) 对所有 GDScript 做 --check-only 语法/类型校验（失败退出码 1）
 #   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量；代码与数据里禁止 mentor 前缀标识符）
 #   4) 全量 GUT（无头），并拦截 GUT 会「静默跳过解析失败测试却仍报 All tests passed」的坑
@@ -29,6 +30,29 @@ mkdir -p "$ROOT/.godot"
 IMPORT_LOG="$ROOT/.godot/check-import.log"
 GUT_LOG="$ROOT/.godot/check-gut.log"
 
+# 过滤掉只属于个人手写测试空间 node_3d/ 的脚本报错（连同它的 at: 行），其余报错原样保留。
+filter_node3d_errors() {
+  awk '
+    { lines[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        line = lines[i]
+        if (line ~ /^[[:space:]]*at: /) {
+          if (line ~ /(res:\/\/)?node_3d\//) { lines[i] = "" }
+          continue
+        }
+        if (line ~ /(SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:)/) {
+          if (line ~ /(res:\/\/)?node_3d\// || (i < NR && lines[i+1] ~ /^[[:space:]]*at: .*(res:\/\/)?node_3d\//)) {
+            lines[i] = ""
+            if (i < NR && lines[i+1] ~ /^[[:space:]]*at: /) { lines[i+1] = "" }
+          }
+        }
+      }
+      for (i = 1; i <= NR; i++) if (lines[i] != "") print lines[i]
+    }
+  ' "$1"
+}
+
 echo "== 1/4 import =="
 "$GODOT" --headless --path "$ROOT" --import >"$IMPORT_LOG" 2>&1
 IMPORT_STATUS=$?
@@ -36,8 +60,9 @@ if [ "$IMPORT_STATUS" -ne 0 ]; then
   tail -n 30 "$IMPORT_LOG" >&2
   fail "--import exited with $IMPORT_STATUS"
 fi
-if grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:" "$IMPORT_LOG" >/dev/null 2>&1; then
-  grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:" "$IMPORT_LOG" | head -20 >&2
+IMPORT_REPORT="$(filter_node3d_errors "$IMPORT_LOG")"
+if printf '%s\n' "$IMPORT_REPORT" | grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:" >/dev/null 2>&1; then
+  printf '%s\n' "$IMPORT_REPORT" | grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:" | head -20 >&2
   fail "--import reported errors"
 fi
 echo "  import OK"

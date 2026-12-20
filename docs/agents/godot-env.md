@@ -5,7 +5,7 @@
 ## 引擎与检查命令
 
 - 引擎控制台：`D:/GodotHub/Godot_v4.7-stable_mono_win64/Godot_v4.7-stable_mono_win64_console.exe`（可用 `GODOT=` 覆盖）。
-- **每次提交前跑**：`bash tools/check.sh`（约 25 秒）——`--import` → 全部 `.gd` 的 `--check-only` 语法校验 → 静态守卫（`Color("` 字面量红线 + 代码 / 数据里禁止 `mentor` 前缀标识符）→ 全量 GUT 并拦截「静默跳过测试」。
+- **每次提交前跑**：`bash tools/check.sh`（约 25 秒）——`--import` → 全部 `.gd` 的 `--check-only` 语法校验 → 静态守卫（`Color("` 字面量红线 + 代码 / 数据里禁止 `mentor` 前缀标识符）→ 全量 GUT 并拦截「静默跳过测试」。`--import` 只忽略个人手写测试空间 `node_3d/` 下的脚本报错（该目录已 gitignore），其它目录的报错照常失败。
   - 只跑部分：`bash tools/check.sh -gselect=test_koharu_theme`。
   - 已启用的 pre-commit hook（`.githooks/pre-commit`）会自动调它；新克隆要启用一次：`git config core.hooksPath .githooks`。
 - 新增/改名带 `class_name` 的脚本后必须先 `--headless --path . --import`，否则其他脚本会报 `Nonexistent function ... in base 'GDScript'`（`tools/check.sh` 已包含这一步）。
@@ -43,4 +43,4 @@
 ## 公共仓库卫生
 
 - 提交作者只用 `HeiyeHeiyu <HeiyeHeiyu@users.noreply.github.com>`；推送公开仓库前看一眼 `git log -1 --format='%an <%ae>'`。
-- `.workbuddy/` 不进仓库；本地正式角色包 `character_packs/koharu/` 已 gitignore。
+- `.workbuddy/` 不进仓库；本地正式角色包 `character_packs/koharu/` 已 gitignore；个人手写测试空间 `node_3d/` 已 gitignore（保留在工作区，不要删改）；编辑器自动改写的 `project.godot` 不入库。

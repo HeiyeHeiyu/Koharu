@@ -4,6 +4,9 @@
 # Local private character pack (formal model, not part of the public repo)
 character_packs/koharu/
 
+# Personal handwritten test space (kept in the working tree, never committed)
+node_3d/
+
 # OS
 .DS_Store
 Thumbs.db
