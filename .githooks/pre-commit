@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 提交前跑完整本地检查闸门（~25s）。启用一次：git config core.hooksPath .githooks
+set -e
+ROOT="$(git rev-parse --show-toplevel)"
+exec bash "$ROOT/tools/check.sh"

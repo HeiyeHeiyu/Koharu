@@ -1,0 +1,46 @@
+# Godot 4.7 开发环境与冒烟配方
+
+> 给在这个仓库干活的 agent 查的参考，不是每次都要读。命令都在仓库根、Git Bash 下执行。
+
+## 引擎与检查命令
+
+- 引擎控制台：`D:/GodotHub/Godot_v4.7-stable_mono_win64/Godot_v4.7-stable_mono_win64_console.exe`（可用 `GODOT=` 覆盖）。
+- **每次提交前跑**：`bash tools/check.sh`（约 25 秒）——`--import` → 全部 `.gd` 的 `--check-only` 语法校验 → `Color("` 字面量红线 → 全量 GUT 并拦截「静默跳过测试」。
+  - 只跑部分：`bash tools/check.sh -gselect=test_koharu_theme`。
+  - 已启用的 pre-commit hook（`.githooks/pre-commit`）会自动调它；新克隆要启用一次：`git config core.hooksPath .githooks`。
+- 新增/改名带 `class_name` 的脚本后必须先 `--headless --path . --import`，否则其他脚本会报 `Nonexistent function ... in base 'GDScript'`（`tools/check.sh` 已包含这一步）。
+- 单独语法检查一个文件：`"$GODOT" --headless --path . --check-only -s <相对路径.gd>`（语法错退出码 1）。
+- GUT 9.6.1 已 vendor 在 `addons/gut/`。**不要只信 GUT 的 `All tests passed!`**：测试脚本解析失败或没继承 `GutTest` 时 GUT 只打一条 `Ignoring script` 并照样退出 0（本会话踩过两次），所以走 `tools/check.sh`。
+
+## Godot 4.7 API 坑（本机实测）
+
+- `EditorSettings` / `EditorPaths` 不是全局单例：走 `EditorInterface.get_editor_settings()` / `EditorInterface.get_editor_paths()`；`settings.set_initial_value(name, value, update_current)` 要 3 个参数；自定义设置先 `set_initial_value` + `set_setting` 再 `add_property_info`。
+- 插件里被编辑器加载/调用的脚本全部要 `@tool`（包括 `Resource` 子类），否则编辑器里是 placeholder 实例、调方法会报 `Check if the script is in tool mode`。
+- `AnimationPlayer.pause()` 会清空 `current_animation`；低帧驱动用 `play(name)` + `speed_scale = 0.0` + 自己 `seek(t, true)`。
+- `AnimationPlayer.seek()` 返回 void；`Color` 没有 `desaturated()`（用 `lerp` 到自身亮度灰）；`SubViewport.UPDATE_*` 常量在 `SubViewport` 上；`StyleBoxFlat` 边框宽度是 int（要 1.5px 描边用手绘 polyline）。
+- 角色舞台：几何体 `layers` 要与相机 `cull_mask`、灯光 `layers/light_cull_mask` 同层，否则灯光照不到角色；`transparent_bg`、`own_world_3d`、`msaa_3d`、`scaling_3d_mode = BILINEAR`、`Environment.tonemap_mode = LINEAR` 都显式设在 `SubViewport` / `Environment` 上。
+- 4.7 保存的 `.tscn` 会在 `[node ...]` 写 `unique_id=...`，为了 4.5 兼容提交前剥掉：`sed -i -E 's/ unique_id=[0-9]+//g' file.tscn`。
+- `Logger._log_error` 可能来自其他线程：回调内只加锁入队，不打印、不发信号；主线程 `_process` 里 `drain()`。warning 的 `error_type == 1` 在边界丢弃。一次脚本重载会来两条回调：`GDScript::reload`（`error_type=2`，file/line 指向脚本）和 `load` 包装（`error_type=0`，`modules/gdscript/gdscript_resource_format.cpp:46`）。
+- `EditorInterface.get_base_control()` 在无头编辑器里有尺寸（实测 1024×600）；无脚本编辑器打开时 `KoharuScriptLineLocator` 会按设计回退到角落小春旁。
+- 临时文件清理：本机安全删除钩子拒绝带盘符绝对路径的 `rm` 参数；先 `cd` 进目录再删相对路径，例如 `(cd "$TEMP" && rm -rf koharu_e2e)`、`(cd "C:/Users/<user>/AppData/Roaming/Godot/app_userdata/Koharu 小春" && rm -f *.png)`。
+
+## 配方：无头编辑器实机冒烟（Logger / 快捷键 / 图示生命周期）
+
+不改主仓库，复制到临时目录插一个临时 probe 插件：
+
+1. 用 Python/脚本把仓库复制到 `%TEMP%/koharu_e2e`（排除 `.git`、`.godot`、`.workbuddy`、`tests`、`docs`、`Koharu 小春项目启始文档`、`prototype`、`README.md`、`GLOSSARY.md`、`AGENTS.md`、`LICENSE`、`protocol`、`.gutconfig.json`）。
+2. 在副本 `project.godot` 的 `[editor_plugins] enabled` 里追加 `"res://addons/_probe/plugin.cfg"`；新建 `addons/_probe/plugin.cfg` + `plugin.gd`（`@tool extends EditorPlugin`，`_enter_tree` 里 `call_deferred`，用 `await get_tree().create_timer(...)` 等几帧再 `ResourceLoader.load("res://_probe/broken.gd", "", ResourceLoader.CACHE_MODE_IGNORE)` 触发解析错、`push_warning` / `push_error`、`Input.parse_input_event` 发快捷键：`InputEventKey` 同时设 `keycode` 与 `physical_keycode`，发按下+抬起）。
+3. 在副本 `addons/koharu/plugin.gd` 的目标函数里加 `print("KOHARU_E2E_...")` 标记（只改副本）。
+4. 先 `--headless --path . --import`，再 `--headless --editor --path . --quit-after 450 2>&1 | grep -E "KOHARU_E2E|SCRIPT ERROR"`。`--quit-after` 太小会在定时器跑完前退出（60 帧 ≈ 1 秒），用 400+。
+5. 清理：`(cd "$TEMP" && rm -rf koharu_e2e)`。
+
+## 配方：真实渲染截图（深/浅主题观感）
+
+1. 在 `%TEMP%/koharu_probe/shot.gd` 写一个 `extends SceneTree` 脚本：`_initialize()` 里起 coroutine，建 `ColorRect` 底色 + 目标控件（`KoharuCorner` / `KoharuDiagramView`），`await create_timer(...)` 等渲染，然后 `get_root().get_texture().get_image().save_png(ProjectSettings.globalize_path("user://xxx.png"))`，`quit()`。
+2. 运行（**不要** `--headless`，走 Vulkan 真渲染）：`"$GODOT" --path . -s "$TEMP/koharu_probe/shot.gd"`。
+3. 用 ViewImage 看 `C:/Users/<user>/AppData/Roaming/Godot/app_userdata/Koharu 小春/xxx.png`，核对完删掉 PNG 与 `%TEMP%/koharu_probe`。
+
+## 公共仓库卫生
+
+- 提交作者只用 `HeiyeHeiyu <HeiyeHeiyu@users.noreply.github.com>`；推送公开仓库前看一眼 `git log -1 --format='%an <%ae>'`。
+- `.workbuddy/` 不进仓库；本地正式角色包 `character_packs/koharu/` 已 gitignore。

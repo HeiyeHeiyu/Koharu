@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Koharu 本地检查闸门：
+#   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑）
+#   2) 对所有 GDScript 做 --check-only 语法/类型校验（失败退出码 1）
+#   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量）
+#   4) 全量 GUT（无头），并拦截 GUT 会「静默跳过解析失败测试却仍报 All tests passed」的坑
+#
+# 用法：bash tools/check.sh [额外的 GUT 参数，例如 -gselect=test_koharu_theme -gunit_test_name=xxx]
+# 引擎路径可用环境变量覆盖：GODOT=/path/to/godot_console bash tools/check.sh
+
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
+
+GODOT="${GODOT:-D:/GodotHub/Godot_v4.7-stable_mono_win64/Godot_v4.7-stable_mono_win64_console.exe}"
+if [ ! -f "$GODOT" ]; then
+  echo "check: FAIL - Godot console binary not found: $GODOT" >&2
+  echo "check: set GODOT=/path/to/Godot_*_console.exe and retry" >&2
+  exit 2
+fi
+
+fail() {
+  echo "check: FAIL - $*" >&2
+  exit 1
+}
+
+mkdir -p "$ROOT/.godot"
+IMPORT_LOG="$ROOT/.godot/check-import.log"
+GUT_LOG="$ROOT/.godot/check-gut.log"
+
+echo "== 1/4 import =="
+"$GODOT" --headless --path "$ROOT" --import >"$IMPORT_LOG" 2>&1
+IMPORT_STATUS=$?
+if [ "$IMPORT_STATUS" -ne 0 ]; then
+  tail -n 30 "$IMPORT_LOG" >&2
+  fail "--import exited with $IMPORT_STATUS"
+fi
+if grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:" "$IMPORT_LOG" >/dev/null 2>&1; then
+  grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|^ERROR:" "$IMPORT_LOG" | head -20 >&2
+  fail "--import reported errors"
+fi
+echo "  import OK"
+
+echo "== 2/4 parse check =="
+GD_LIST="$(find addons/koharu character_packs tests -name '*.gd' -type f | sort)"
+GD_COUNT="$(printf '%s\n' "$GD_LIST" | grep -c '.')"
+PARSE_TMP="$ROOT/.godot/check-parse"
+rm -rf "$PARSE_TMP"
+mkdir -p "$PARSE_TMP"
+RUNNING=0
+IDX=0
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  IDX=$((IDX + 1))
+  (
+    parse_output="$("$GODOT" --headless --path "$ROOT" --check-only -s "$file" 2>&1)"
+    parse_status=$?
+    if [ "$parse_status" -ne 0 ] || printf '%s\n' "$parse_output" | grep -qE "Parse Error|SCRIPT ERROR|Failed to load script"; then
+      {
+        echo "  parse error: $file"
+        printf '%s\n' "$parse_output" | grep -E "Parse Error|SCRIPT ERROR|Failed to load script|at:" | head -6
+      } > "$PARSE_TMP/$IDX.fail"
+    fi
+  ) &
+  RUNNING=$((RUNNING + 1))
+  if [ "$RUNNING" -ge 4 ]; then
+    wait
+    RUNNING=0
+  fi
+done <<< "$GD_LIST"
+wait
+if ls "$PARSE_TMP"/*.fail >/dev/null 2>&1; then
+  cat "$PARSE_TMP"/*.fail >&2
+  rm -rf "$PARSE_TMP"
+  fail "parse check found broken scripts"
+fi
+rm -rf "$PARSE_TMP"
+echo "  $GD_COUNT scripts OK"
+
+echo "== 3/4 static guard =="
+if grep -rn 'Color("' addons/koharu --include='*.gd' >/dev/null 2>&1; then
+  grep -rn 'Color("' addons/koharu --include='*.gd' >&2
+  fail 'hardcoded Color("...") in addons/koharu; use KoharuTheme tokens'
+fi
+echo "  no hardcoded color literals in addons/koharu"
+
+echo "== 4/4 GUT =="
+"$GODOT" --headless --path "$ROOT" -s addons/gut/gut_cmdln.gd -gexit "$@" >"$GUT_LOG" 2>&1
+GUT_STATUS=$?
+if grep -nE "Ignoring script|Parse Error|SCRIPT ERROR|Failed to load script|Unexpected Errors|^ERROR:" "$GUT_LOG" >/dev/null 2>&1; then
+  grep -nE "Ignoring script|Parse Error|SCRIPT ERROR|Failed to load script|Unexpected Errors|^ERROR:" "$GUT_LOG" | head -20 >&2
+  fail "GUT log contains errors or silently ignored test scripts"
+fi
+tail -n 18 "$GUT_LOG"
+if [ "$GUT_STATUS" -ne 0 ]; then
+  fail "GUT exited with $GUT_STATUS"
+fi
+if ! grep -q "All tests passed!" "$GUT_LOG"; then
+  fail "GUT did not report 'All tests passed!'"
+fi
+
+echo "check: OK"
