@@ -24,6 +24,8 @@ const DEFAULT_DIAGRAM_THEME := KoharuDiagramBuilder.DEFAULT_THEME
 const SETTING_COOLDOWN := "koharu/cooldown_seconds"
 const DEFAULT_COOLDOWN_SECONDS := KoharuPresenceBudget.DEFAULT_COOLDOWN_SECONDS
 const COOLDOWN_HINT := "0,600,1,or_greater"
+## 浮层（图示与角落短句）在编辑器显示缩放之上的可读性基准：2K 屏 100% 缩放下也比原字号大约三分之一。
+const OVERLAY_BASE_SCALE := 1.35
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -125,6 +127,12 @@ static func cooldown_seconds(settings: Object) -> float:
 	if not is_finite(seconds):
 		return DEFAULT_COOLDOWN_SECONDS
 	return maxf(seconds, 0.0)
+
+
+## 浮层视觉缩放 = 可读性基准 × 编辑器显示缩放；非正 / 非有限值回退 1.0。
+static func overlay_scale(editor_scale: float) -> float:
+	var safe := editor_scale if is_finite(editor_scale) and editor_scale > 0.0 else 1.0
+	return OVERLAY_BASE_SCALE * safe
 
 
 static func _read_setting(settings: Object, setting_name: String) -> Variant:
@@ -244,7 +252,7 @@ func _mount_corner() -> void:
 	_corner = KoharuCorner.new()
 	_corner.name = "KoharuCorner"
 	base_control.add_child(_corner)
-	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names())
+	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names(), _overlay_ui_scale())
 	_corner.set_hidden(not is_character_visible(_settings))
 
 
@@ -376,6 +384,7 @@ func _ensure_diagram_view() -> KoharuDiagramView:
 	_diagram_base = base_control
 	base_control.add_child(_diagram)
 	_diagram.setup(theme, _font_names())
+	_diagram.set_ui_scale(_overlay_ui_scale())
 	_diagram.collapse_requested.connect(_collapse_diagram)
 	_diagram.note_requested.connect(_on_note_requested)
 	if not _diagram_base.resized.is_connected(_on_editor_resized):
@@ -493,36 +502,39 @@ func _position_diagram() -> void:
 		return
 	var location := KoharuScriptLineLocator.locate(_last_anchor, base_control)
 	var bounds := Rect2(Vector2.ZERO, base_control.size)
+	var local_size := _diagram.get_diagram_size()
+	var view_scale := maxf(_diagram.scale.x, 0.001)
 	var placement := KoharuDiagramPlacement.place(
-		_diagram.get_diagram_size(),
+		local_size * view_scale,
 		bool(location.get("found", false)),
 		location.get("rect", Rect2()),
 		_corner_rect_in_base(base_control),
 		bounds)
 	var rect: Rect2 = placement["rect"]
 	var side := str(placement["side"])
-	_diagram.size = _diagram.get_diagram_size()
+	_diagram.size = local_size
 	_diagram.position = rect.position
 	_diagram.set_placement_side(side)
 	if bool(location.get("found", false)):
 		var line_rect: Rect2 = location.get("rect", Rect2())
-		_diagram.set_anchor_pointer(_anchor_pointer_in_view(line_rect, rect, side), true)
+		_diagram.set_anchor_pointer(_anchor_pointer_in_view(line_rect, rect, side, view_scale), true)
 	else:
 		_diagram.set_anchor_pointer(Vector2.ZERO, false)
 
 
-## 报错行在视图本地坐标里的箭头落点。
-static func _anchor_pointer_in_view(line_rect: Rect2, view_rect: Rect2, side: String) -> Vector2:
+## 报错行在视图本地坐标里的箭头落点（落点是父控件坐标，除以浮层视觉缩放得到视图本地坐标）。
+static func _anchor_pointer_in_view(line_rect: Rect2, view_rect: Rect2, side: String, view_scale: float = 1.0) -> Vector2:
+	var local := Vector2.ZERO
 	match side:
 		"right":
-			return Vector2(line_rect.end.x - view_rect.position.x, line_rect.position.y + line_rect.size.y * 0.5 - view_rect.position.y)
+			local = Vector2(line_rect.end.x - view_rect.position.x, line_rect.position.y + line_rect.size.y * 0.5 - view_rect.position.y)
 		"left":
-			return Vector2(line_rect.position.x - view_rect.position.x, line_rect.position.y + line_rect.size.y * 0.5 - view_rect.position.y)
+			local = Vector2(line_rect.position.x - view_rect.position.x, line_rect.position.y + line_rect.size.y * 0.5 - view_rect.position.y)
 		"below":
-			return Vector2(line_rect.position.x + minf(line_rect.size.x, 120.0) * 0.5 - view_rect.position.x, line_rect.end.y - view_rect.position.y)
+			local = Vector2(line_rect.position.x + minf(line_rect.size.x, 120.0) * 0.5 - view_rect.position.x, line_rect.end.y - view_rect.position.y)
 		"above":
-			return Vector2(line_rect.position.x + minf(line_rect.size.x, 120.0) * 0.5 - view_rect.position.x, line_rect.position.y - view_rect.position.y)
-	return Vector2.ZERO
+			local = Vector2(line_rect.position.x + minf(line_rect.size.x, 120.0) * 0.5 - view_rect.position.x, line_rect.position.y - view_rect.position.y)
+	return local / maxf(view_scale, 0.001)
 
 
 func _corner_rect_in_base(base_control: Control) -> Rect2:
@@ -566,10 +578,17 @@ func _on_settings_changed() -> void:
 	var theme := derive_theme(_settings, _pack.theme_token_overrides)
 	var character_visible := is_character_visible(_settings)
 	_corner.apply_theme(theme)
+	_corner.set_ui_scale(_overlay_ui_scale())
 	_corner.set_hidden(not character_visible)
 	if _diagram != null and is_instance_valid(_diagram):
 		_diagram.apply_theme(theme)
+		_diagram.set_ui_scale(_overlay_ui_scale())
 		if not character_visible and _diagram.visible:
 			_collapse_diagram()
 		elif _diagram.visible:
 			_refresh_open_diagram()
+
+
+## 当前编辑器显示缩放（设置里改显示缩放后即时跟随）乘上浮层可读性基准。
+func _overlay_ui_scale() -> float:
+	return overlay_scale(EditorInterface.get_editor_scale())

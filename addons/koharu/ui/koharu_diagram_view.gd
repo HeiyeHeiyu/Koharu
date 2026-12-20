@@ -134,6 +134,7 @@ var _anchor_pointer_active: bool = false
 var _anchor_pointer: Vector2 = Vector2.ZERO
 
 var _diagram_size: Vector2 = Vector2.ZERO
+var _ui_scale: float = 1.0
 var _content_rect: Rect2 = Rect2()
 var _card_rects: Array[Rect2] = []
 var _card_beat_indices: Array[int] = []
@@ -169,6 +170,14 @@ func setup(theme: KoharuTheme, font_names: PackedStringArray = PackedStringArray
 	_font = _make_font(_font_names)
 	if not _beats.is_empty():
 		_rebuild_layout()
+	queue_redraw()
+
+
+## 整体视觉缩放（可读性基准 × 编辑器显示缩放）：自绘内容用 Control.scale 等比放大，
+## 布局与点击判定仍用本地坐标；缩放后的字形由 CanvasItem 过采样保持清晰。
+func set_ui_scale(factor: float) -> void:
+	_ui_scale = maxf(factor, 0.1)
+	scale = Vector2(_ui_scale, _ui_scale)
 	queue_redraw()
 
 

@@ -419,3 +419,26 @@ func test_new_error_marker_is_dropped_while_hidden_and_never_replayed_later() ->
 	assert_false(corner.is_new_error_marker_visible(), "hidden corner shows no marker")
 	corner.set_hidden(false)
 	assert_false(corner.is_new_error_marker_visible(), "marker presented while hidden is dropped, not replayed later")
+
+
+func test_first_beat_note_scales_with_ui_scale() -> void:
+	var corner := _mount()
+	corner.present_first_beat("别急，这个我见过。")
+	var note := corner.get_node("KoharuFirstBeatNote") as Control
+	var label := note.find_child("Text", true, false) as Label
+	assert_eq(label.get_theme_font_size("font_size"), KoharuCorner.FIRST_BEAT_FONT_SIZE, "default setup keeps the base font size")
+	var base_width := note.size.x
+	var scaled := KoharuCorner.new()
+	_base.add_child(scaled)
+	scaled.setup(_pack, _dark, PackedStringArray(), 1.5)
+	scaled.present_first_beat("别急，这个我见过。")
+	var scaled_note := scaled.get_node("KoharuFirstBeatNote") as Control
+	var scaled_label := scaled_note.find_child("Text", true, false) as Label
+	var scaled_dot := scaled_note.find_child("Dot", true, false) as Panel
+	assert_eq(scaled_label.get_theme_font_size("font_size"), int(round(float(KoharuCorner.FIRST_BEAT_FONT_SIZE) * 1.5)))
+	assert_almost_eq(scaled_dot.custom_minimum_size.x, KoharuCorner.FIRST_BEAT_DOT_SIZE * 1.5, 0.001)
+	assert_gt(scaled_note.size.x, base_width, "scaled note grows with its font and spacing")
+	assert_eq(scaled.first_beat_text(), "别急，这个我见过。")
+	scaled.set_ui_scale(2.0)
+	assert_eq(scaled_label.get_theme_font_size("font_size"), KoharuCorner.FIRST_BEAT_FONT_SIZE * 2, "runtime scale changes apply immediately")
+	assert_true(scaled.is_first_beat_visible(), "scaling keeps the note visible")

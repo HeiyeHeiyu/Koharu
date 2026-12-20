@@ -148,3 +148,19 @@ func test_cooldown_setting_defaults_to_60_seconds_and_accepts_float_or_int() -> 
 	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 60.0, 0.001, "invalid type falls back to default")
 	settings.values = {KoharuPlugin.SETTING_COOLDOWN: NAN}
 	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 60.0, 0.001, "non-finite value falls back to default")
+
+
+func test_overlay_scale_boosts_readability_and_follows_editor_scale() -> void:
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.0), KoharuPlugin.OVERLAY_BASE_SCALE, 0.0001)
+	assert_gt(KoharuPlugin.overlay_scale(1.0), 1.2, "base readability boost is meaningful on a 2K screen")
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.5), KoharuPlugin.OVERLAY_BASE_SCALE * 1.5, 0.0001)
+	assert_almost_eq(KoharuPlugin.overlay_scale(0.0), KoharuPlugin.OVERLAY_BASE_SCALE, 0.0001, "zero scale falls back to 1.0")
+	assert_almost_eq(KoharuPlugin.overlay_scale(-2.0), KoharuPlugin.OVERLAY_BASE_SCALE, 0.0001, "negative scale falls back to 1.0")
+	assert_almost_eq(KoharuPlugin.overlay_scale(NAN), KoharuPlugin.OVERLAY_BASE_SCALE, 0.0001, "non-finite scale falls back to 1.0")
+
+
+func test_anchor_pointer_in_view_divides_by_overlay_scale() -> void:
+	var line := Rect2(700, 200, 200, 20)
+	var view := Rect2(500, 100, 300, 200)
+	assert_eq(KoharuPlugin._anchor_pointer_in_view(line, view, "right", 2.0), Vector2(200, 55), "pointer lands in local coords under ui scale")
+	assert_eq(KoharuPlugin._anchor_pointer_in_view(line, view, "right", 1.0), Vector2(400, 110), "scale 1 keeps base coords")
