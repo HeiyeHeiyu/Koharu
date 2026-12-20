@@ -1,0 +1,109 @@
+@tool
+extends EditorPlugin
+
+## Koharu（小春）编辑器插件入口（薄前端）。
+##
+## 启用后：读取编辑器主题 token 与角色资源包（本机用户数据目录优先，其次内置
+## 占位包），在 `EditorInterface.get_base_control()` 的右下角挂上 [KoharuCorner]。
+## 停用时：断开设置监听，移除角落控件与 SubViewport，不留残留。
+
+const SETTING_VISIBLE := "koharu/character_visible"
+const DEFAULT_VISIBLE := true
+
+const EDITOR_BASE_KEY := "interface/theme/base_color"
+const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
+
+var _corner: KoharuCorner
+var _pack: KoharuCharacterPack
+var _settings: EditorSettings
+
+
+func _enter_tree() -> void:
+	_settings = EditorInterface.get_editor_settings()
+	if _settings == null:
+		push_warning("Koharu: 编辑器设置不可用，跳过插件启动")
+		return
+	_ensure_visible_setting()
+	_mount_corner()
+	if not _settings.settings_changed.is_connected(_on_settings_changed):
+		_settings.settings_changed.connect(_on_settings_changed)
+
+
+func _exit_tree() -> void:
+	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
+		_settings.settings_changed.disconnect(_on_settings_changed)
+	_settings = null
+	_unmount_corner()
+
+
+## 从编辑器设置派生主题 token；测试可传入带 `has_setting` / `get_setting` 的替身。
+static func derive_theme(settings: Object, overrides: Dictionary = {}) -> KoharuTheme:
+	var base := KoharuTheme.FALLBACK_BASE
+	var accent := KoharuTheme.FALLBACK_ACCENT
+	if settings != null:
+		var base_value: Variant = _read_setting(settings, EDITOR_BASE_KEY)
+		if base_value is Color:
+			base = base_value
+		var accent_value: Variant = _read_setting(settings, EDITOR_ACCENT_KEY)
+		if accent_value is Color:
+			accent = accent_value
+	return KoharuTheme.derive(base, accent, overrides)
+
+
+static func is_character_visible(settings: Object) -> bool:
+	if settings == null:
+		return DEFAULT_VISIBLE
+	var value: Variant = _read_setting(settings, SETTING_VISIBLE)
+	if value == null:
+		return DEFAULT_VISIBLE
+	return bool(value)
+
+
+static func _read_setting(settings: Object, setting_name: String) -> Variant:
+	if not settings.has_setting(setting_name):
+		return null
+	return settings.get_setting(setting_name)
+
+
+func _ensure_visible_setting() -> void:
+	if not _settings.has_setting(SETTING_VISIBLE):
+		_settings.set_initial_value(SETTING_VISIBLE, DEFAULT_VISIBLE, true)
+		_settings.set_setting(SETTING_VISIBLE, DEFAULT_VISIBLE)
+	_settings.add_property_info({"name": SETTING_VISIBLE, "type": TYPE_BOOL})
+
+
+func _mount_corner() -> void:
+	if _corner != null and is_instance_valid(_corner):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		push_warning("Koharu: 编辑器基础控件不可用，无法挂载角落角色")
+		return
+	var editor_paths := EditorInterface.get_editor_paths()
+	var data_dir := editor_paths.get_data_dir() if editor_paths != null else OS.get_user_data_dir()
+	_pack = KoharuCharacterPackLoader.resolve(data_dir)
+	if _pack == null:
+		return
+	_corner = KoharuCorner.new()
+	_corner.name = "KoharuCorner"
+	base_control.add_child(_corner)
+	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides))
+	_corner.set_hidden(not is_character_visible(_settings))
+
+
+func _unmount_corner() -> void:
+	if _corner != null:
+		if is_instance_valid(_corner):
+			var parent := _corner.get_parent()
+			if parent != null:
+				parent.remove_child(_corner)
+			_corner.queue_free()
+		_corner = null
+	_pack = null
+
+
+func _on_settings_changed() -> void:
+	if _settings == null or _pack == null or _corner == null or not is_instance_valid(_corner):
+		return
+	_corner.apply_theme(derive_theme(_settings, _pack.theme_token_overrides))
+	_corner.set_hidden(not is_character_visible(_settings))

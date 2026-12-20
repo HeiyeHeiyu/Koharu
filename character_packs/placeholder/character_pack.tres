@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="KoharuCharacterPack" load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://character_packs/placeholder/koharu_placeholder.tscn" id="1_scene"]
+[ext_resource type="Script" path="res://addons/koharu/core/koharu_character_pack.gd" id="2_script"]
+
+[resource]
+script = ExtResource("2_script")
+display_name = "小春占位角色（内置）"
+scene = ExtResource("1_scene")
+display_scale = 0.625
+subviewport_size = Vector2i(256, 256)
+msaa_level = 2
+camera_3d = {
+"cull_mask": 2,
+"fov": 32.0,
+"look_at": Vector3(0, 0.94, 0),
+"position": Vector3(0, 0.98, 3.5)
+}
+lighting_preset = {
+"ambient_energy": 0.25,
+"ambient_tint": 0.85,
+"key_energy": 1.0,
+"key_rotation_deg": Vector3(-32, 28, 0),
+"key_tint": 0.72,
+"tonemap": "linear"
+}
+theme_token_overrides = {}
+update_state_map = {
+"hidden": {
+"max_fps": 0,
+"mode": "disabled"
+},
+"idle": {
+"max_fps": 12,
+"mode": "when_visible"
+},
+"react": {
+"max_fps": 0,
+"mode": "always"
+}
+}

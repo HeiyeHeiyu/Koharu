@@ -1,0 +1,229 @@
+extends GutTest
+
+const KoharuTheme := preload("res://addons/koharu/core/koharu_theme.gd")
+const KoharuCorner := preload("res://addons/koharu/ui/koharu_corner.gd")
+const BUNDLED_PACK_PATH := "res://character_packs/placeholder/character_pack.tres"
+const DARK_BASE := Color("#252723")
+const LIGHT_BASE := Color("#EBE8DF")
+const EDITOR_ACCENT := Color("#699CE8")
+
+var _pack: KoharuCharacterPack
+var _dark: KoharuTheme
+var _base: Control
+
+
+func before_each() -> void:
+	_pack = load(BUNDLED_PACK_PATH) as KoharuCharacterPack
+	_dark = KoharuTheme.derive(DARK_BASE, EDITOR_ACCENT, _pack.theme_token_overrides)
+	_base = Control.new()
+	_base.size = Vector2(1280, 720)
+	add_child_autofree(_base)
+
+
+func _mount(pack: KoharuCharacterPack = null, theme: KoharuTheme = null) -> KoharuCorner:
+	var corner := KoharuCorner.new()
+	_base.add_child(corner)
+	corner.setup(pack if pack != null else _pack, theme if theme != null else _dark)
+	return corner
+
+
+func _tick_frames(corner: KoharuCorner, frames: int, delta: float = 1.0 / 60.0) -> void:
+	for i in frames:
+		corner.tick(delta)
+
+
+func _idle_player(corner: KoharuCorner) -> AnimationPlayer:
+	return corner.get_stage().character.find_child("AnimationPlayer", true, false) as AnimationPlayer
+
+
+func test_corner_mounts_passthrough_texture_rect_in_bottom_right() -> void:
+	var corner := _mount()
+	assert_true(corner.visible)
+	assert_eq(corner.mouse_filter, Control.MOUSE_FILTER_IGNORE, "character area must pass mouse events through")
+	assert_eq(corner.focus_mode, Control.FOCUS_NONE, "corner must never steal keyboard focus")
+	assert_eq(corner.expand_mode, TextureRect.EXPAND_IGNORE_SIZE)
+	assert_eq(corner.stretch_mode, TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
+	assert_almost_eq(corner.anchor_left, 1.0, 0.0001)
+	assert_almost_eq(corner.anchor_right, 1.0, 0.0001)
+	assert_almost_eq(corner.anchor_top, 1.0, 0.0001)
+	assert_almost_eq(corner.anchor_bottom, 1.0, 0.0001)
+	assert_almost_eq(corner.offset_right, -KoharuCorner.CORNER_MARGIN, 0.001)
+	assert_almost_eq(corner.offset_bottom, -KoharuCorner.CORNER_MARGIN, 0.001)
+	var expected_size := Vector2(_pack.subviewport_size) * _pack.display_scale
+	assert_eq(corner.size, expected_size, "display size is derived from pack viewport * display_scale")
+	assert_eq(corner.get_child_count(), 1, "only the character stage is mounted")
+	assert_eq(corner.find_children("*", "AcceptDialog", true, false).size(), 0, "no modal dialogs")
+	assert_eq(corner.find_children("*", "Window", true, false).size(), 0, "no extra windows")
+
+
+func test_stage_builds_transparent_own_world_subviewport_from_pack() -> void:
+	var corner := _mount()
+	var stage := corner.get_stage()
+	assert_not_null(stage)
+	assert_not_null(corner.texture)
+	assert_eq(corner.texture, stage.get_texture(), "TextureRect shows the SubViewport texture")
+	assert_true(stage.transparent_bg, "transparent background required")
+	assert_true(stage.own_world_3d, "character lives in its own 3D world")
+	assert_eq(stage.msaa_3d, Viewport.MSAA_2X, "MSAA must be set on the SubViewport itself")
+	assert_eq(stage.scaling_3d_mode, Viewport.SCALING_3D_MODE_BILINEAR, "no FSR scaling on the character viewport")
+	assert_true(stage.gui_disable_input, "SubViewport must not receive GUI input")
+	assert_false(stage.physics_object_picking)
+	assert_eq(stage.size, _pack.subviewport_size)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE, "idle starts in when-visible mode")
+	assert_not_null(stage.world_environment)
+	assert_not_null(stage.camera)
+	assert_not_null(stage.key_light)
+
+
+func test_stage_lighting_and_camera_follow_theme_and_pack_contract() -> void:
+	var corner := _mount()
+	var stage := corner.get_stage()
+	var env := stage.world_environment.environment
+	assert_eq(env.background_mode, Environment.BG_CLEAR_COLOR)
+	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_COLOR)
+	assert_eq(env.tonemap_mode, Environment.TONE_MAPPER_LINEAR, "tonemap stays off inside the SubViewport")
+	assert_almost_eq(env.ambient_light_energy, float(_pack.lighting_preset["ambient_energy"]), 0.0001)
+	var expected_ambient := DARK_BASE.lerp(Color.WHITE, float(_pack.lighting_preset["ambient_tint"]))
+	assert_eq(env.ambient_light_color, expected_ambient, "ambient color derives from editor base_color")
+	assert_almost_eq(stage.key_light.light_energy, float(_pack.lighting_preset["key_energy"]), 0.0001)
+	var expected_key := DARK_BASE.lerp(Color.WHITE, float(_pack.lighting_preset["key_tint"]))
+	assert_eq(stage.key_light.light_color, expected_key, "key light color derives from editor base_color")
+	assert_false(stage.key_light.shadow_enabled, "placeholder idle lighting stays cheap")
+	var cam := stage.camera
+	assert_true(cam.current)
+	assert_almost_eq(cam.fov, float(_pack.camera_3d["fov"]), 0.001)
+	assert_eq(cam.cull_mask, int(_pack.camera_3d["cull_mask"]))
+	var mask := int(_pack.camera_3d["cull_mask"])
+	assert_eq(stage.key_light.layers, mask, "key light must illuminate the character-only layer")
+	for node: Node in stage.find_children("*", "GeometryInstance3D", true, false):
+		assert_eq((node as GeometryInstance3D).layers, mask, "character geometry is on the camera's character-only layer")
+
+
+func test_stage_configuration_is_driven_by_pack_fields() -> void:
+	var custom: KoharuCharacterPack = _pack.duplicate(true)
+	custom.msaa_level = 4
+	custom.subviewport_size = Vector2i(512, 512)
+	custom.display_scale = 0.25
+	var corner := _mount(custom)
+	var stage := corner.get_stage()
+	assert_eq(stage.msaa_3d, Viewport.MSAA_4X)
+	assert_eq(stage.size, Vector2i(512, 512))
+	assert_eq(corner.size, Vector2(128, 128), "display size still only scales the TextureRect")
+
+
+func test_theme_modulate_and_lighting_update_when_editor_theme_changes() -> void:
+	var corner := _mount()
+	assert_eq(corner.modulate, _dark.character_modulate(), "TextureRect.modulate tunes to the dark editor theme")
+	var light_override := Color(0.2, 0.3, 0.4)
+	var light := KoharuTheme.derive(LIGHT_BASE, EDITOR_ACCENT, {"koharu_char_skin": light_override})
+	corner.apply_theme(light)
+	assert_eq(corner.modulate, light.character_modulate())
+	var stage := corner.get_stage()
+	var expected_key := LIGHT_BASE.lerp(Color.WHITE, float(_pack.lighting_preset["key_tint"]))
+	assert_eq(stage.key_light.light_color, expected_key, "lighting follows the new editor theme")
+	var head := stage.character.find_child("Head", true, false) as MeshInstance3D
+	var material := head.get_active_material(0) as StandardMaterial3D
+	assert_eq(material.albedo_color, light_override, "character materials refresh from new theme tokens")
+
+
+func test_scale_is_applied_to_texture_rect_never_to_skeleton() -> void:
+	var root := Node3D.new()
+	root.name = "SkeletonPackRoot"
+	var skeleton := Skeleton3D.new()
+	skeleton.name = "Skeleton3D"
+	root.add_child(skeleton)
+	skeleton.owner = root
+	var packed := PackedScene.new()
+	assert_eq(packed.pack(root), OK)
+	root.free()
+	var custom: KoharuCharacterPack = _pack.duplicate(true)
+	custom.scene = packed
+	var corner := _mount(custom)
+	var found_skeleton := corner.get_stage().find_child("Skeleton3D", true, false) as Skeleton3D
+	assert_not_null(found_skeleton)
+	assert_eq(found_skeleton.scale, Vector3.ONE, "Skeleton3D must never be scaled")
+	var character_root := corner.get_stage().character
+	assert_eq(character_root.scale, Vector3.ONE, "character root must not be scaled either")
+	assert_eq(corner.size, Vector2(_pack.subviewport_size) * _pack.display_scale, "only the TextureRect is scaled")
+
+
+func test_idle_advances_animation_on_10_15_fps_clock() -> void:
+	var corner := _mount()
+	var player := _idle_player(corner)
+	assert_not_null(player)
+	assert_true(player.has_animation("idle"))
+	assert_eq(player.current_animation, "idle", "idle animation should be selected on mount")
+	_tick_frames(corner, 4)
+	assert_almost_eq(player.current_animation_position, 0.0, 0.001, "no animation step inside the first low-frame interval")
+	corner.tick(1.0 / 60.0)
+	assert_almost_eq(player.current_animation_position, 1.0 / 12.0, 0.001, "12fps low-frame step at idle")
+	_tick_frames(corner, 55)
+	assert_almost_eq(player.current_animation_position, 1.0, 0.05, "one second of editor frames yields ~12 low-frame steps")
+
+
+func test_process_guard_repairs_reset_render_target_update_mode() -> void:
+	var corner := _mount()
+	var stage := corner.get_stage()
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	corner.tick(1.0 / 60.0)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE, "guard restores idle update mode")
+	corner.react()
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_ALWAYS)
+	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	corner.tick(1.0 / 60.0)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_ALWAYS, "guard keeps react mode while reacting")
+	corner.set_hidden(true)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_DISABLED)
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	corner.tick(1.0 / 60.0)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_DISABLED, "guard restores disabled mode when hidden")
+
+
+func test_react_runs_full_frame_then_returns_to_idle() -> void:
+	var corner := _mount()
+	var stage := corner.get_stage()
+	var player := _idle_player(corner)
+	corner.react()
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_REACT)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_ALWAYS)
+	corner.tick(1.0 / 60.0)
+	assert_almost_eq(player.current_animation_position, 1.0 / 60.0, 0.002, "react advances every frame")
+	_tick_frames(corner, 73)
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_REACT, "still reacting just before 1.25s")
+	_tick_frames(corner, 2)
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_IDLE, "react ends at ~1.25s")
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE, "idle low-frame mode resumes")
+
+
+func test_hidden_stops_rendering_and_animation_until_unhidden() -> void:
+	var corner := _mount()
+	var stage := corner.get_stage()
+	var player := _idle_player(corner)
+	_tick_frames(corner, 12)
+	var position_before := player.current_animation_position
+	assert_gt(position_before, 0.0, "animation advanced before hiding")
+	corner.set_hidden(true)
+	assert_true(corner.is_hidden())
+	assert_false(corner.visible, "hidden corner disappears from editor UI")
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_DISABLED)
+	_tick_frames(corner, 120)
+	assert_almost_eq(player.current_animation_position, position_before, 0.0001, "no animation while hidden")
+	corner.set_hidden(false)
+	assert_false(corner.is_hidden())
+	assert_true(corner.visible)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_WHEN_VISIBLE)
+	_tick_frames(corner, 12)
+	assert_gt(player.current_animation_position, position_before, "animation resumes after unhide")
+
+
+func test_unmount_removes_corner_stage_and_render_resources() -> void:
+	var corner := _mount()
+	var stage := corner.get_stage()
+	var character := stage.character
+	assert_not_null(character)
+	_base.remove_child(corner)
+	assert_eq(stage.render_target_update_mode, SubViewport.UPDATE_DISABLED, "leaving the tree stops rendering")
+	corner.free()
+	assert_false(is_instance_valid(stage), "SubViewport freed with the corner")
+	assert_false(is_instance_valid(character), "character scene freed with the corner")
+	assert_eq(_base.get_child_count(), 0, "no leftover controls on the editor base control")

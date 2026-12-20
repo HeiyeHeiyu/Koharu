@@ -1,0 +1,277 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://character_packs/placeholder/koharu_placeholder.gd" id="1_jwt57"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yxbe8"]
+resource_name = "KoharuCloth"
+albedo_color = Color(0.788235, 0.760784, 0.686275, 1)
+roughness = 0.88
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_30dt4"]
+material = SubResource("StandardMaterial3D_yxbe8")
+radius = 0.27
+height = 0.98
+radial_segments = 20
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4uurg"]
+resource_name = "KoharuClothShade"
+albedo_color = Color(0.670588, 0.643137, 0.568627, 1)
+roughness = 0.88
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_c4py4"]
+material = SubResource("StandardMaterial3D_4uurg")
+top_radius = 0.24
+bottom_radius = 0.43
+height = 0.48
+radial_segments = 20
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_jqmxt"]
+material = SubResource("StandardMaterial3D_yxbe8")
+radius = 0.062
+height = 0.4
+radial_segments = 20
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_wkupn"]
+material = SubResource("StandardMaterial3D_yxbe8")
+radius = 0.062
+height = 0.4
+radial_segments = 20
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_6q7yv"]
+resource_name = "KoharuPad"
+albedo_color = Color(0.94902, 0.917647, 0.843137, 1)
+roughness = 0.88
+
+[sub_resource type="BoxMesh" id="BoxMesh_sos0l"]
+material = SubResource("StandardMaterial3D_6q7yv")
+size = Vector3(0.36, 0.44, 0.055)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hqevu"]
+resource_name = "KoharuSkin"
+albedo_color = Color(0.941176, 0.839216, 0.768627, 1)
+roughness = 0.88
+
+[sub_resource type="SphereMesh" id="SphereMesh_60a52"]
+material = SubResource("StandardMaterial3D_hqevu")
+radius = 0.36
+height = 0.72
+radial_segments = 24
+rings = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_patd8"]
+resource_name = "KoharuHair"
+albedo_color = Color(0.341176, 0.282353, 0.247059, 1)
+roughness = 0.88
+
+[sub_resource type="SphereMesh" id="SphereMesh_thu0o"]
+material = SubResource("StandardMaterial3D_patd8")
+radius = 0.385
+height = 0.77
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereMesh" id="SphereMesh_w5wy6"]
+material = SubResource("StandardMaterial3D_patd8")
+radius = 0.34
+height = 0.68
+radial_segments = 24
+rings = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_y7new"]
+resource_name = "KoharuHairShade"
+albedo_color = Color(0.439216, 0.364706, 0.321569, 1)
+roughness = 0.88
+
+[sub_resource type="SphereMesh" id="SphereMesh_t1hxx"]
+material = SubResource("StandardMaterial3D_y7new")
+radius = 0.16
+height = 0.32
+radial_segments = 24
+rings = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_r0k2g"]
+resource_name = "KoharuSakura"
+albedo_color = Color(0.909804, 0.627451, 0.658824, 1)
+roughness = 0.88
+
+[sub_resource type="SphereMesh" id="SphereMesh_luu4a"]
+material = SubResource("StandardMaterial3D_r0k2g")
+radius = 0.075
+height = 0.15
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereMesh" id="SphereMesh_a43u7"]
+material = SubResource("StandardMaterial3D_r0k2g")
+radius = 0.065
+height = 0.13
+radial_segments = 24
+rings = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kqqxq"]
+resource_name = "KoharuInk"
+albedo_color = Color(0.262745, 0.211765, 0.184314, 1)
+roughness = 0.88
+
+[sub_resource type="SphereMesh" id="SphereMesh_c3epi"]
+material = SubResource("StandardMaterial3D_kqqxq")
+radius = 0.05
+height = 0.1
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereMesh" id="SphereMesh_1s6l3"]
+material = SubResource("StandardMaterial3D_kqqxq")
+radius = 0.05
+height = 0.1
+radial_segments = 24
+rings = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lueid"]
+resource_name = "KoharuBlush"
+transparency = 1
+albedo_color = Color(0.909804, 0.627451, 0.658824, 0.55)
+roughness = 0.88
+
+[sub_resource type="SphereMesh" id="SphereMesh_3oc2m"]
+material = SubResource("StandardMaterial3D_lueid")
+radius = 0.05
+height = 0.1
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereMesh" id="SphereMesh_4myw6"]
+material = SubResource("StandardMaterial3D_lueid")
+radius = 0.05
+height = 0.1
+radial_segments = 24
+rings = 12
+
+[sub_resource type="Animation" id="Animation_c8sbj"]
+length = 4.8
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("BodyGroup:scale")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 2.4, 4.8),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [Vector3(1, 1, 1), Vector3(1.02, 1.032, 1.02), Vector3(1, 1, 1)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("BodyGroup/HeadGroup:position")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 2.4, 4.8),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 1.36, 0), Vector3(0, 1.385, 0), Vector3(0, 1.36, 0)]
+}
+tracks/2/type = "value"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath("BodyGroup/HeadGroup/EyeL:scale")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 1.18, 1.28, 1.42, 3.55, 3.65, 3.8, 4.8),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(1, 1.35, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 0.08, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 0.08, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 1.35, 0.55)]
+}
+tracks/3/type = "value"
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/path = NodePath("BodyGroup/HeadGroup/EyeR:scale")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/keys = {
+"times": PackedFloat32Array(0, 1.18, 1.28, 1.42, 3.55, 3.65, 3.8, 4.8),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(1, 1.35, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 0.08, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 0.08, 0.55), Vector3(1, 1.35, 0.55), Vector3(1, 1.35, 0.55)]
+}
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_80ivc"]
+_data = {
+&"idle": SubResource("Animation_c8sbj")
+}
+
+[node name="KoharuPlaceholder" type="Node3D"]
+transform = Transform3D(0.89879405, 0, -0.43837115, 0, 1, 0, 0.43837115, 0, 0.89879405, 0, 0, 0)
+script = ExtResource("1_jwt57")
+
+[node name="BodyGroup" type="Node3D" parent="."]
+
+[node name="Body" type="MeshInstance3D" parent="BodyGroup"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+mesh = SubResource("CapsuleMesh_30dt4")
+
+[node name="Skirt" type="MeshInstance3D" parent="BodyGroup"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.34, 0)
+mesh = SubResource("CylinderMesh_c4py4")
+
+[node name="ArmL" type="MeshInstance3D" parent="BodyGroup"]
+transform = Transform3D(0.9612617, -0.27563736, 0, 0.27563736, 0.9612617, 0, 0, 0, 1, -0.34, 0.8, 0.03)
+mesh = SubResource("CapsuleMesh_jqmxt")
+
+[node name="ArmR" type="MeshInstance3D" parent="BodyGroup"]
+transform = Transform3D(0.95105654, 0.309017, 0, -0.309017, 0.95105654, 0, 0, 0, 1, 0.34, 0.8, 0.03)
+mesh = SubResource("CapsuleMesh_wkupn")
+
+[node name="Notebook" type="MeshInstance3D" parent="BodyGroup"]
+transform = Transform3D(0.9848077, -0.05366024, 0.16514924, 0, 0.95105654, 0.309017, -0.17364818, -0.30432233, 0.93660784, 0, 0.62, 0.335)
+mesh = SubResource("BoxMesh_sos0l")
+
+[node name="HeadGroup" type="Node3D" parent="BodyGroup"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.36, 0)
+
+[node name="Head" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+mesh = SubResource("SphereMesh_60a52")
+
+[node name="HairBack" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, -0.07)
+mesh = SubResource("SphereMesh_thu0o")
+
+[node name="Bangs" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1.08, 0, 0, 0, 0.48, 0, 0, 0, 1.06, 0, 0.235, 0.095)
+mesh = SubResource("SphereMesh_w5wy6")
+
+[node name="PonyTail" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1, 0, 0, 0, 1.25, 0, 0, 0, 1, 0.34, 0.22, -0.12)
+mesh = SubResource("SphereMesh_t1hxx")
+
+[node name="RibbonA" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1.3, 0, 0, 0, 0.8, 0, 0, 0, 0.6, 0.25, 0.4, -0.02)
+mesh = SubResource("SphereMesh_luu4a")
+
+[node name="RibbonB" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1.3, 0, 0, 0, 0.8, 0, 0, 0, 0.6, 0.4, 0.35, -0.04)
+mesh = SubResource("SphereMesh_a43u7")
+
+[node name="EyeL" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1, 0, 0, 0, 1.35, 0, 0, 0, 0.55, -0.13, -0.015, 0.326)
+mesh = SubResource("SphereMesh_c3epi")
+
+[node name="EyeR" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1, 0, 0, 0, 1.35, 0, 0, 0, 0.55, 0.13, -0.015, 0.326)
+mesh = SubResource("SphereMesh_1s6l3")
+
+[node name="BlushL" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1.5, 0, 0, 0, 0.8, 0, 0, 0, 0.25, -0.225, -0.095, 0.295)
+mesh = SubResource("SphereMesh_3oc2m")
+
+[node name="BlushR" type="MeshInstance3D" parent="BodyGroup/HeadGroup"]
+transform = Transform3D(1.5, 0, 0, 0, 0.8, 0, 0, 0, 0.25, 0.225, -0.095, 0.295)
+mesh = SubResource("SphereMesh_4myw6")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries/ = SubResource("AnimationLibrary_80ivc")
+autoplay = &"idle"
