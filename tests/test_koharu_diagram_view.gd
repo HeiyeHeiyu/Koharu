@@ -533,3 +533,27 @@ func test_noting_does_not_resize_and_survives_collapse_reopen() -> void:
 	view.close()
 	view.open()
 	assert_true(view.is_noted(), "same cached diagram keeps its noted state after reopen")
+
+
+func test_ui_scale_rescales_layout_fonts_and_bounds_across_themes() -> void:
+	for theme_id: String in ["note", "comic", "contrast"]:
+		var view := _mount_view(_build("undeclared_missing_member", theme_id), theme_id)
+		var base_size := view.get_diagram_size()
+		var base_note := view.get_control_rect("note")
+		var base_bookmark := view.get_bookmark_rect()
+		view.set_ui_scale(1.5)
+		var scaled_size := view.get_diagram_size()
+		var bounds := Rect2(Vector2.ZERO, scaled_size)
+		assert_gt(scaled_size.x, base_size.x * 1.3, "%s width grows with ui scale" % theme_id)
+		assert_gt(scaled_size.y, base_size.y * 1.3, "%s height grows with ui scale" % theme_id)
+		assert_almost_eq(scaled_size.x / base_size.x, 1.5, 0.12, "%s width scales about 1.5x" % theme_id)
+		assert_gt(view.get_control_rect("note").size.y, base_note.size.y * 1.3, "%s controls grow" % theme_id)
+		assert_almost_eq(view.get_bookmark_rect().size.x, base_bookmark.size.x * 1.5, 0.01, "%s bookmark scales" % theme_id)
+		assert_true(bounds.grow(1.0).encloses(view.get_control_rect("note")), "%s controls stay inside scaled diagram" % theme_id)
+		assert_true(bounds.grow(1.0).encloses(view.get_bookmark_rect()), "%s bookmark stays inside scaled diagram" % theme_id)
+		if theme_id == "comic":
+			assert_true(bounds.encloses(view.get_panel_rect(2)), "comic panels stay inside scaled diagram")
+		elif theme_id == "contrast":
+			assert_true(bounds.encloses(view.get_card_rect("right")), "contrast cards stay inside scaled diagram")
+		view.set_ui_scale(1.0)
+		assert_eq(view.get_diagram_size(), base_size, "%s returning to 1.0 restores base layout" % theme_id)

@@ -148,3 +148,31 @@ func test_cooldown_setting_defaults_to_60_seconds_and_accepts_float_or_int() -> 
 	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 60.0, 0.001, "invalid type falls back to default")
 	settings.values = {KoharuPlugin.SETTING_COOLDOWN: NAN}
 	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 60.0, 0.001, "non-finite value falls back to default")
+
+
+func test_overlay_size_setting_maps_index_to_tier_and_defaults_to_follow() -> void:
+	assert_eq(KoharuPlugin.SETTING_OVERLAY_SIZE, "koharu/overlay_size")
+	assert_true(KoharuPlugin.SETTING_OVERLAY_SIZE.begins_with("koharu/"))
+	assert_eq(KoharuPlugin.OVERLAY_SIZE_IDS, ["follow", "small", "normal", "large"])
+	assert_eq(KoharuPlugin.overlay_size_id(FakeSettings.new()), "follow")
+	assert_eq(KoharuPlugin.overlay_size_id(null), "follow")
+	var settings := FakeSettings.new()
+	settings.values = {KoharuPlugin.SETTING_OVERLAY_SIZE: 1}
+	assert_eq(KoharuPlugin.overlay_size_id(settings), "small")
+	settings.values = {KoharuPlugin.SETTING_OVERLAY_SIZE: 3}
+	assert_eq(KoharuPlugin.overlay_size_id(settings), "large")
+	settings.values = {KoharuPlugin.SETTING_OVERLAY_SIZE: 9}
+	assert_eq(KoharuPlugin.overlay_size_id(settings), "follow", "out-of-range index falls back to follow")
+	settings.values = {KoharuPlugin.SETTING_OVERLAY_SIZE: "large"}
+	assert_eq(KoharuPlugin.overlay_size_id(settings), "follow", "non-integer value falls back to follow")
+
+
+func test_overlay_scale_follows_editor_scale_times_tier_multiplier() -> void:
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.0), 1.0, 0.0001, "follow tier equals the editor scale")
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.5), 1.5, 0.0001)
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.5, "small"), 1.35, 0.0001)
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.5, "normal"), 1.5, 0.0001)
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.5, "large"), 1.725, 0.0001)
+	assert_almost_eq(KoharuPlugin.overlay_scale(0.0), 1.0, 0.0001, "invalid editor scale falls back to 1.0")
+	assert_almost_eq(KoharuPlugin.overlay_scale(NAN, "large"), 1.15, 0.0001)
+	assert_almost_eq(KoharuPlugin.overlay_scale(1.5, "bogus"), 1.5, 0.0001, "unknown tier falls back to 1.0 multiplier")

@@ -27,6 +27,7 @@ const _TYPE_PATTERNS := [
 
 var _themes: Dictionary = {}
 var _shortcut_labels: Dictionary = {}
+var _overlay_size_labels: Dictionary = {}
 var _default_theme: String = DEFAULT_THEME
 
 
@@ -51,6 +52,10 @@ func _load(content_path: String) -> void:
 	if raw_shortcuts is Dictionary:
 		for key: Variant in raw_shortcuts:
 			_shortcut_labels[str(key)] = str((raw_shortcuts as Dictionary)[key])
+	var raw_overlay_sizes: Variant = (parsed as Dictionary).get("overlay_sizes")
+	if raw_overlay_sizes is Dictionary:
+		for key: Variant in raw_overlay_sizes:
+			_overlay_size_labels[str(key)] = str((raw_overlay_sizes as Dictionary)[key])
 	if _themes.has(DEFAULT_THEME):
 		_default_theme = DEFAULT_THEME
 	elif not _themes.is_empty():
@@ -75,6 +80,11 @@ func theme_label(theme_id: String) -> String:
 ## 快捷键在编辑器设置里的显示名（动作 → 中文名，来自内容数据 `shortcuts`）。
 func shortcut_labels() -> Dictionary:
 	return _shortcut_labels.duplicate()
+
+
+## 浮层大小档位的显示名（档位 id → 中文名，来自内容数据 `overlay_sizes`）。
+func overlay_size_labels() -> Dictionary:
+	return _overlay_size_labels.duplicate()
 
 
 func beat_count(theme_id: String) -> int:

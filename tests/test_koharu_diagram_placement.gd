@@ -96,3 +96,45 @@ func test_wide_comic_strip_fits_beside_the_error_line_without_covering_it() -> v
 	assert_eq(below["side"], "below")
 	assert_false(below["rect"].intersects(Rect2(40, 60, 300, 20)))
 	assert_true(narrow.encloses(below["rect"]))
+
+
+func test_line_area_restricts_placement_to_the_script_editor_and_falls_back_to_corner() -> void:
+	var bounds := Rect2(0, 0, 2560, 1334)
+	var editor_area := Rect2(0, 40, 1400, 700)
+	var corner := Rect2(2390, 1164, 240, 240)
+	var line_top := Rect2(200, 100, 300, 20)
+	var inside := KoharuDiagramPlacement.place(Vector2(400, 300), true, line_top, corner, bounds, KoharuDiagramPlacement.GAP, KoharuDiagramPlacement.MARGIN, editor_area)
+	assert_eq(inside["side"], "right")
+	var inside_rect: Rect2 = inside["rect"]
+	assert_true(editor_area.encloses(inside_rect), "near-line placement stays inside the script editor area")
+	assert_false(inside_rect.intersects(line_top))
+	var line_mid := Rect2(200, 200, 300, 20)
+	var big := KoharuDiagramPlacement.place(Vector2(678, 598), true, line_mid, corner, bounds, KoharuDiagramPlacement.GAP, KoharuDiagramPlacement.MARGIN, editor_area)
+	assert_eq(big["side"], "corner", "too large for the script editor area -> corner fallback")
+	var big_rect: Rect2 = big["rect"]
+	assert_true(bounds.encloses(big_rect), "corner fallback stays inside the editor")
+	assert_false(big_rect.intersects(line_mid), "corner fallback still avoids the error line")
+	assert_lte(big_rect.end.y, editor_area.end.y - KoharuDiagramPlacement.MARGIN + 0.01, "corner fallback prefers the band above the bottom panel")
+
+
+func test_line_area_tries_left_below_and_above_when_right_is_blocked() -> void:
+	var bounds := Rect2(0, 0, 2560, 1334)
+	var editor_area := Rect2(0, 40, 1400, 700)
+	var corner := Rect2(2390, 1164, 240, 240)
+	var size := Vector2(400, 300)
+	var left := KoharuDiagramPlacement.place(size, true, Rect2(1000, 100, 300, 20), corner, bounds, KoharuDiagramPlacement.GAP, KoharuDiagramPlacement.MARGIN, editor_area)
+	assert_eq(left["side"], "left")
+	assert_true(editor_area.encloses(left["rect"]))
+	var below := KoharuDiagramPlacement.place(size, true, Rect2(100, 60, 1100, 20), corner, bounds, KoharuDiagramPlacement.GAP, KoharuDiagramPlacement.MARGIN, editor_area)
+	assert_eq(below["side"], "below")
+	assert_true(editor_area.encloses(below["rect"]))
+	var above := KoharuDiagramPlacement.place(size, true, Rect2(100, 600, 1100, 20), corner, bounds, KoharuDiagramPlacement.GAP, KoharuDiagramPlacement.MARGIN, editor_area)
+	assert_eq(above["side"], "above")
+	assert_true(editor_area.encloses(above["rect"]))
+
+
+func test_unknown_anchor_ignores_anchor_rect_in_corner_fallback() -> void:
+	var result := KoharuDiagramPlacement.place(Vector2(420, 410), false, Rect2(100, 100, 300, 20), CORNER, BOUNDS)
+	assert_eq(result["side"], "corner")
+	assert_true(BOUNDS.encloses(result["rect"]))
+	assert_false(result["rect"].intersects(CORNER))

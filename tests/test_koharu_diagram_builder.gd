@@ -398,3 +398,12 @@ func test_shortcut_labels_come_from_content_and_cover_all_five_actions() -> void
 		for banned: String in ["主人", "您", "让我来帮你"]:
 			assert_false(label.contains(banned))
 	assert_eq(labels.get("toggle", ""), "展开/收起图示")
+
+
+func test_overlay_size_labels_come_from_content_and_cover_all_tiers() -> void:
+	var labels := _builder.overlay_size_labels()
+	for tier: String in ["follow", "small", "normal", "large"]:
+		var label := str(labels.get(tier, ""))
+		assert_ne(label, "", "overlay size label exists for %s" % tier)
+		assert_false(label.contains("！"), "overlay size label never uses exclamation marks")
+	assert_eq(labels.get("follow", ""), "跟随编辑器")

@@ -24,6 +24,10 @@ const DEFAULT_DIAGRAM_THEME := KoharuDiagramBuilder.DEFAULT_THEME
 const SETTING_COOLDOWN := "koharu/cooldown_seconds"
 const DEFAULT_COOLDOWN_SECONDS := KoharuPresenceBudget.DEFAULT_COOLDOWN_SECONDS
 const COOLDOWN_HINT := "0,600,1,or_greater"
+const SETTING_OVERLAY_SIZE := "koharu/overlay_size"
+const OVERLAY_SIZE_IDS := ["follow", "small", "normal", "large"]
+const DEFAULT_OVERLAY_SIZE := "follow"
+const OVERLAY_SIZE_MULTIPLIERS := {"follow": 1.0, "small": 0.9, "normal": 1.0, "large": 1.15}
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -53,6 +57,7 @@ func _enter_tree() -> void:
 	_ensure_visible_setting()
 	_ensure_diagram_theme_setting()
 	_ensure_cooldown_setting()
+	_ensure_overlay_size_setting()
 	_ensure_shortcut_settings()
 	_start_error_capture()
 	_mount_corner()
@@ -127,6 +132,24 @@ static func cooldown_seconds(settings: Object) -> float:
 	return maxf(seconds, 0.0)
 
 
+## 编辑器设置里的浮层大小档位（序号 → id）；缺省、越界或非整数回退默认「跟随编辑器」。
+static func overlay_size_id(settings: Object) -> String:
+	if settings == null:
+		return DEFAULT_OVERLAY_SIZE
+	var value: Variant = _read_setting(settings, SETTING_OVERLAY_SIZE)
+	if value is int:
+		var index := int(value)
+		if index >= 0 and index < OVERLAY_SIZE_IDS.size():
+			return OVERLAY_SIZE_IDS[index]
+	return DEFAULT_OVERLAY_SIZE
+
+
+## 浮层视觉缩放 = 编辑器显示缩放 × 档位倍率；非正 / 非有限的编辑器缩放回退 1.0，未知档位按 1.0。
+static func overlay_scale(editor_scale: float, tier: String = DEFAULT_OVERLAY_SIZE) -> float:
+	var safe := editor_scale if is_finite(editor_scale) and editor_scale > 0.0 else 1.0
+	return safe * float(OVERLAY_SIZE_MULTIPLIERS.get(tier, 1.0))
+
+
 static func _read_setting(settings: Object, setting_name: String) -> Variant:
 	if not settings.has_setting(setting_name):
 		return null
@@ -148,16 +171,21 @@ func _ensure_diagram_theme_setting() -> void:
 		return
 	var ids := _diagram_builder.theme_ids()
 	var default_index := maxi(ids.find(DEFAULT_DIAGRAM_THEME), 0)
-	if not _settings.has_setting(SETTING_DIAGRAM_THEME):
-		_settings.set_initial_value(SETTING_DIAGRAM_THEME, default_index, true)
-		_settings.set_setting(SETTING_DIAGRAM_THEME, default_index)
-	else:
-		_settings.set_initial_value(SETTING_DIAGRAM_THEME, default_index, false)
 	var labels := PackedStringArray()
 	for theme_id: String in ids:
 		labels.append(_diagram_builder.theme_label(theme_id))
+	_ensure_enum_setting(SETTING_DIAGRAM_THEME, default_index, labels)
+
+
+## 注册一个整型下拉设置：保留已有值、补默认值与下拉标签。
+func _ensure_enum_setting(setting_name: String, default_index: int, labels: PackedStringArray) -> void:
+	if not _settings.has_setting(setting_name):
+		_settings.set_initial_value(setting_name, default_index, true)
+		_settings.set_setting(setting_name, default_index)
+	else:
+		_settings.set_initial_value(setting_name, default_index, false)
 	_settings.add_property_info({
-		"name": SETTING_DIAGRAM_THEME,
+		"name": setting_name,
 		"type": TYPE_INT,
 		"hint": PROPERTY_HINT_ENUM,
 		"hint_string": ",".join(labels),
@@ -185,6 +213,18 @@ func _ensure_cooldown_setting() -> void:
 		"hint": PROPERTY_HINT_RANGE,
 		"hint_string": COOLDOWN_HINT,
 	})
+
+
+## 浮层大小档位：`koharu/overlay_size` 存序号（对应 OVERLAY_SIZE_IDS），标签来自内容数据。
+func _ensure_overlay_size_setting() -> void:
+	if _settings == null or _diagram_builder == null:
+		return
+	var default_index := maxi(OVERLAY_SIZE_IDS.find(DEFAULT_OVERLAY_SIZE), 0)
+	var labels: Dictionary = _diagram_builder.overlay_size_labels()
+	var hint_labels := PackedStringArray()
+	for id: String in OVERLAY_SIZE_IDS:
+		hint_labels.append(str(labels.get(id, id)))
+	_ensure_enum_setting(SETTING_OVERLAY_SIZE, default_index, hint_labels)
 
 
 ## 把图示快捷键注册进编辑器设置（设置 → 快捷键 → koharu 分组，显示名来自内容数据），
@@ -244,7 +284,7 @@ func _mount_corner() -> void:
 	_corner = KoharuCorner.new()
 	_corner.name = "KoharuCorner"
 	base_control.add_child(_corner)
-	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names())
+	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names(), _overlay_ui_scale())
 	_corner.set_hidden(not is_character_visible(_settings))
 
 
@@ -376,6 +416,7 @@ func _ensure_diagram_view() -> KoharuDiagramView:
 	_diagram_base = base_control
 	base_control.add_child(_diagram)
 	_diagram.setup(theme, _font_names())
+	_diagram.set_ui_scale(_overlay_ui_scale())
 	_diagram.collapse_requested.connect(_collapse_diagram)
 	_diagram.note_requested.connect(_on_note_requested)
 	if not _diagram_base.resized.is_connected(_on_editor_resized):
@@ -419,6 +460,9 @@ func _open_diagram() -> void:
 	var theme_id := _diagram_theme_id()
 	if _diagram_loaded_key != _diagram_cache_key(theme_id):
 		_reload_diagram(view, theme_id, -1)
+	else:
+		# 缓存命中也要重新落点：收起期间可能改过浮层大小或编辑器窗口尺寸。
+		_position_diagram()
 	view.open()
 	if _corner != null and is_instance_valid(_corner):
 		_corner.clear_corner_message()
@@ -493,12 +537,16 @@ func _position_diagram() -> void:
 		return
 	var location := KoharuScriptLineLocator.locate(_last_anchor, base_control)
 	var bounds := Rect2(Vector2.ZERO, base_control.size)
+	var line_area: Rect2 = location.get("editor_rect", Rect2())
 	var placement := KoharuDiagramPlacement.place(
 		_diagram.get_diagram_size(),
 		bool(location.get("found", false)),
 		location.get("rect", Rect2()),
 		_corner_rect_in_base(base_control),
-		bounds)
+		bounds,
+		KoharuDiagramPlacement.GAP,
+		KoharuDiagramPlacement.MARGIN,
+		line_area)
 	var rect: Rect2 = placement["rect"]
 	var side := str(placement["side"])
 	_diagram.size = _diagram.get_diagram_size()
@@ -565,11 +613,19 @@ func _on_settings_changed() -> void:
 		return
 	var theme := derive_theme(_settings, _pack.theme_token_overrides)
 	var character_visible := is_character_visible(_settings)
+	var ui_scale := _overlay_ui_scale()
 	_corner.apply_theme(theme)
+	_corner.set_ui_scale(ui_scale)
 	_corner.set_hidden(not character_visible)
 	if _diagram != null and is_instance_valid(_diagram):
 		_diagram.apply_theme(theme)
+		_diagram.set_ui_scale(ui_scale)
 		if not character_visible and _diagram.visible:
 			_collapse_diagram()
 		elif _diagram.visible:
 			_refresh_open_diagram()
+
+
+## 浮层视觉缩放：跟随编辑器显示缩放（设置里改显示缩放即时跟随）乘上档位倍率。
+func _overlay_ui_scale() -> float:
+	return overlay_scale(EditorInterface.get_editor_scale(), overlay_size_id(_settings))

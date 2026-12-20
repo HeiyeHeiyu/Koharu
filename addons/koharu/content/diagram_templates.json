@@ -7,6 +7,12 @@
     "collapse": "收起",
     "auto": "自动播放"
   },
+  "overlay_sizes": {
+    "follow": "跟随编辑器",
+    "small": "小（×0.9）",
+    "normal": "中（×1.0）",
+    "large": "大（×1.15）"
+  },
   "themes": {
     "note": {
       "id": "note",

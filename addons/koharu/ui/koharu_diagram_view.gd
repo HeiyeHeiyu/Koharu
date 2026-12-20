@@ -19,101 +19,185 @@ extends Control
 signal collapse_requested
 signal note_requested
 
-const ORIGIN := Vector2(16.0, 12.0)
-const RIGHT_PADDING := 16.0
-const BOTTOM_PADDING := 16.0
-const CARD_WIDTHS := [228.0, 250.0, 236.0]
-const CARD_POS_X := [0.0, 162.0, 66.0]
+const BASE_ORIGIN := Vector2(16.0, 12.0)
+const BASE_RIGHT_PADDING := 16.0
+const BASE_BOTTOM_PADDING := 16.0
+const BASE_CARD_WIDTHS := [228.0, 250.0, 236.0]
+const BASE_CARD_POS_X := [0.0, 162.0, 66.0]
 const CARD_ANGLES_DEG := [-1.2, 0.9, 0.7]
-const CARD_GAP_Y := 20.0
-const CARD_RADII := [4.0, 9.0, 6.0, 8.0]
-const CARD_PADDING := 12.0
-const CARD_FOLD_SIZE := 14.0
-const CARD_SHADOW_OFFSET := Vector2(2.0, 2.0)
-const LINE_WIDTH := 1.5
-const MAIN_FONT_SIZE := 15
-const KICKER_FONT_SIZE := 12
-const FREEHAND_FONT_SIZE := 15
-const CONTROL_FONT_SIZE := 13
-const KICKER_LINE_HEIGHT := 17.0
-const CONTROL_HEIGHT := 27.0
-const CONTROL_GAP := 5.0
-const CONTROL_PAD_X := 10.0
-const PREV_WIDTH := 30.0
-const DOT_CELL := 15.0
-const DOT_RADIUS := 4.0
-const DOT_ACTIVE_RADIUS := 5.0
-const FREEHAND_HEIGHT := 26.0
-const FREEHAND_GAP := 8.0
-const CONTROLS_GAP := 12.0
-const TOAST_FONT_SIZE := 15
-const TOAST_ROW_HEIGHT := 22.0
-const TOAST_GAP := 8.0
-const TOAST_DOT_RADIUS := 3.5
-const TOAST_DOT_X := 4.0
-const TOAST_DOT_Y := 11.0
-const TOAST_TEXT_X := 15.0
-const TOAST_TEXT_BASELINE := 16.0
+const BASE_CARD_GAP_Y := 20.0
+const BASE_CARD_RADII := [4.0, 9.0, 6.0, 8.0]
+const BASE_CARD_PADDING := 12.0
+const BASE_CARD_FOLD_SIZE := 14.0
+const BASE_CARD_SHADOW_OFFSET := Vector2(2.0, 2.0)
+const BASE_LINE_WIDTH := 1.5
+const BASE_MAIN_FONT_SIZE := 15
+const BASE_KICKER_FONT_SIZE := 12
+const BASE_FREEHAND_FONT_SIZE := 15
+const BASE_CONTROL_FONT_SIZE := 13
+const BASE_KICKER_LINE_HEIGHT := 17.0
+const BASE_CONTROL_HEIGHT := 27.0
+const BASE_CONTROL_GAP := 5.0
+const BASE_CONTROL_PAD_X := 10.0
+const BASE_PREV_WIDTH := 30.0
+const BASE_DOT_CELL := 15.0
+const BASE_DOT_RADIUS := 4.0
+const BASE_DOT_ACTIVE_RADIUS := 5.0
+const BASE_FREEHAND_HEIGHT := 26.0
+const BASE_FREEHAND_GAP := 8.0
+const BASE_CONTROLS_GAP := 12.0
+const BASE_TOAST_FONT_SIZE := 15
+const BASE_TOAST_ROW_HEIGHT := 22.0
+const BASE_TOAST_GAP := 8.0
+const BASE_TOAST_DOT_RADIUS := 3.5
+const BASE_TOAST_DOT_X := 4.0
+const BASE_TOAST_DOT_Y := 11.0
+const BASE_TOAST_TEXT_X := 15.0
+const BASE_TOAST_TEXT_BASELINE := 16.0
 const NOTE_BUTTON_SOFT_ALPHA := 0.16
-const BOOKMARK_SIZE := Vector2(22.0, 34.0)
-const BOOKMARK_SHADOW_OFFSET := Vector2(1.0, 1.5)
-const BOOKMARK_CHECK_WIDTH := 1.9
-const BOOKMARK_NOTE_OFFSET := Vector2(6.0, -8.0)
-const BOOKMARK_COMIC_OFFSET := Vector2(-8.0, -12.0)
-const BOOKMARK_CONTRAST_OFFSET := Vector2(-8.0, -8.0)
-const ARROW_LENGTH := 9.5
+const BASE_BOOKMARK_SIZE := Vector2(22.0, 34.0)
+const BASE_BOOKMARK_SHADOW_OFFSET := Vector2(1.0, 1.5)
+const BASE_BOOKMARK_CHECK_WIDTH := 1.9
+const BASE_BOOKMARK_NOTE_OFFSET := Vector2(6.0, -8.0)
+const BASE_BOOKMARK_COMIC_OFFSET := Vector2(-8.0, -12.0)
+const BASE_BOOKMARK_CONTRAST_OFFSET := Vector2(-8.0, -8.0)
+const BASE_ARROW_LENGTH := 9.5
 const ARROW_SPREAD := 0.52
 const ARROW_SEGMENTS := 16
 const CONTROL_KEYS := ["prev", "next", "replay", "auto", "pause", "note", "noted", "toast", "collapse"]
 
 const COMIC_PANEL_COUNT := 3
-const COMIC_PANEL_WIDTH := 154.0
-const COMIC_PANEL_MIN_HEIGHT := 96.0
-const COMIC_PANEL_GAP := 46.0
-const COMIC_PANEL_RADII := [8.0, 9.0, 7.0, 10.0]
-const COMIC_PANEL_PADDING := 10.0
-const COMIC_PANEL_FONT_SIZE := 14
-const COMIC_BADGE_RADIUS := 10.0
-const COMIC_BADGE_FONT_SIZE := 12
-const COMIC_BADGE_OFFSET := Vector2(3.0, -3.0)
-const COMIC_TITLE_HEIGHT := 20.0
-const COMIC_TITLE_GAP := 8.0
-const COMIC_CAPTION_FONT_SIZE := 13
-const COMIC_GAP_FONT_SIZE := 11
-const COMIC_CLOSING_GAP := 36.0
-const COMIC_CURVE_DROP := 78.0
-const COMIC_FOCUS_RING_GROW := 4.0
+const BASE_COMIC_PANEL_WIDTH := 154.0
+const BASE_COMIC_PANEL_MIN_HEIGHT := 96.0
+const BASE_COMIC_PANEL_GAP := 46.0
+const BASE_COMIC_PANEL_RADII := [8.0, 9.0, 7.0, 10.0]
+const BASE_COMIC_PANEL_PADDING := 10.0
+const BASE_COMIC_PANEL_FONT_SIZE := 14
+const BASE_COMIC_BADGE_RADIUS := 10.0
+const BASE_COMIC_BADGE_FONT_SIZE := 12
+const BASE_COMIC_BADGE_OFFSET := Vector2(3.0, -3.0)
+const BASE_COMIC_TITLE_HEIGHT := 20.0
+const BASE_COMIC_TITLE_GAP := 8.0
+const BASE_COMIC_CAPTION_FONT_SIZE := 13
+const BASE_COMIC_GAP_FONT_SIZE := 11
+const BASE_COMIC_CLOSING_GAP := 36.0
+const BASE_COMIC_CURVE_DROP := 78.0
+const BASE_COMIC_FOCUS_RING_GROW := 4.0
 
-const CONTRAST_CARD_WIDTH := 204.0
-const CONTRAST_CARD_GAP := 96.0
-const CONTRAST_CARD_MIN_HEIGHT := 96.0
-const CONTRAST_CARD_RADII := [9.0, 10.0, 8.0, 9.0]
-const CONTRAST_CARD_PADDING := 11.0
+const BASE_CONTRAST_CARD_WIDTH := 204.0
+const BASE_CONTRAST_CARD_GAP := 96.0
+const BASE_CONTRAST_CARD_MIN_HEIGHT := 96.0
+const BASE_CONTRAST_CARD_RADII := [9.0, 10.0, 8.0, 9.0]
+const BASE_CONTRAST_CARD_PADDING := 11.0
 const CONTRAST_SIDE_LEFT := "left"
 const CONTRAST_SIDE_RIGHT := "right"
-const CONTRAST_HEAD_HEIGHT := 22.0
-const CONTRAST_CHIP_FONT_SIZE := 12
-const CONTRAST_CHIP_PAD_X := 8.0
-const CONTRAST_CHIP_RADIUS := 10.0
+const BASE_CONTRAST_HEAD_HEIGHT := 22.0
+const BASE_CONTRAST_CHIP_FONT_SIZE := 12
+const BASE_CONTRAST_CHIP_PAD_X := 8.0
+const BASE_CONTRAST_CHIP_RADIUS := 10.0
 const CONTRAST_CHIP_BG_ALPHA := 0.12
-const CONTRAST_CODE_FONT_SIZE := 13
-const CONTRAST_CODE_TOP_GAP := 8.0
+const BASE_CONTRAST_CODE_FONT_SIZE := 13
+const BASE_CONTRAST_CODE_TOP_GAP := 8.0
 const CONTRAST_HIGHLIGHT_ALPHA := 0.26
-const CONTRAST_HIGHLIGHT_RADIUS := 3.0
-const CONTRAST_NOTE_FONT_SIZE := 12
-const CONTRAST_NOTE_GAP := 8.0
+const BASE_CONTRAST_HIGHLIGHT_RADIUS := 3.0
+const BASE_CONTRAST_NOTE_FONT_SIZE := 12
+const BASE_CONTRAST_NOTE_GAP := 8.0
 const CONTRAST_NOTE_ALPHA := 0.82
-const CONTRAST_DIFF_LABEL_FONT_SIZE := 15
-const CONTRAST_DIFF_LABEL_Y := 30.0
-const CONTRAST_DIFF_ARROW_Y := 50.0
-const CONTRAST_DIFF_ARROW_BOW := 6.0
-const CONTRAST_DIFF_ARROW_GAP := 4.0
-const CONTRAST_DIFF_ARROW_INSET := 7.0
-const CONTRAST_DIFF_TEXT_FONT_SIZE := 12
-const CONTRAST_DIFF_TEXT_Y := 64.0
-const CONTRAST_DIFF_TEXT_INSET := 4.0
+const BASE_CONTRAST_DIFF_LABEL_FONT_SIZE := 15
+const BASE_CONTRAST_DIFF_LABEL_Y := 30.0
+const BASE_CONTRAST_DIFF_ARROW_Y := 50.0
+const BASE_CONTRAST_DIFF_ARROW_BOW := 6.0
+const BASE_CONTRAST_DIFF_ARROW_GAP := 4.0
+const BASE_CONTRAST_DIFF_ARROW_INSET := 7.0
+const BASE_CONTRAST_DIFF_TEXT_FONT_SIZE := 12
+const BASE_CONTRAST_DIFF_TEXT_Y := 64.0
+const BASE_CONTRAST_DIFF_TEXT_INSET := 4.0
 const CONTRAST_DIFF_TEXT_ALPHA := 0.86
-const CONTRAST_CLOSING_GAP := 18.0
+const BASE_CONTRAST_CLOSING_GAP := 18.0
+
+var ORIGIN: Vector2 = BASE_ORIGIN
+var RIGHT_PADDING: float = BASE_RIGHT_PADDING
+var BOTTOM_PADDING: float = BASE_BOTTOM_PADDING
+var CARD_WIDTHS: Array = []
+var CARD_POS_X: Array = []
+var CARD_GAP_Y: float = BASE_CARD_GAP_Y
+var CARD_RADII: Array = []
+var CARD_PADDING: float = BASE_CARD_PADDING
+var CARD_FOLD_SIZE: float = BASE_CARD_FOLD_SIZE
+var CARD_SHADOW_OFFSET: Vector2 = BASE_CARD_SHADOW_OFFSET
+var LINE_WIDTH: float = BASE_LINE_WIDTH
+var MAIN_FONT_SIZE: int = BASE_MAIN_FONT_SIZE
+var KICKER_FONT_SIZE: int = BASE_KICKER_FONT_SIZE
+var FREEHAND_FONT_SIZE: int = BASE_FREEHAND_FONT_SIZE
+var CONTROL_FONT_SIZE: int = BASE_CONTROL_FONT_SIZE
+var KICKER_LINE_HEIGHT: float = BASE_KICKER_LINE_HEIGHT
+var CONTROL_HEIGHT: float = BASE_CONTROL_HEIGHT
+var CONTROL_GAP: float = BASE_CONTROL_GAP
+var CONTROL_PAD_X: float = BASE_CONTROL_PAD_X
+var PREV_WIDTH: float = BASE_PREV_WIDTH
+var DOT_CELL: float = BASE_DOT_CELL
+var DOT_RADIUS: float = BASE_DOT_RADIUS
+var DOT_ACTIVE_RADIUS: float = BASE_DOT_ACTIVE_RADIUS
+var FREEHAND_HEIGHT: float = BASE_FREEHAND_HEIGHT
+var FREEHAND_GAP: float = BASE_FREEHAND_GAP
+var CONTROLS_GAP: float = BASE_CONTROLS_GAP
+var TOAST_FONT_SIZE: int = BASE_TOAST_FONT_SIZE
+var TOAST_ROW_HEIGHT: float = BASE_TOAST_ROW_HEIGHT
+var TOAST_GAP: float = BASE_TOAST_GAP
+var TOAST_DOT_RADIUS: float = BASE_TOAST_DOT_RADIUS
+var TOAST_DOT_X: float = BASE_TOAST_DOT_X
+var TOAST_DOT_Y: float = BASE_TOAST_DOT_Y
+var TOAST_TEXT_X: float = BASE_TOAST_TEXT_X
+var TOAST_TEXT_BASELINE: float = BASE_TOAST_TEXT_BASELINE
+var BOOKMARK_SIZE: Vector2 = BASE_BOOKMARK_SIZE
+var BOOKMARK_SHADOW_OFFSET: Vector2 = BASE_BOOKMARK_SHADOW_OFFSET
+var BOOKMARK_CHECK_WIDTH: float = BASE_BOOKMARK_CHECK_WIDTH
+var BOOKMARK_NOTE_OFFSET: Vector2 = BASE_BOOKMARK_NOTE_OFFSET
+var BOOKMARK_COMIC_OFFSET: Vector2 = BASE_BOOKMARK_COMIC_OFFSET
+var BOOKMARK_CONTRAST_OFFSET: Vector2 = BASE_BOOKMARK_CONTRAST_OFFSET
+var ARROW_LENGTH: float = BASE_ARROW_LENGTH
+var COMIC_PANEL_WIDTH: float = BASE_COMIC_PANEL_WIDTH
+var COMIC_PANEL_MIN_HEIGHT: float = BASE_COMIC_PANEL_MIN_HEIGHT
+var COMIC_PANEL_GAP: float = BASE_COMIC_PANEL_GAP
+var COMIC_PANEL_RADII: Array = []
+var COMIC_PANEL_PADDING: float = BASE_COMIC_PANEL_PADDING
+var COMIC_PANEL_FONT_SIZE: int = BASE_COMIC_PANEL_FONT_SIZE
+var COMIC_BADGE_RADIUS: float = BASE_COMIC_BADGE_RADIUS
+var COMIC_BADGE_FONT_SIZE: int = BASE_COMIC_BADGE_FONT_SIZE
+var COMIC_BADGE_OFFSET: Vector2 = BASE_COMIC_BADGE_OFFSET
+var COMIC_TITLE_HEIGHT: float = BASE_COMIC_TITLE_HEIGHT
+var COMIC_TITLE_GAP: float = BASE_COMIC_TITLE_GAP
+var COMIC_CAPTION_FONT_SIZE: int = BASE_COMIC_CAPTION_FONT_SIZE
+var COMIC_GAP_FONT_SIZE: int = BASE_COMIC_GAP_FONT_SIZE
+var COMIC_CLOSING_GAP: float = BASE_COMIC_CLOSING_GAP
+var COMIC_CURVE_DROP: float = BASE_COMIC_CURVE_DROP
+var COMIC_FOCUS_RING_GROW: float = BASE_COMIC_FOCUS_RING_GROW
+var CONTRAST_CARD_WIDTH: float = BASE_CONTRAST_CARD_WIDTH
+var CONTRAST_CARD_GAP: float = BASE_CONTRAST_CARD_GAP
+var CONTRAST_CARD_MIN_HEIGHT: float = BASE_CONTRAST_CARD_MIN_HEIGHT
+var CONTRAST_CARD_RADII: Array = []
+var CONTRAST_CARD_PADDING: float = BASE_CONTRAST_CARD_PADDING
+var CONTRAST_HEAD_HEIGHT: float = BASE_CONTRAST_HEAD_HEIGHT
+var CONTRAST_CHIP_FONT_SIZE: int = BASE_CONTRAST_CHIP_FONT_SIZE
+var CONTRAST_CHIP_PAD_X: float = BASE_CONTRAST_CHIP_PAD_X
+var CONTRAST_CHIP_RADIUS: float = BASE_CONTRAST_CHIP_RADIUS
+var CONTRAST_CODE_FONT_SIZE: int = BASE_CONTRAST_CODE_FONT_SIZE
+var CONTRAST_CODE_TOP_GAP: float = BASE_CONTRAST_CODE_TOP_GAP
+var CONTRAST_HIGHLIGHT_RADIUS: float = BASE_CONTRAST_HIGHLIGHT_RADIUS
+var CONTRAST_NOTE_FONT_SIZE: int = BASE_CONTRAST_NOTE_FONT_SIZE
+var CONTRAST_NOTE_GAP: float = BASE_CONTRAST_NOTE_GAP
+var CONTRAST_DIFF_LABEL_FONT_SIZE: int = BASE_CONTRAST_DIFF_LABEL_FONT_SIZE
+var CONTRAST_DIFF_LABEL_Y: float = BASE_CONTRAST_DIFF_LABEL_Y
+var CONTRAST_DIFF_ARROW_Y: float = BASE_CONTRAST_DIFF_ARROW_Y
+var CONTRAST_DIFF_ARROW_BOW: float = BASE_CONTRAST_DIFF_ARROW_BOW
+var CONTRAST_DIFF_ARROW_GAP: float = BASE_CONTRAST_DIFF_ARROW_GAP
+var CONTRAST_DIFF_ARROW_INSET: float = BASE_CONTRAST_DIFF_ARROW_INSET
+var CONTRAST_DIFF_TEXT_FONT_SIZE: int = BASE_CONTRAST_DIFF_TEXT_FONT_SIZE
+var CONTRAST_DIFF_TEXT_Y: float = BASE_CONTRAST_DIFF_TEXT_Y
+var CONTRAST_DIFF_TEXT_INSET: float = BASE_CONTRAST_DIFF_TEXT_INSET
+var CONTRAST_CLOSING_GAP: float = BASE_CONTRAST_CLOSING_GAP
+
+var _ui_scale: float = 1.0
 
 var _theme: KoharuTheme
 var _font_names: PackedStringArray = PackedStringArray()
@@ -161,6 +245,112 @@ func _init() -> void:
 	_player = KoharuBeatPlayer.new(4)
 	_player.beat_changed.connect(_on_beat_changed)
 	_player.auto_changed.connect(_on_auto_changed)
+	_apply_scale()
+
+
+## 按 `_ui_scale` 重算所有布局与字号尺寸（幂等：基数来自 `BASE_*` 常量）。
+func _apply_scale() -> void:
+	ORIGIN = BASE_ORIGIN * _ui_scale
+	RIGHT_PADDING = BASE_RIGHT_PADDING * _ui_scale
+	BOTTOM_PADDING = BASE_BOTTOM_PADDING * _ui_scale
+	CARD_WIDTHS = _scaled_array(BASE_CARD_WIDTHS)
+	CARD_POS_X = _scaled_array(BASE_CARD_POS_X)
+	CARD_GAP_Y = BASE_CARD_GAP_Y * _ui_scale
+	CARD_RADII = _scaled_array(BASE_CARD_RADII)
+	CARD_PADDING = BASE_CARD_PADDING * _ui_scale
+	CARD_FOLD_SIZE = BASE_CARD_FOLD_SIZE * _ui_scale
+	CARD_SHADOW_OFFSET = BASE_CARD_SHADOW_OFFSET * _ui_scale
+	LINE_WIDTH = BASE_LINE_WIDTH * _ui_scale
+	MAIN_FONT_SIZE = maxi(roundi(float(BASE_MAIN_FONT_SIZE) * _ui_scale), 1)
+	KICKER_FONT_SIZE = maxi(roundi(float(BASE_KICKER_FONT_SIZE) * _ui_scale), 1)
+	FREEHAND_FONT_SIZE = maxi(roundi(float(BASE_FREEHAND_FONT_SIZE) * _ui_scale), 1)
+	CONTROL_FONT_SIZE = maxi(roundi(float(BASE_CONTROL_FONT_SIZE) * _ui_scale), 1)
+	KICKER_LINE_HEIGHT = BASE_KICKER_LINE_HEIGHT * _ui_scale
+	CONTROL_HEIGHT = BASE_CONTROL_HEIGHT * _ui_scale
+	CONTROL_GAP = BASE_CONTROL_GAP * _ui_scale
+	CONTROL_PAD_X = BASE_CONTROL_PAD_X * _ui_scale
+	PREV_WIDTH = BASE_PREV_WIDTH * _ui_scale
+	DOT_CELL = BASE_DOT_CELL * _ui_scale
+	DOT_RADIUS = BASE_DOT_RADIUS * _ui_scale
+	DOT_ACTIVE_RADIUS = BASE_DOT_ACTIVE_RADIUS * _ui_scale
+	FREEHAND_HEIGHT = BASE_FREEHAND_HEIGHT * _ui_scale
+	FREEHAND_GAP = BASE_FREEHAND_GAP * _ui_scale
+	CONTROLS_GAP = BASE_CONTROLS_GAP * _ui_scale
+	TOAST_FONT_SIZE = maxi(roundi(float(BASE_TOAST_FONT_SIZE) * _ui_scale), 1)
+	TOAST_ROW_HEIGHT = BASE_TOAST_ROW_HEIGHT * _ui_scale
+	TOAST_GAP = BASE_TOAST_GAP * _ui_scale
+	TOAST_DOT_RADIUS = BASE_TOAST_DOT_RADIUS * _ui_scale
+	TOAST_DOT_X = BASE_TOAST_DOT_X * _ui_scale
+	TOAST_DOT_Y = BASE_TOAST_DOT_Y * _ui_scale
+	TOAST_TEXT_X = BASE_TOAST_TEXT_X * _ui_scale
+	TOAST_TEXT_BASELINE = BASE_TOAST_TEXT_BASELINE * _ui_scale
+	BOOKMARK_SIZE = BASE_BOOKMARK_SIZE * _ui_scale
+	BOOKMARK_SHADOW_OFFSET = BASE_BOOKMARK_SHADOW_OFFSET * _ui_scale
+	BOOKMARK_CHECK_WIDTH = BASE_BOOKMARK_CHECK_WIDTH * _ui_scale
+	BOOKMARK_NOTE_OFFSET = BASE_BOOKMARK_NOTE_OFFSET * _ui_scale
+	BOOKMARK_COMIC_OFFSET = BASE_BOOKMARK_COMIC_OFFSET * _ui_scale
+	BOOKMARK_CONTRAST_OFFSET = BASE_BOOKMARK_CONTRAST_OFFSET * _ui_scale
+	ARROW_LENGTH = BASE_ARROW_LENGTH * _ui_scale
+	COMIC_PANEL_WIDTH = BASE_COMIC_PANEL_WIDTH * _ui_scale
+	COMIC_PANEL_MIN_HEIGHT = BASE_COMIC_PANEL_MIN_HEIGHT * _ui_scale
+	COMIC_PANEL_GAP = BASE_COMIC_PANEL_GAP * _ui_scale
+	COMIC_PANEL_RADII = _scaled_array(BASE_COMIC_PANEL_RADII)
+	COMIC_PANEL_PADDING = BASE_COMIC_PANEL_PADDING * _ui_scale
+	COMIC_PANEL_FONT_SIZE = maxi(roundi(float(BASE_COMIC_PANEL_FONT_SIZE) * _ui_scale), 1)
+	COMIC_BADGE_RADIUS = BASE_COMIC_BADGE_RADIUS * _ui_scale
+	COMIC_BADGE_FONT_SIZE = maxi(roundi(float(BASE_COMIC_BADGE_FONT_SIZE) * _ui_scale), 1)
+	COMIC_BADGE_OFFSET = BASE_COMIC_BADGE_OFFSET * _ui_scale
+	COMIC_TITLE_HEIGHT = BASE_COMIC_TITLE_HEIGHT * _ui_scale
+	COMIC_TITLE_GAP = BASE_COMIC_TITLE_GAP * _ui_scale
+	COMIC_CAPTION_FONT_SIZE = maxi(roundi(float(BASE_COMIC_CAPTION_FONT_SIZE) * _ui_scale), 1)
+	COMIC_GAP_FONT_SIZE = maxi(roundi(float(BASE_COMIC_GAP_FONT_SIZE) * _ui_scale), 1)
+	COMIC_CLOSING_GAP = BASE_COMIC_CLOSING_GAP * _ui_scale
+	COMIC_CURVE_DROP = BASE_COMIC_CURVE_DROP * _ui_scale
+	COMIC_FOCUS_RING_GROW = BASE_COMIC_FOCUS_RING_GROW * _ui_scale
+	CONTRAST_CARD_WIDTH = BASE_CONTRAST_CARD_WIDTH * _ui_scale
+	CONTRAST_CARD_GAP = BASE_CONTRAST_CARD_GAP * _ui_scale
+	CONTRAST_CARD_MIN_HEIGHT = BASE_CONTRAST_CARD_MIN_HEIGHT * _ui_scale
+	CONTRAST_CARD_RADII = _scaled_array(BASE_CONTRAST_CARD_RADII)
+	CONTRAST_CARD_PADDING = BASE_CONTRAST_CARD_PADDING * _ui_scale
+	CONTRAST_HEAD_HEIGHT = BASE_CONTRAST_HEAD_HEIGHT * _ui_scale
+	CONTRAST_CHIP_FONT_SIZE = maxi(roundi(float(BASE_CONTRAST_CHIP_FONT_SIZE) * _ui_scale), 1)
+	CONTRAST_CHIP_PAD_X = BASE_CONTRAST_CHIP_PAD_X * _ui_scale
+	CONTRAST_CHIP_RADIUS = BASE_CONTRAST_CHIP_RADIUS * _ui_scale
+	CONTRAST_CODE_FONT_SIZE = maxi(roundi(float(BASE_CONTRAST_CODE_FONT_SIZE) * _ui_scale), 1)
+	CONTRAST_CODE_TOP_GAP = BASE_CONTRAST_CODE_TOP_GAP * _ui_scale
+	CONTRAST_HIGHLIGHT_RADIUS = BASE_CONTRAST_HIGHLIGHT_RADIUS * _ui_scale
+	CONTRAST_NOTE_FONT_SIZE = maxi(roundi(float(BASE_CONTRAST_NOTE_FONT_SIZE) * _ui_scale), 1)
+	CONTRAST_NOTE_GAP = BASE_CONTRAST_NOTE_GAP * _ui_scale
+	CONTRAST_DIFF_LABEL_FONT_SIZE = maxi(roundi(float(BASE_CONTRAST_DIFF_LABEL_FONT_SIZE) * _ui_scale), 1)
+	CONTRAST_DIFF_LABEL_Y = BASE_CONTRAST_DIFF_LABEL_Y * _ui_scale
+	CONTRAST_DIFF_ARROW_Y = BASE_CONTRAST_DIFF_ARROW_Y * _ui_scale
+	CONTRAST_DIFF_ARROW_BOW = BASE_CONTRAST_DIFF_ARROW_BOW * _ui_scale
+	CONTRAST_DIFF_ARROW_GAP = BASE_CONTRAST_DIFF_ARROW_GAP * _ui_scale
+	CONTRAST_DIFF_ARROW_INSET = BASE_CONTRAST_DIFF_ARROW_INSET * _ui_scale
+	CONTRAST_DIFF_TEXT_FONT_SIZE = maxi(roundi(float(BASE_CONTRAST_DIFF_TEXT_FONT_SIZE) * _ui_scale), 1)
+	CONTRAST_DIFF_TEXT_Y = BASE_CONTRAST_DIFF_TEXT_Y * _ui_scale
+	CONTRAST_DIFF_TEXT_INSET = BASE_CONTRAST_DIFF_TEXT_INSET * _ui_scale
+	CONTRAST_CLOSING_GAP = BASE_CONTRAST_CLOSING_GAP * _ui_scale
+
+
+func _scaled_array(values: Array) -> Array:
+	var scaled: Array = []
+	for value: Variant in values:
+		scaled.append(float(value) * _ui_scale)
+	return scaled
+
+
+## 浮层视觉缩放（编辑器显示缩放 × 档位）：在布局与绘制阶段按系数重排字号、尺寸与落点，
+## 字体按目标像素重新光栅化，不用整层缩放。
+func set_ui_scale(factor: float) -> void:
+	var safe := maxf(factor, 0.1)
+	if is_equal_approx(safe, _ui_scale):
+		return
+	_ui_scale = safe
+	_apply_scale()
+	if not _beats.is_empty():
+		_rebuild_layout()
+	queue_redraw()
 
 
 func setup(theme: KoharuTheme, font_names: PackedStringArray = PackedStringArray()) -> void:
@@ -442,7 +632,7 @@ func _layout_freehand_closing(beat_index: int, top: float, width: float, gap: fl
 		return top
 	var text := str(_beats[beat_index].get("text", ""))
 	var height := maxf(_multiline_height(text, width, FREEHAND_FONT_SIZE), FREEHAND_HEIGHT)
-	_freehand_rect = Rect2(ORIGIN.x + 4.0, top + gap, width, height)
+	_freehand_rect = Rect2(ORIGIN.x + 4.0 * _ui_scale, top + gap, width, height)
 	return _freehand_rect.end.y
 
 
@@ -457,7 +647,7 @@ func _layout_note() -> void:
 		y += height + CARD_GAP_Y
 	var content_bottom := y - CARD_GAP_Y
 	if _freehand_beat_index >= 0:
-		content_bottom = _layout_freehand_closing(_freehand_beat_index, content_bottom, 360.0, FREEHAND_GAP)
+		content_bottom = _layout_freehand_closing(_freehand_beat_index, content_bottom, 360.0 * _ui_scale, FREEHAND_GAP)
 	var content_w := 0.0
 	for rect: Rect2 in _card_rects:
 		content_w = maxf(content_w, rect.end.x - ORIGIN.x)
@@ -550,14 +740,14 @@ func _layout_controls(content_bottom: float, content_w: float) -> void:
 
 	var total_w := ORIGIN.x + maxf(content_w, controls_width) + RIGHT_PADDING
 	_diagram_size = Vector2(total_w, controls_y + CONTROL_HEIGHT + BOTTOM_PADDING)
-	_content_rect = Rect2(0.0, 0.0, total_w, ORIGIN.y + content_bottom - ORIGIN.y + 4.0)
+	_content_rect = Rect2(0.0, 0.0, total_w, ORIGIN.y + content_bottom - ORIGIN.y + 4.0 * _ui_scale)
 
 
 func _card_height(beat_index: int, width: float) -> float:
 	var text := str(_beats[beat_index].get("text", "")) if beat_index >= 0 and beat_index < _beats.size() else ""
 	var inner_width := width - 2.0 * CARD_PADDING
 	var text_height := _multiline_height(text, inner_width, MAIN_FONT_SIZE)
-	return CARD_PADDING * 2.0 + KICKER_LINE_HEIGHT + 3.0 + text_height
+	return CARD_PADDING * 2.0 + KICKER_LINE_HEIGHT + 3.0 * _ui_scale + text_height
 
 
 static func _label_at(values: PackedStringArray, index: int) -> String:
@@ -631,17 +821,17 @@ func _draw_note(palette: Dictionary, current: int) -> void:
 		var card0 := _card_rects[0]
 		var card1 := _card_rects[1]
 		_draw_curved_arrow(
-			Vector2(card0.end.x - 30.0, card0.end.y),
-			Vector2(card0.end.x + 6.0, card0.end.y + 4.0),
-			Vector2(card1.position.x + 22.0, card1.position.y),
+			Vector2(card0.end.x - 30.0 * _ui_scale, card0.end.y),
+			Vector2(card0.end.x + 6.0 * _ui_scale, card0.end.y + 4.0 * _ui_scale),
+			Vector2(card1.position.x + 22.0 * _ui_scale, card1.position.y),
 			_with_alpha(ink, KoharuBeatPlayer.visual_alpha(1, current)))
 	if _card_rects.size() >= 3 and current >= 2:
 		var card1b := _card_rects[1]
 		var card2 := _card_rects[2]
 		_draw_curved_arrow(
-			Vector2(card1b.position.x + 34.0, card1b.end.y),
-			Vector2(card1b.position.x + 4.0, card1b.end.y + 8.0),
-			Vector2(card2.position.x + card2.size.x - 28.0, card2.position.y),
+			Vector2(card1b.position.x + 34.0 * _ui_scale, card1b.end.y),
+			Vector2(card1b.position.x + 4.0 * _ui_scale, card1b.end.y + 8.0 * _ui_scale),
+			Vector2(card2.position.x + card2.size.x - 28.0 * _ui_scale, card2.position.y),
 			_with_alpha(ink, KoharuBeatPlayer.visual_alpha(2, current)))
 
 	for slot in _card_rects.size():
@@ -660,16 +850,16 @@ func _draw_anchor_arrow(card_rect: Rect2, palette: Dictionary, alpha: float) -> 
 	var target := _anchor_pointer
 	var from: Vector2
 	if target.x >= card0.end.x:
-		from = Vector2(card0.end.x, clampf(target.y, card0.position.y + 12.0, card0.end.y - 12.0))
+		from = Vector2(card0.end.x, clampf(target.y, card0.position.y + 12.0 * _ui_scale, card0.end.y - 12.0 * _ui_scale))
 	elif target.x <= card0.position.x:
-		from = Vector2(card0.position.x, clampf(target.y, card0.position.y + 12.0, card0.end.y - 12.0))
+		from = Vector2(card0.position.x, clampf(target.y, card0.position.y + 12.0 * _ui_scale, card0.end.y - 12.0 * _ui_scale))
 	elif target.y >= card0.end.y:
-		from = Vector2(clampf(target.x, card0.position.x + 12.0, card0.end.x - 12.0), card0.end.y)
+		from = Vector2(clampf(target.x, card0.position.x + 12.0 * _ui_scale, card0.end.x - 12.0 * _ui_scale), card0.end.y)
 	else:
-		from = Vector2(clampf(target.x, card0.position.x + 12.0, card0.end.x - 12.0), card0.position.y)
+		from = Vector2(clampf(target.x, card0.position.x + 12.0 * _ui_scale, card0.end.x - 12.0 * _ui_scale), card0.position.y)
 	var middle := (from + target) * 0.5
 	var direction := target - from
-	var perpendicular := Vector2(-direction.y, direction.x).normalized() * minf(direction.length() * 0.22, 26.0)
+	var perpendicular := Vector2(-direction.y, direction.x).normalized() * minf(direction.length() * 0.22, 26.0 * _ui_scale)
 	var ink: Color = palette["ink"]
 	_draw_curved_arrow(from, from.lerp(middle, 0.5) + perpendicular, target, _with_alpha(ink, 0.9 * alpha))
 
@@ -693,21 +883,21 @@ func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, al
 
 	var pad := CARD_PADDING
 	var x0 := local_rect.position.x + pad
-	var tick_center := Vector2(x0 + 4.0, local_rect.position.y + pad + 8.0)
+	var tick_center := Vector2(x0 + 4.0 * _ui_scale, local_rect.position.y + pad + 8.0 * _ui_scale)
 	var tick_color := accent if is_current else ink
-	draw_circle(tick_center, 3.5, _with_alpha(tick_color, tick_color.a * alpha))
+	draw_circle(tick_center, 3.5 * _ui_scale, _with_alpha(tick_color, tick_color.a * alpha))
 	var kicker := _label_at(_kickers, slot)
 	if not kicker.is_empty():
 		draw_string(
 			_font,
-			Vector2(x0 + 13.0, tick_center.y + 4.5),
+			Vector2(x0 + 13.0 * _ui_scale, tick_center.y + 4.5 * _ui_scale),
 			kicker,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1.0,
 			KICKER_FONT_SIZE,
 			_with_alpha(ink, ink.a * 0.76 * alpha))
 	var text := str(_beats[beat_index].get("text", ""))
-	var main_y := local_rect.position.y + pad + KICKER_LINE_HEIGHT + 3.0 + float(MAIN_FONT_SIZE)
+	var main_y := local_rect.position.y + pad + KICKER_LINE_HEIGHT + 3.0 * _ui_scale + float(MAIN_FONT_SIZE)
 	draw_multiline_string(
 		_font,
 		Vector2(x0, main_y),
@@ -746,10 +936,10 @@ func _draw_freehand(rect: Rect2, text: String, palette: Dictionary, alpha: float
 	var ink: Color = palette["ink"]
 	var accent: Color = palette["accent"]
 	var origin := rect.position
-	draw_circle(Vector2(origin.x + 4.0, origin.y + 11.0), 3.5, _with_alpha(accent, accent.a * alpha))
+	draw_circle(Vector2(origin.x + 4.0 * _ui_scale, origin.y + 11.0 * _ui_scale), 3.5 * _ui_scale, _with_alpha(accent, accent.a * alpha))
 	draw_string(
 		_font,
-		Vector2(origin.x + 15.0, origin.y + 16.0),
+		Vector2(origin.x + 15.0 * _ui_scale, origin.y + 16.0 * _ui_scale),
 		text,
 		HORIZONTAL_ALIGNMENT_LEFT,
 		-1.0,
@@ -767,14 +957,14 @@ func _draw_comic(palette: Dictionary, current: int) -> void:
 		var arrow_alpha := KoharuBeatPlayer.visual_alpha(i, current)
 		var left: Rect2 = _panel_rects[i - 1]
 		var right: Rect2 = _panel_rects[i]
-		var from := Vector2(left.end.x + 2.0, left.position.y + left.size.y * 0.42)
-		var to := Vector2(right.position.x - 2.0, right.position.y + right.size.y * 0.48)
-		var middle := from.lerp(to, 0.5) + Vector2(0.0, -9.0)
+		var from := Vector2(left.end.x + 2.0 * _ui_scale, left.position.y + left.size.y * 0.42)
+		var to := Vector2(right.position.x - 2.0 * _ui_scale, right.position.y + right.size.y * 0.48)
+		var middle := from.lerp(to, 0.5) + Vector2(0.0, -9.0 * _ui_scale)
 		_draw_curved_arrow(from, middle, to, _with_alpha(ink, ink.a * arrow_alpha))
 		var gap_text := _label_at(_gap_labels, i - 1)
 		if not gap_text.is_empty():
 			var gap_width := _text_width(gap_text, COMIC_GAP_FONT_SIZE)
-			var gap_pos := Vector2((from.x + to.x) * 0.5 - gap_width * 0.5, left.get_center().y + 11.0)
+			var gap_pos := Vector2((from.x + to.x) * 0.5 - gap_width * 0.5, left.get_center().y + 11.0 * _ui_scale)
 			draw_string(_font, gap_pos, gap_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, COMIC_GAP_FONT_SIZE, _with_alpha(ink, ink.a * 0.78 * arrow_alpha))
 
 	if _anchor_pointer_active and _panel_rects.size() >= COMIC_PANEL_COUNT and current >= 2:
@@ -819,9 +1009,9 @@ func _draw_comic_panel(index: int, rect: Rect2, palette: Dictionary, alpha: floa
 			_with_alpha(ink, ink.a * alpha))
 		var underline_y := rect.position.y + COMIC_PANEL_PADDING + COMIC_TITLE_HEIGHT + 2.0
 		draw_polyline(PackedVector2Array([
-			Vector2(rect.position.x + COMIC_PANEL_PADDING + 6.0, underline_y + 1.0),
-			Vector2(rect.position.x + rect.size.x * 0.5, underline_y - 0.8),
-			Vector2(rect.end.x - COMIC_PANEL_PADDING - 6.0, underline_y + 1.2),
+			Vector2(rect.position.x + COMIC_PANEL_PADDING + 6.0 * _ui_scale, underline_y + 1.0 * _ui_scale),
+			Vector2(rect.position.x + rect.size.x * 0.5, underline_y - 0.8 * _ui_scale),
+			Vector2(rect.end.x - COMIC_PANEL_PADDING - 6.0 * _ui_scale, underline_y + 1.2 * _ui_scale),
 		]), _with_alpha(line, line.a * 0.95 * alpha), LINE_WIDTH, true)
 
 	var badge_center := rect.position + COMIC_BADGE_OFFSET
@@ -856,19 +1046,19 @@ func _draw_comic_anchor_curve(palette: Dictionary, alpha: float) -> void:
 	var control := Vector2.ZERO
 	if target.y < 0.0:
 		from = Vector2(panel.get_center().x, panel.position.y)
-		control = from.lerp(target, 0.5) + Vector2(26.0, -14.0)
+		control = from.lerp(target, 0.5) + Vector2(26.0, -14.0) * _ui_scale
 	elif target.y > _comic_strip_bottom or (target.x > panel.position.x and target.x < panel.end.x):
 		from = Vector2(panel.get_center().x, panel.end.y)
-		control = from.lerp(target, 0.5) + Vector2(30.0, 16.0)
+		control = from.lerp(target, 0.5) + Vector2(30.0, 16.0) * _ui_scale
 	elif target.x >= panel.end.x:
 		from = Vector2(panel.end.x, panel.position.y + panel.size.y * 0.55)
 		var direction := target - from
-		var perpendicular := Vector2(-direction.y, direction.x).normalized() * minf(direction.length() * 0.28, 44.0)
+		var perpendicular := Vector2(-direction.y, direction.x).normalized() * minf(direction.length() * 0.28, 44.0 * _ui_scale)
 		control = from.lerp(target, 0.5) + perpendicular
 	elif target.y <= panel.position.y + panel.size.y * 0.5:
 		# 报错行在左侧、与格子上半部同高：从第 ③ 格上沿绕到整条漫画上方再落回报错行。
 		from = Vector2(panel.get_center().x, panel.position.y)
-		control = Vector2(target.x + (from.x - target.x) * 0.42, minf(from.y, target.y) - 58.0)
+		control = Vector2(target.x + (from.x - target.x) * 0.42, minf(from.y, target.y) - 58.0 * _ui_scale)
 	else:
 		# 报错行在左侧、更低：从第 ③ 格右下沿从漫画下方绕过去。
 		from = Vector2(panel.end.x, panel.end.y)
@@ -947,7 +1137,7 @@ func _draw_contrast_card(
 		draw_polyline(_rounded_rect_outline(chip_rect, chip_radii), _with_alpha(side_color, side_color.a * alpha), LINE_WIDTH, true)
 		draw_string(
 			_font,
-			Vector2(chip_rect.position.x + CONTRAST_CHIP_PAD_X, chip_rect.position.y + 15.0),
+			Vector2(chip_rect.position.x + CONTRAST_CHIP_PAD_X, chip_rect.position.y + 15.0 * _ui_scale),
 			chip_text,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1.0,
@@ -964,10 +1154,10 @@ func _draw_contrast_card(
 				var prefix_width := _text_width(code.substr(0, mark_offset), CONTRAST_CODE_FONT_SIZE)
 				var mark_width := _text_width(mark, CONTRAST_CODE_FONT_SIZE)
 				var highlight_rect := Rect2(
-					inner_x + prefix_width - 1.0,
-					code_y - float(CONTRAST_CODE_FONT_SIZE) + 1.0,
-					mark_width + 2.0,
-					float(CONTRAST_CODE_FONT_SIZE) + 3.0)
+					inner_x + prefix_width - 1.0 * _ui_scale,
+					code_y - float(CONTRAST_CODE_FONT_SIZE) + 1.0 * _ui_scale,
+					mark_width + 2.0 * _ui_scale,
+					float(CONTRAST_CODE_FONT_SIZE) + 3.0 * _ui_scale)
 				draw_colored_polygon(
 					_rounded_rect_points(highlight_rect, [CONTRAST_HIGHLIGHT_RADIUS, CONTRAST_HIGHLIGHT_RADIUS, CONTRAST_HIGHLIGHT_RADIUS, CONTRAST_HIGHLIGHT_RADIUS]),
 					_with_alpha(accent, CONTRAST_HIGHLIGHT_ALPHA * alpha))
@@ -1020,10 +1210,10 @@ func _draw_contrast_diff(palette: Dictionary, alpha: float) -> void:
 	var arrow_y := left.position.y + CONTRAST_DIFF_ARROW_Y
 	var arrow_color := _with_alpha(accent, accent.a * 0.92 * alpha)
 	var left_from := Vector2(gap_center_x - CONTRAST_DIFF_ARROW_GAP, arrow_y)
-	var left_to := Vector2(left.end.x + CONTRAST_DIFF_ARROW_INSET, arrow_y + 2.0)
+	var left_to := Vector2(left.end.x + CONTRAST_DIFF_ARROW_INSET, arrow_y + 2.0 * _ui_scale)
 	_draw_curved_arrow(left_from, (left_from + left_to) * 0.5 + Vector2(0.0, -CONTRAST_DIFF_ARROW_BOW), left_to, arrow_color)
 	var right_from := Vector2(gap_center_x + CONTRAST_DIFF_ARROW_GAP, arrow_y)
-	var right_to := Vector2(right.position.x - CONTRAST_DIFF_ARROW_INSET, arrow_y + 2.0)
+	var right_to := Vector2(right.position.x - CONTRAST_DIFF_ARROW_INSET, arrow_y + 2.0 * _ui_scale)
 	_draw_curved_arrow(right_from, (right_from + right_to) * 0.5 + Vector2(0.0, -CONTRAST_DIFF_ARROW_BOW), right_to, arrow_color)
 	var diff_text := str(_beats[diff_beat].get("text", ""))
 	if not diff_text.is_empty():
@@ -1074,12 +1264,13 @@ func _draw_bookmark(palette: Dictionary) -> void:
 	var shadow: Color = palette["shadow"]
 	var surface: Color = palette["surface"]
 	var origin := _bookmark_rect.position
+	var s := _ui_scale
 	var ribbon := PackedVector2Array([
-		origin + Vector2(3.0, 2.0),
-		origin + Vector2(19.0, 2.0),
-		origin + Vector2(19.0, 32.0),
-		origin + Vector2(11.0, 25.5),
-		origin + Vector2(3.0, 32.0),
+		origin + Vector2(3.0, 2.0) * s,
+		origin + Vector2(19.0, 2.0) * s,
+		origin + Vector2(19.0, 32.0) * s,
+		origin + Vector2(11.0, 25.5) * s,
+		origin + Vector2(3.0, 32.0) * s,
 	])
 	var shadow_points := PackedVector2Array()
 	for point: Vector2 in ribbon:
@@ -1090,9 +1281,9 @@ func _draw_bookmark(palette: Dictionary) -> void:
 	outline.append(ribbon[0])
 	draw_polyline(outline, accent, LINE_WIDTH, true)
 	var check := PackedVector2Array([
-		origin + Vector2(9.0, 12.5),
-		origin + Vector2(11.2, 14.7),
-		origin + Vector2(15.2, 10.1),
+		origin + Vector2(9.0, 12.5) * s,
+		origin + Vector2(11.2, 14.7) * s,
+		origin + Vector2(15.2, 10.1) * s,
 	])
 	# 勾用不透明的纸面色（surface token 自带 0.88 透明度，这里只把 alpha 提到 1）。
 	draw_polyline(check, _with_alpha(surface, 1.0), BOOKMARK_CHECK_WIDTH, true)
