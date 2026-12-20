@@ -8,26 +8,14 @@ extends EditorPlugin
 ## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：
 ## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；图示展开期间
 ##   来了新报错不打断当前节拍，只在角落标「有新报错」，收起后按冷却重新评估；
-## - 按快捷键（默认 Ctrl+Alt+K，可在编辑器设置 → 快捷键 → koharu 改）在报错行旁展开 4 拍图示
-##   （主题由编辑器设置 `koharu/diagram_theme` 选择：便签 / 漫画 / 对照，默认便签并记住选择；
-##   冷却 `koharu/cooldown_seconds` 默认 60 秒；`koharu/character_visible` 显示/隐藏小春），
+## - 按快捷键（默认 Ctrl+Alt+K，可在「项目 → 工具 → 小春设置…」里改）在报错行旁展开 4 拍图示
+##   （主题、浮层大小、出场冷却、显示/隐藏小春都在小春设置窗口里，见 [KoharuSettings]），
 ##   空格/点击下一拍，Ctrl+Alt+P 自动播放或暂停，R 重播，Esc 收起；定位不到报错行时退到角落小春旁；
 ##   图示里「✎ 记下这个疑惑」把当前锚点/主题/节拍写成一条记忆锚点，落盘到用户编辑器
 ##   数据目录的 `koharu/notes.json`（[KoharuNotesStore]，不写项目目录），成功后视图切「✓ 已记下」，
 ##   收起时角落文案显示「已记下 N 条」。
-## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留（设置与快捷键保留）。
-
-const SETTING_VISIBLE := "koharu/character_visible"
-const DEFAULT_VISIBLE := true
-const SETTING_DIAGRAM_THEME := "koharu/diagram_theme"
-const DEFAULT_DIAGRAM_THEME := KoharuDiagramBuilder.DEFAULT_THEME
-const SETTING_COOLDOWN := "koharu/cooldown_seconds"
-const DEFAULT_COOLDOWN_SECONDS := KoharuPresenceBudget.DEFAULT_COOLDOWN_SECONDS
-const COOLDOWN_HINT := "0,600,1,or_greater"
-const SETTING_OVERLAY_SIZE := "koharu/overlay_size"
-const OVERLAY_SIZE_IDS := ["follow", "small", "normal", "large"]
-const DEFAULT_OVERLAY_SIZE := "follow"
-const OVERLAY_SIZE_MULTIPLIERS := {"follow": 1.0, "small": 0.9, "normal": 1.0, "large": 1.15}
+## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示与角落控件、断开设置监听，不留残留
+## （设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -35,6 +23,7 @@ const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
 var _corner: KoharuCorner
 var _pack: KoharuCharacterPack
 var _settings: EditorSettings
+var _config: KoharuSettings
 
 var _bridge: KoharuErrorBridge
 var _responder: KoharuErrorResponder
@@ -45,6 +34,7 @@ var _diagram: KoharuDiagramView
 var _diagram_base: Control
 var _diagram_loaded_key: String = ""
 var _last_anchor: Dictionary = {}
+var _settings_panel: KoharuSettingsPanel
 
 
 func _enter_tree() -> void:
@@ -54,26 +44,28 @@ func _enter_tree() -> void:
 		return
 	_diagram_builder = KoharuDiagramBuilder.new()
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
-	_ensure_visible_setting()
-	_ensure_diagram_theme_setting()
-	_ensure_cooldown_setting()
-	_ensure_overlay_size_setting()
-	_ensure_shortcut_settings()
+	_config = KoharuSettings.new(_editor_data_dir())
+	_config.migrate_from_editor_settings(_settings)
 	_start_error_capture()
 	_mount_corner()
+	add_tool_menu_item(_config.copy("menu_item"), _open_settings_panel)
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.connect(_on_settings_changed)
 
 
 func _exit_tree() -> void:
 	_stop_error_capture()
+	if _config != null:
+		remove_tool_menu_item(_config.copy("menu_item"))
 	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.disconnect(_on_settings_changed)
+	_free_settings_panel()
 	_settings = null
 	_unmount_diagram()
 	_unmount_corner()
 	_diagram_builder = null
 	_notes_store = null
+	_config = null
 	_last_anchor = {}
 
 
@@ -96,174 +88,24 @@ static func derive_theme(settings: Object, overrides: Dictionary = {}) -> Koharu
 	return KoharuTheme.derive(base, accent, overrides)
 
 
-static func is_character_visible(settings: Object) -> bool:
-	if settings == null:
-		return DEFAULT_VISIBLE
-	var value: Variant = _read_setting(settings, SETTING_VISIBLE)
-	if value == null:
-		return DEFAULT_VISIBLE
-	return bool(value)
-
-
-## 编辑器设置里的图示主题选择：`koharu/diagram_theme` 存的是主题下拉的序号，
-## 对应 `available`（[method KoharuDiagramBuilder.theme_ids]）里的位置。
-## 缺省、越界或非整数一律回退默认（便签）。
-static func diagram_theme(settings: Object, available: PackedStringArray) -> String:
-	if settings == null:
-		return DEFAULT_DIAGRAM_THEME
-	var value: Variant = _read_setting(settings, SETTING_DIAGRAM_THEME)
-	if value is int:
-		var index := int(value)
-		if index >= 0 and index < available.size():
-			return available[index]
-	return DEFAULT_DIAGRAM_THEME
-
-
-## 出场冷却时长（秒）：`koharu/cooldown_seconds`，缺省/非法/非有限值回退默认 60 秒，负数按 0。
-static func cooldown_seconds(settings: Object) -> float:
-	if settings == null:
-		return DEFAULT_COOLDOWN_SECONDS
-	var value: Variant = _read_setting(settings, SETTING_COOLDOWN)
-	if not (value is int or value is float):
-		return DEFAULT_COOLDOWN_SECONDS
-	var seconds := float(value)
-	if not is_finite(seconds):
-		return DEFAULT_COOLDOWN_SECONDS
-	return maxf(seconds, 0.0)
-
-
-## 编辑器设置里的浮层大小档位（序号 → id）；缺省、越界或非整数回退默认「跟随编辑器」。
-static func overlay_size_id(settings: Object) -> String:
-	if settings == null:
-		return DEFAULT_OVERLAY_SIZE
-	var value: Variant = _read_setting(settings, SETTING_OVERLAY_SIZE)
-	if value is int:
-		var index := int(value)
-		if index >= 0 and index < OVERLAY_SIZE_IDS.size():
-			return OVERLAY_SIZE_IDS[index]
-	return DEFAULT_OVERLAY_SIZE
-
-
-## 浮层视觉缩放 = 编辑器显示缩放 × 档位倍率；非正 / 非有限的编辑器缩放回退 1.0，未知档位按 1.0。
-static func overlay_scale(editor_scale: float, tier: String = DEFAULT_OVERLAY_SIZE) -> float:
-	var safe := editor_scale if is_finite(editor_scale) and editor_scale > 0.0 else 1.0
-	return safe * float(OVERLAY_SIZE_MULTIPLIERS.get(tier, 1.0))
-
-
 static func _read_setting(settings: Object, setting_name: String) -> Variant:
 	if not settings.has_setting(setting_name):
 		return null
 	return settings.get_setting(setting_name)
 
 
-func _ensure_visible_setting() -> void:
-	if not _settings.has_setting(SETTING_VISIBLE):
-		_settings.set_initial_value(SETTING_VISIBLE, DEFAULT_VISIBLE, true)
-		_settings.set_setting(SETTING_VISIBLE, DEFAULT_VISIBLE)
-	_settings.add_property_info({"name": SETTING_VISIBLE, "type": TYPE_BOOL})
-
-
-## 图示主题下拉：选项顺序 = [method KoharuDiagramBuilder.theme_ids]，标签取自内容数据。
-## 每次启动都重挂 property info，重启后编辑器设置里仍显示为下拉（便签 / 漫画 / 对照）。
-## 选项按模板主题列表顺序存序号：新增主题请追加在模板 `themes` 末尾，已存的选择才不漂移。
-func _ensure_diagram_theme_setting() -> void:
-	if _settings == null or _diagram_builder == null:
-		return
-	var ids := _diagram_builder.theme_ids()
-	var default_index := maxi(ids.find(DEFAULT_DIAGRAM_THEME), 0)
-	var labels := PackedStringArray()
-	for theme_id: String in ids:
-		labels.append(_diagram_builder.theme_label(theme_id))
-	_ensure_enum_setting(SETTING_DIAGRAM_THEME, default_index, labels)
-
-
-## 注册一个整型下拉设置：保留已有值、补默认值与下拉标签。
-func _ensure_enum_setting(setting_name: String, default_index: int, labels: PackedStringArray) -> void:
-	if not _settings.has_setting(setting_name):
-		_settings.set_initial_value(setting_name, default_index, true)
-		_settings.set_setting(setting_name, default_index)
-	else:
-		_settings.set_initial_value(setting_name, default_index, false)
-	_settings.add_property_info({
-		"name": setting_name,
-		"type": TYPE_INT,
-		"hint": PROPERTY_HINT_ENUM,
-		"hint_string": ",".join(labels),
-	})
-
-
 func _diagram_theme_id() -> String:
-	if _diagram_builder == null:
-		return DEFAULT_DIAGRAM_THEME
-	return diagram_theme(_settings, _diagram_builder.theme_ids())
+	if _diagram_builder == null or _config == null:
+		return KoharuDiagramBuilder.DEFAULT_THEME
+	return _config.diagram_theme_id(_diagram_builder.theme_ids())
 
 
-## 出场冷却设置：`koharu/cooldown_seconds`（秒，0–600 滑条，可输入更大值）。
-func _ensure_cooldown_setting() -> void:
-	if _settings == null:
-		return
-	if not _settings.has_setting(SETTING_COOLDOWN):
-		_settings.set_initial_value(SETTING_COOLDOWN, DEFAULT_COOLDOWN_SECONDS, true)
-		_settings.set_setting(SETTING_COOLDOWN, DEFAULT_COOLDOWN_SECONDS)
-	else:
-		_settings.set_initial_value(SETTING_COOLDOWN, DEFAULT_COOLDOWN_SECONDS, false)
-	_settings.add_property_info({
-		"name": SETTING_COOLDOWN,
-		"type": TYPE_FLOAT,
-		"hint": PROPERTY_HINT_RANGE,
-		"hint_string": COOLDOWN_HINT,
-	})
-
-
-## 浮层大小档位：`koharu/overlay_size` 存序号（对应 OVERLAY_SIZE_IDS），标签来自内容数据。
-func _ensure_overlay_size_setting() -> void:
-	if _settings == null or _diagram_builder == null:
-		return
-	var default_index := maxi(OVERLAY_SIZE_IDS.find(DEFAULT_OVERLAY_SIZE), 0)
-	var labels: Dictionary = _diagram_builder.overlay_size_labels()
-	var hint_labels := PackedStringArray()
-	for id: String in OVERLAY_SIZE_IDS:
-		hint_labels.append(str(labels.get(id, id)))
-	_ensure_enum_setting(SETTING_OVERLAY_SIZE, default_index, hint_labels)
-
-
-## 把图示快捷键注册进编辑器设置（设置 → 快捷键 → koharu 分组，显示名来自内容数据），
-## 用户可改并持久化；已存在的注册不覆盖（保留用户改过的键位），只补上显示名。
-func _ensure_shortcut_settings() -> void:
-	if _settings == null:
-		return
-	var labels: Dictionary = _diagram_builder.shortcut_labels() if _diagram_builder != null else {}
-	for action: String in KoharuDiagramKeys.SHORTCUT_PATHS:
-		var path: String = KoharuDiagramKeys.SHORTCUT_PATHS[action]
-		var shortcut: Shortcut = null
-		if _settings.has_shortcut(path):
-			var existing: Variant = _settings.get_shortcut(path)
-			if existing is Shortcut:
-				shortcut = existing
-		else:
-			shortcut = Shortcut.new()
-			shortcut.events = KoharuDiagramKeys.default_events(action)
-			_settings.add_shortcut(path, shortcut)
-		if shortcut != null:
-			shortcut.resource_name = str(labels.get(action, action))
-
-
-## 当前生效的图示快捷键绑定（动作 → InputEventKey 数组）；每次按键实时读编辑器设置，
-## 用户在快捷键页改完立刻生效。已注册但被清空的事件数组会原样带出（该动作停用，不回退默认）。
+## 当前生效的图示快捷键绑定（动作 → InputEventKey 数组）：读本地设置，
+## 已清除的动作给空数组（停用），缺省用默认键位。
 func _diagram_bindings() -> Dictionary:
-	var bindings := {}
-	if _settings == null:
-		return bindings
-	for action: String in KoharuDiagramKeys.SHORTCUT_PATHS:
-		var shortcut: Variant = _settings.get_shortcut(KoharuDiagramKeys.SHORTCUT_PATHS[action])
-		if not shortcut is Shortcut:
-			continue
-		var events: Array = []
-		for binding: Variant in (shortcut as Shortcut).events:
-			if binding is InputEventKey:
-				events.append(binding)
-		bindings[action] = events
-	return bindings
+	if _config == null:
+		return {}
+	return _config.shortcut_bindings_for_input()
 
 
 static func _editor_data_dir() -> String:
@@ -285,7 +127,7 @@ func _mount_corner() -> void:
 	_corner.name = "KoharuCorner"
 	base_control.add_child(_corner)
 	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names(), _overlay_ui_scale())
-	_corner.set_hidden(not is_character_visible(_settings))
+	_corner.set_hidden(not _config.is_character_visible())
 
 
 func _unmount_corner() -> void:
@@ -308,7 +150,8 @@ func _font_names() -> PackedStringArray:
 func _start_error_capture() -> void:
 	if _bridge != null:
 		return
-	_responder = KoharuErrorResponder.new(KoharuErrorClassifier.new(), KoharuPresenceBudget.new(cooldown_seconds(_settings)))
+	var cooldown := _config.cooldown_seconds() if _config != null else KoharuPresenceBudget.DEFAULT_COOLDOWN_SECONDS
+	_responder = KoharuErrorResponder.new(KoharuErrorClassifier.new(), KoharuPresenceBudget.new(cooldown))
 	_responder.first_beat_triggered.connect(_on_first_beat_triggered)
 	_responder.new_error_marked.connect(_on_new_error_marked)
 	_bridge = KoharuErrorBridge.new()
@@ -372,7 +215,10 @@ func _can_present_first_beat() -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or _settings == null:
+	if not event is InputEventKey or _config == null:
+		return
+	# 小春设置窗口正在录制快捷键时让出按键，避免同一次按键既被录制又触发图示动作。
+	if _settings_panel != null and is_instance_valid(_settings_panel) and _settings_panel.is_recording():
 		return
 	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
 	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
@@ -450,9 +296,9 @@ func _on_note_requested() -> void:
 
 
 func _open_diagram() -> void:
-	if _last_anchor.is_empty() or _settings == null or _diagram_builder == null:
+	if _last_anchor.is_empty() or _settings == null or _diagram_builder == null or _config == null:
 		return
-	if not is_character_visible(_settings):
+	if not _config.is_character_visible():
 		return
 	var view := _ensure_diagram_view()
 	if view == null:
@@ -604,21 +450,37 @@ static func _now_seconds() -> float:
 	return float(Time.get_ticks_msec()) / 1000.0
 
 
+## 编辑器级设置变化（编辑器深浅主题、显示缩放等）：重新派生主题后应用；
+## 小春自己的设置变化走 [method _on_panel_changed]。
 func _on_settings_changed() -> void:
-	if _settings == null:
+	if _settings == null or _config == null:
+		return
+	var theme: Variant = derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {})
+	_apply_settings_live(theme)
+
+
+## 小春设置窗口改了设置：即时应用（主题未变，不重新派生编辑器主题）。
+func _on_panel_changed() -> void:
+	_apply_settings_live(null)
+
+
+## 把当前设置应用到出场预算、角落与图示；`theme` 为 [KoharuTheme] 时同时刷新配色。
+func _apply_settings_live(theme: Variant) -> void:
+	if _config == null:
 		return
 	if _responder != null:
-		_responder.budget.cooldown_seconds = cooldown_seconds(_settings)
+		_responder.budget.cooldown_seconds = _config.cooldown_seconds()
 	if _pack == null or _corner == null or not is_instance_valid(_corner):
 		return
-	var theme := derive_theme(_settings, _pack.theme_token_overrides)
-	var character_visible := is_character_visible(_settings)
+	var character_visible := _config.is_character_visible()
 	var ui_scale := _overlay_ui_scale()
-	_corner.apply_theme(theme)
+	if theme is KoharuTheme:
+		_corner.apply_theme(theme)
 	_corner.set_ui_scale(ui_scale)
 	_corner.set_hidden(not character_visible)
 	if _diagram != null and is_instance_valid(_diagram):
-		_diagram.apply_theme(theme)
+		if theme is KoharuTheme:
+			_diagram.apply_theme(theme)
 		_diagram.set_ui_scale(ui_scale)
 		if not character_visible and _diagram.visible:
 			_collapse_diagram()
@@ -626,6 +488,43 @@ func _on_settings_changed() -> void:
 			_refresh_open_diagram()
 
 
+func _open_settings_panel() -> void:
+	if _config == null or _diagram_builder == null:
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	if _settings_panel == null or not is_instance_valid(_settings_panel):
+		_settings_panel = KoharuSettingsPanel.new()
+		_settings_panel.name = "KoharuSettingsPanel"
+		base_control.add_child(_settings_panel)
+		_settings_panel.setup(_config, _diagram_builder, _settings, EditorInterface.get_editor_theme())
+		_settings_panel.changed.connect(_on_panel_changed)
+		_settings_panel.close_requested.connect(_settings_panel.hide)
+	_settings_panel.set_notes_text(_notes_summary())
+	_settings_panel.refresh()
+	_settings_panel.popup_centered(KoharuSettingsPanel.PANEL_SIZE)
+
+
+func _free_settings_panel() -> void:
+	if _settings_panel != null:
+		if is_instance_valid(_settings_panel):
+			var parent := _settings_panel.get_parent()
+			if parent != null:
+				parent.remove_child(_settings_panel)
+			_settings_panel.queue_free()
+		_settings_panel = null
+
+
+func _notes_summary() -> String:
+	if _config == null or _notes_store == null:
+		return ""
+	var count := _notes_store.count_for_project(KoharuNotesStore.project_context())
+	return _config.notes_summary(count, KoharuNotesStore.notes_path_for(_editor_data_dir()))
+
+
 ## 浮层视觉缩放：跟随编辑器显示缩放（设置里改显示缩放即时跟随）乘上档位倍率。
 func _overlay_ui_scale() -> float:
-	return overlay_scale(EditorInterface.get_editor_scale(), overlay_size_id(_settings))
+	if _config == null:
+		return 1.0
+	return KoharuSettings.overlay_scale(EditorInterface.get_editor_scale(), _config.overlay_size_id())

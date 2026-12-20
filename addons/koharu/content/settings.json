@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "title": "小春设置",
+  "menu_item": "小春设置…",
+  "section_display": "显示",
+  "show_character": "显示小春",
+  "section_diagram": "图示",
+  "diagram_theme": "图示主题",
+  "overlay_size": "浮层大小",
+  "section_budget": "出场预算",
+  "cooldown": "出场冷却（秒）",
+  "section_shortcuts": "快捷键",
+  "record_prompt": "请按下新快捷键…",
+  "record_cancelled": "已取消录制",
+  "shortcut_saved": "已保存快捷键",
+  "shortcut_cleared": "已清除该快捷键（已停用）",
+  "shortcut_duplicate": "这个组合键已经绑给「{action}」了",
+  "shortcut_builtin_conflict": "注意：与编辑器快捷键「{path}」重复",
+  "shortcut_disabled": "已停用",
+  "reset_all": "全部恢复默认",
+  "reset_done": "已恢复默认设置",
+  "notes_format": "记忆存档：已记下 {count} 条 · {path}"
+}

@@ -3,7 +3,7 @@ class_name KoharuDiagramKeys
 extends RefCounted
 
 ## 图示键盘路由（纯逻辑）：把输入事件映射成图示动作，插件只负责执行。
-## 默认键位（在编辑器设置 → 快捷键 → koharu 里可改，注册路径见 [constant SHORTCUT_PATHS]）：
+## 默认键位（在「小春设置」窗口里录制修改；[constant SHORTCUT_PATHS] 是旧版编辑器设置注册路径，仅用于迁移）：
 ## - 展开/收起切换：Ctrl+Alt+K（不开图时也不抢普通打字键）
 ## - 自动播放/暂停：Ctrl+Alt+P（带修饰键组合，不抢普通打字键）
 ## - 图示展开时：空格 = 下一拍，R = 重播，Esc = 收起
@@ -18,7 +18,7 @@ const ACTION_NONE := ""
 ## 判定顺序：toggle 开图与否都先判；其余动作只在图示展开时生效。
 const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO]
 
-## 编辑器设置（Shortcuts 页）里的注册路径；插件启动时按此注册默认键位，用户改动后由编辑器持久化。
+## 旧版在编辑器设置（快捷键页）里注册的路径；现在只用于从旧版迁移快捷键绑定并清理旧注册。
 const SHORTCUT_PATHS := {
 	ACTION_TOGGLE: "koharu/toggle_diagram",
 	ACTION_NEXT: "koharu/next_beat",
@@ -37,13 +37,64 @@ const DEFAULT_KEY_BINDINGS := {
 }
 
 
-## 某个动作的默认按键事件（供插件注册编辑器快捷键与测试对照）。
+## 某个动作的默认按键事件（供默认绑定与测试对照）。
 static func default_events(action: String) -> Array:
 	var binding: Variant = DEFAULT_KEY_BINDINGS.get(action)
 	if not binding is Dictionary:
 		return []
 	var keys: Dictionary = binding
 	return [_make_event(int(keys["keycode"]), bool(keys["ctrl"]), bool(keys["alt"]), bool(keys["shift"]))]
+
+
+## 某个动作的默认绑定字典（供设置存储与对照）。
+static func default_binding(action: String) -> Dictionary:
+	var events := default_events(action)
+	if events.is_empty():
+		return {}
+	return event_to_binding(events[0] as InputEventKey)
+
+
+## 按键事件 → 可存储的绑定字典（keycode + 修饰键）。
+static func event_to_binding(event: InputEventKey) -> Dictionary:
+	return {
+		"keycode": _event_key(event),
+		"ctrl": event.ctrl_pressed,
+		"alt": event.alt_pressed,
+		"shift": event.shift_pressed,
+		"meta": event.meta_pressed,
+	}
+
+
+## 绑定字典 → 按键事件；空字典（已停用）或无效键码返回 null。
+static func binding_to_event(binding: Dictionary) -> InputEventKey:
+	if binding.is_empty():
+		return null
+	var keycode := int(binding.get("keycode", KEY_NONE))
+	if keycode == KEY_NONE:
+		return null
+	var event := _make_event(keycode, bool(binding.get("ctrl", false)), bool(binding.get("alt", false)), bool(binding.get("shift", false)))
+	event.meta_pressed = bool(binding.get("meta", false))
+	return event
+
+
+## 绑定字典的显示名（如 `Ctrl+Alt+K`）；空字典（已停用）或无效键码返回空串。
+static func binding_label(binding: Dictionary) -> String:
+	if binding.is_empty():
+		return ""
+	var keycode := int(binding.get("keycode", KEY_NONE))
+	if keycode == KEY_NONE:
+		return ""
+	var parts := PackedStringArray()
+	if bool(binding.get("ctrl", false)):
+		parts.append("Ctrl")
+	if bool(binding.get("alt", false)):
+		parts.append("Alt")
+	if bool(binding.get("shift", false)):
+		parts.append("Shift")
+	if bool(binding.get("meta", false)):
+		parts.append("Meta")
+	parts.append(OS.get_keycode_string(keycode))
+	return "+".join(parts)
 
 
 ## 按给定绑定（动作 → InputEventKey 数组）判定动作：

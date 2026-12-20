@@ -24,7 +24,12 @@ var _notes_path: String
 
 func _init(data_dir: String) -> void:
 	_notes_dir = data_dir.path_join(NOTES_DIR)
-	_notes_path = _notes_dir.path_join(NOTES_FILENAME)
+	_notes_path = notes_path_for(data_dir)
+
+
+## `notes.json` 的固定路径（供设置窗口展示存档位置）。
+static func notes_path_for(data_dir: String) -> String:
+	return data_dir.path_join(NOTES_DIR).path_join(NOTES_FILENAME)
 
 
 ## 当前项目上下文：`{name, path}`（name 缺失时退到项目目录名；path 去掉末尾分隔符）。

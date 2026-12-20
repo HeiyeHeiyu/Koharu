@@ -97,3 +97,17 @@ func test_cleared_binding_disables_the_action_instead_of_falling_back() -> void:
 	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_SPACE), true, bindings), "", "a cleared shortcut no longer fires")
 	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_R), true, bindings), "", "a cleared replay shortcut no longer fires")
 	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_ESCAPE), true, bindings), "collapse", "other actions keep their defaults")
+
+
+func test_binding_dict_roundtrips_events_and_formats_labels() -> void:
+	var event := _key(KEY_J, true, true, true)
+	var binding := KoharuDiagramKeys.event_to_binding(event)
+	assert_eq(binding, {"keycode": KEY_J, "ctrl": true, "alt": true, "shift": true, "meta": false})
+	var restored := KoharuDiagramKeys.binding_to_event(binding)
+	assert_not_null(restored)
+	assert_true(restored.is_match(event))
+	assert_eq(KoharuDiagramKeys.binding_label(binding), "Ctrl+Alt+Shift+J")
+	assert_eq(KoharuDiagramKeys.binding_label({}), "", "cleared binding has no label")
+	assert_null(KoharuDiagramKeys.binding_to_event({}), "cleared binding maps to no event")
+	assert_eq(KoharuDiagramKeys.default_binding("toggle"), {"keycode": KEY_K, "ctrl": true, "alt": true, "shift": false, "meta": false})
+	assert_eq(KoharuDiagramKeys.binding_label(KoharuDiagramKeys.default_binding("next")), "Space")
