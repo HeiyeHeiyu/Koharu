@@ -45,6 +45,13 @@ func test_templates_content_is_readable_and_declares_note_theme() -> void:
 	assert_eq(_builder.theme_label("note"), "便签")
 	assert_eq(_builder.beat_count("note"), 4)
 	assert_eq(_builder.kickers("note"), PackedStringArray(["先看这里", "关键线索", "所以"]))
+	var controls := _builder.controls("note")
+	assert_eq(controls.get("next", ""), "下一步 ›")
+	assert_eq(controls.get("replay", ""), "重播 ↺")
+	assert_eq(controls.get("auto", ""), "▶ 自动")
+	assert_eq(controls.get("pause", ""), "⏸ 暂停")
+	assert_eq(controls.get("collapse", ""), "收起")
+	assert_ne(controls.get("prev", ""), "")
 
 
 func test_five_categories_plus_fallback_produce_four_complete_beats_in_note_theme() -> void:

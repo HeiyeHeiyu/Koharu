@@ -36,18 +36,25 @@ static func _place_near_line(diagram_size: Vector2, anchor_rect: Rect2, inset: R
 		{"side": "below", "pos": Vector2(anchor_rect.position.x, anchor_rect.end.y + gap)},
 		{"side": "above", "pos": Vector2(anchor_rect.position.x, anchor_rect.position.y - gap - diagram_size.y)},
 	]
-	for candidate: Dictionary in candidates:
+	var far_candidates: Array[Dictionary] = [
+		{"side": "below", "pos": Vector2(anchor_rect.position.x, inset.end.y - diagram_size.y)},
+		{"side": "above", "pos": Vector2(anchor_rect.position.x, inset.position.y)},
+	]
+	for candidate: Dictionary in candidates + far_candidates:
 		var rect := Rect2(candidate["pos"], diagram_size)
 		if _fits(inset, rect) and not rect.intersects(clear_rect):
 			return {"rect": rect, "side": candidate["side"]}
-	for candidate: Dictionary in candidates:
+	var best: Dictionary = {}
+	var best_overlap := INF
+	for candidate: Dictionary in candidates + far_candidates:
 		var clamped := Rect2(_clamp_pos(candidate["pos"], diagram_size, inset), diagram_size)
-		if not clamped.intersects(clear_rect):
+		var overlap := _intersection_area(clamped, clear_rect)
+		if overlap <= 0.0:
 			return {"rect": clamped, "side": candidate["side"]}
-	return {
-		"rect": Rect2(_clamp_pos(candidates[0]["pos"], diagram_size, inset), diagram_size),
-		"side": candidates[0]["side"],
-	}
+		if overlap < best_overlap:
+			best_overlap = overlap
+			best = {"rect": clamped, "side": candidate["side"]}
+	return best
 
 
 static func _place_near_corner(diagram_size: Vector2, corner_rect: Rect2, inset: Rect2, gap: float) -> Dictionary:
@@ -85,6 +92,11 @@ static func _fits(inset: Rect2, rect: Rect2) -> bool:
 		and rect.position.y >= inset.position.y \
 		and rect.end.x <= inset.end.x \
 		and rect.end.y <= inset.end.y
+
+
+static func _intersection_area(a: Rect2, b: Rect2) -> float:
+	var intersection := a.intersection(b)
+	return intersection.size.x * intersection.size.y
 
 
 static func _clamp_pos(position: Vector2, size: Vector2, inset: Rect2) -> Vector2:

@@ -93,7 +93,7 @@ func _build(base_color: Color, accent_color: Color, overrides: Dictionary) -> vo
 		_colors[TOKEN_INK] = ink
 		_colors[TOKEN_LINE] = _desaturate(base_color.lerp(ink, 0.5), 0.2)
 		_colors[TOKEN_SURFACE] = Color(base_color.lightened(0.10), SURFACE_ALPHA)
-		_colors[TOKEN_SHADOW] = Color(0.0, 0.0, 0.0, 0.42)
+		_colors[TOKEN_SHADOW] = Color(base_color.darkened(0.55), 0.42)
 		_colors.merge(_DARK_SEMANTIC, true)
 	else:
 		var ink := _desaturate(base_color.darkened(0.80), 0.35)

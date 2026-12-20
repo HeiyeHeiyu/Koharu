@@ -13,6 +13,18 @@ const DEFAULT_THEME := "note"
 const FALLBACK_CATEGORY := "fallback"
 const PLACEHOLDER_FALLBACK := "这个"
 
+const _NAME_PATTERNS := [
+	"Identifier\\s+[\"']([^\"']+)[\"']",
+	"Could not find type\\s+[\"']?([A-Za-z_][A-Za-z0-9_]*)",
+	"Nonexistent function\\s+[\"']([^\"']+)[\"']",
+	"property or key\\s+[\"']?([^\"'\\s]+)",
+]
+const _TYPE_PATTERNS := [
+	["Cannot assign a value of type\\s+[\"']([^\"']+)[\"']\\s+to variable of type\\s+[\"']([^\"']+)[\"']", 0, 1],
+	["Cannot pass a value of type\\s+[\"']([^\"']+)[\"']\\s+as\\s+[\"']([^\"']+)[\"']", 0, 1],
+	["Cannot convert argument\\s+\\d+\\s+from\\s+[\"']?([A-Za-z0-9_]+)[\"']?\\s+to\\s+[\"']?([A-Za-z0-9_]+)", 0, 1],
+]
+
 var _themes: Dictionary = {}
 var _default_theme: String = DEFAULT_THEME
 
@@ -64,6 +76,16 @@ func kickers(theme_id: String) -> PackedStringArray:
 	for kicker: Variant in _theme(theme_id).get("kickers", []):
 		names.append(str(kicker))
 	return names
+
+
+## 控制条文案（上一拍 / 下一拍 / 重播 / 自动 / 暂停 / 收起），来自内容数据。
+func controls(theme_id: String) -> Dictionary:
+	var result := {}
+	var raw: Variant = _theme(theme_id).get("controls")
+	if raw is Dictionary:
+		for key: Variant in raw:
+			result[str(key)] = str((raw as Dictionary)[key])
+	return result
 
 
 ## 生成 v1 diagram 输出；缺省/未知类别走 fallback，未知主题回退默认（便签）。
@@ -127,35 +149,17 @@ static func extract_values(anchor: Dictionary) -> Dictionary:
 		"expected": PLACEHOLDER_FALLBACK,
 		"actual": PLACEHOLDER_FALLBACK,
 	}
-	var name_group := _search(text, "Identifier\\s+[\"']([^\"']+)[\"']")
-	if name_group.is_empty():
-		name_group = _search(text, "Could not find type\\s+[\"']?([A-Za-z_][A-Za-z0-9_]*)")
-	if name_group.is_empty():
-		name_group = _search(text, "Nonexistent function\\s+[\"']([^\"']+)[\"']")
-	if name_group.is_empty():
-		name_group = _search(text, "property or key\\s+[\"']?([^\"'\\s]+)")
-	if not name_group.is_empty():
-		values["name"] = name_group[0]
-	var actual := ""
-	var expected := ""
-	var assign := _search(text, "Cannot assign a value of type\\s+[\"']([^\"']+)[\"']\\s+to variable of type\\s+[\"']([^\"']+)[\"']")
-	if not assign.is_empty():
-		actual = assign[0]
-		expected = assign[1]
-	else:
-		var pass_check := _search(text, "Cannot pass a value of type\\s+[\"']([^\"']+)[\"']\\s+as\\s+[\"']([^\"']+)[\"']")
-		if not pass_check.is_empty():
-			actual = pass_check[0]
-			expected = pass_check[1]
-		else:
-			var convert := _search(text, "Cannot convert argument\\s+\\d+\\s+from\\s+[\"']?([A-Za-z0-9_]+)[\"']?\\s+to\\s+[\"']?([A-Za-z0-9_]+)")
-			if not convert.is_empty():
-				actual = convert[0]
-				expected = convert[1]
-	if not actual.is_empty():
-		values["actual"] = actual
-	if not expected.is_empty():
-		values["expected"] = expected
+	for pattern: String in _NAME_PATTERNS:
+		var found := _search(text, pattern)
+		if not found.is_empty():
+			values["name"] = found[0]
+			break
+	for entry: Array in _TYPE_PATTERNS:
+		var found := _search(text, str(entry[0]))
+		if found.size() >= 2:
+			values["actual"] = found[int(entry[1])]
+			values["expected"] = found[int(entry[2])]
+			break
 	return values
 
 

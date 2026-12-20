@@ -14,11 +14,21 @@ const ACTION_COLLAPSE := "collapse"
 const ACTION_NONE := ""
 
 const TOGGLE_KEY := KEY_K
-const ACTION_NONE_LITERAL := ""
+const TOGGLE_CTRL := true
+const TOGGLE_ALT := true
+const TOGGLE_SHIFT := false
 
 
 static func toggle_shortcut_label() -> String:
-	return "Ctrl+Alt+K"
+	var parts := PackedStringArray()
+	if TOGGLE_CTRL:
+		parts.append("Ctrl")
+	if TOGGLE_ALT:
+		parts.append("Alt")
+	if TOGGLE_SHIFT:
+		parts.append("Shift")
+	parts.append(OS.get_keycode_string(TOGGLE_KEY))
+	return "+".join(parts)
 
 
 static func action_for(event: InputEvent, diagram_open: bool) -> String:
@@ -28,7 +38,7 @@ static func action_for(event: InputEvent, diagram_open: bool) -> String:
 	if not key_event.pressed or key_event.echo:
 		return ACTION_NONE
 	var key := key_event.keycode if key_event.keycode != KEY_NONE else key_event.physical_keycode
-	if key == TOGGLE_KEY and _modifiers_match(key_event, true, true, false):
+	if key == TOGGLE_KEY and _modifiers_match(key_event, TOGGLE_CTRL, TOGGLE_ALT, TOGGLE_SHIFT):
 		return ACTION_TOGGLE
 	if not diagram_open:
 		return ACTION_NONE

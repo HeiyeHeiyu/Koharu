@@ -25,6 +25,7 @@ var _fallback_id: String = CATEGORY_FALLBACK
 var _first_beat_text: String = ""
 var _first_beat_duration: float = _DEFAULT_FIRST_BEAT_DURATION
 var _first_beat_font_names: PackedStringArray = PackedStringArray()
+var _collapsed_message: String = ""
 
 
 func _init(content_path: String = CONTENT_PATH) -> void:
@@ -40,6 +41,7 @@ func _load(content_path: String) -> void:
 		push_error("KoharuErrorClassifier: 规则文件不是合法 JSON 对象：%s" % content_path)
 		return
 	var content: Dictionary = parsed
+	_collapsed_message = str(content.get("collapsed_message", ""))
 	var first_beat: Variant = content.get("first_beat")
 	if first_beat is Dictionary:
 		_first_beat_text = str((first_beat as Dictionary).get("text", ""))
@@ -100,6 +102,10 @@ func first_beat_duration() -> float:
 
 func first_beat_font_names() -> PackedStringArray:
 	return _first_beat_font_names
+
+
+func collapsed_message() -> String:
+	return _collapsed_message
 
 
 ## 分类纯文本（不区分大小写）。未命中任何规则返回 fallback。

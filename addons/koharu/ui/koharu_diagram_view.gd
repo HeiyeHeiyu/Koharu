@@ -4,17 +4,13 @@ extends Control
 
 ## 自绘「便签」图示层（GDScript `Control` 自绘，非模态、不抢焦点）。
 ##
-## 4 拍：3 张带樱粉折角的手写便签（先看这里 / 关键线索 / 所以）+ 无纸手写收束句。
-## 当前拍强调色焦点、已读拍 0.55 透明、未读隐藏；箭头连起报错行与便签。
-## 所有颜色来自 [KoharuTheme] token，字体来自内容数据的手写体列表。
-## 点击图示空白处推进下一拍，底部自绘控件提供上一拍 / 圆点 / 下一步或重播 /
+## 4 拍：便签卡（先看这里 / 关键线索 / 所以）+ 无纸手写收束句（`focus = freehand`）。
+## 当前拍强调色焦点、已读拍 0.55 透明、未读隐藏；箭头从便签指向报错行。
+## 所有颜色来自 [KoharuTheme] token，文案/控制标签/手写字体全部来自内容数据。
+## 点击图示空白处推进下一拍；底部自绘控件提供上一拍 / 圆点 / 下一步或重播 /
 ## 自动播放或暂停 / 收起；控件没有独立子节点，不抢键盘焦点。
 
 signal collapse_requested
-signal beat_changed(index: int)
-signal auto_changed(playing: bool)
-
-const DEFAULT_FONT_NAMES := ["LXGW WenKai", "霞鹜文楷", "KaiTi", "STKaiti", "Kaiti SC"]
 
 const ORIGIN := Vector2(16.0, 12.0)
 const RIGHT_PADDING := 16.0
@@ -46,19 +42,25 @@ const CONTROLS_GAP := 12.0
 const ARROW_LENGTH := 9.5
 const ARROW_SPREAD := 0.52
 const ARROW_SEGMENTS := 16
+const CONTROL_KEYS := ["prev", "next", "replay", "auto", "pause", "collapse"]
 
 var _theme: KoharuTheme
-var _font_names: PackedStringArray = PackedStringArray(DEFAULT_FONT_NAMES)
-var _font: SystemFont
+var _font_names: PackedStringArray = PackedStringArray()
+var _font: Font
 var _output: Dictionary = {}
 var _beats: Array[Dictionary] = []
 var _kickers: PackedStringArray = PackedStringArray()
+var _control_labels: Dictionary = {}
 var _player: KoharuBeatPlayer
 var _placement_side: String = "corner"
+var _anchor_pointer_active: bool = false
+var _anchor_pointer: Vector2 = Vector2.ZERO
 
 var _diagram_size: Vector2 = Vector2.ZERO
 var _content_rect: Rect2 = Rect2()
 var _card_rects: Array[Rect2] = []
+var _card_beat_indices: Array[int] = []
+var _freehand_beat_index: int = -1
 var _freehand_rect: Rect2 = Rect2()
 var _controls: Dictionary = {}
 
@@ -67,6 +69,9 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
 	visible = false
+	_control_labels = {}
+	for key: String in CONTROL_KEYS:
+		_control_labels[key] = ""
 	_font = _make_font(_font_names)
 	_player = KoharuBeatPlayer.new(4)
 	_player.beat_changed.connect(_on_beat_changed)
@@ -75,15 +80,14 @@ func _init() -> void:
 
 func setup(theme: KoharuTheme, font_names: PackedStringArray = PackedStringArray()) -> void:
 	_theme = theme
-	if not font_names.is_empty():
-		_font_names = font_names
+	_font_names = font_names
 	_font = _make_font(_font_names)
 	if not _beats.is_empty():
 		_rebuild_layout()
 	queue_redraw()
 
 
-func load_output(output: Dictionary, kickers: PackedStringArray = PackedStringArray()) -> void:
+func load_output(output: Dictionary, kickers: PackedStringArray = PackedStringArray(), controls: Dictionary = {}) -> void:
 	_output = output.duplicate(true)
 	_beats.clear()
 	var payload: Variant = _output.get("payload")
@@ -94,6 +98,16 @@ func load_output(output: Dictionary, kickers: PackedStringArray = PackedStringAr
 				if beat is Dictionary:
 					_beats.append((beat as Dictionary).duplicate(true))
 	_kickers = kickers
+	for key: String in CONTROL_KEYS:
+		_control_labels[key] = str(controls.get(key, ""))
+	_card_beat_indices.clear()
+	_freehand_beat_index = -1
+	for i in _beats.size():
+		if str(_beats[i].get("focus", "")) == "freehand":
+			if _freehand_beat_index < 0:
+				_freehand_beat_index = i
+		elif _card_beat_indices.size() < CARD_WIDTHS.size():
+			_card_beat_indices.append(i)
 	_player.total_beats = maxi(_beats.size(), 1)
 	_player.open()
 	_rebuild_layout()
@@ -111,8 +125,11 @@ func set_placement_side(side: String) -> void:
 	queue_redraw()
 
 
-func get_output() -> Dictionary:
-	return _output
+## 报错行上的箭头落点（视图本地坐标）；`active = false` 时不画入箭头（角落兜底）。
+func set_anchor_pointer(pointer: Vector2, active: bool) -> void:
+	_anchor_pointer = pointer
+	_anchor_pointer_active = active
+	queue_redraw()
 
 
 func beats() -> Array[Dictionary]:
@@ -238,25 +255,29 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
-func _on_beat_changed(index: int) -> void:
+func _on_beat_changed(_index: int) -> void:
 	queue_redraw()
-	beat_changed.emit(index)
 
 
-func _on_auto_changed(playing: bool) -> void:
+func _on_auto_changed(_playing: bool) -> void:
 	queue_redraw()
-	auto_changed.emit(playing)
 
 
 static func _hit(rect: Rect2, point: Vector2) -> bool:
 	return rect.size.x > 0.0 and rect.size.y > 0.0 and rect.grow(2.0).has_point(point)
 
 
-static func _make_font(font_names: PackedStringArray) -> SystemFont:
+static func _make_font(font_names: PackedStringArray) -> Font:
+	if font_names.is_empty():
+		return ThemeDB.fallback_font
 	var font := SystemFont.new()
 	font.font_names = font_names
 	font.allow_system_fallback = true
 	return font
+
+
+func _label(key: String) -> String:
+	return str(_control_labels.get(key, ""))
 
 
 # ---------------------------------------------------------------- layout
@@ -265,17 +286,23 @@ func _rebuild_layout() -> void:
 	_card_rects.clear()
 	_controls.clear()
 	var y := ORIGIN.y
-	for i in 3:
-		var width: float = CARD_WIDTHS[i]
-		var height := _card_height(i, width)
-		_card_rects.append(Rect2(ORIGIN.x + float(CARD_POS_X[i]), y, width, height))
+	for card_slot in _card_beat_indices.size():
+		if card_slot >= CARD_WIDTHS.size():
+			break
+		var width: float = CARD_WIDTHS[card_slot]
+		var height := _card_height(_card_beat_indices[card_slot], width)
+		_card_rects.append(Rect2(ORIGIN.x + float(CARD_POS_X[card_slot]), y, width, height))
 		y += height + CARD_GAP_Y
-	_freehand_rect = Rect2(ORIGIN.x + 4.0, y - CARD_GAP_Y + FREEHAND_GAP, 360.0, FREEHAND_HEIGHT)
-	var controls_y := _freehand_rect.end.y + CONTROLS_GAP
+	var content_bottom := y - CARD_GAP_Y
+	if _freehand_beat_index >= 0:
+		_freehand_rect = Rect2(ORIGIN.x + 4.0, content_bottom + FREEHAND_GAP, 360.0, FREEHAND_HEIGHT)
+		content_bottom = _freehand_rect.end.y
+	var controls_y := content_bottom + CONTROLS_GAP
 	var content_w := 0.0
 	for rect: Rect2 in _card_rects:
 		content_w = maxf(content_w, rect.end.x - ORIGIN.x)
-	content_w = maxf(content_w, _freehand_rect.end.x - ORIGIN.x)
+	if _freehand_beat_index >= 0:
+		content_w = maxf(content_w, _freehand_rect.end.x - ORIGIN.x)
 
 	var x := ORIGIN.x
 	_controls["prev"] = Rect2(x, controls_y, PREV_WIDTH, CONTROL_HEIGHT)
@@ -284,26 +311,23 @@ func _rebuild_layout() -> void:
 		_controls["dot_%d" % i] = Rect2(x, controls_y, DOT_CELL, CONTROL_HEIGHT)
 		x += DOT_CELL
 	x += CONTROL_GAP
-	var next_width := maxf(_text_width("下一步 ›", CONTROL_FONT_SIZE), _text_width("重播 ↺", CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
+	var next_width := maxf(_text_width(_label("next"), CONTROL_FONT_SIZE), _text_width(_label("replay"), CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
 	_controls["next"] = Rect2(x, controls_y, next_width, CONTROL_HEIGHT)
 	x += next_width + CONTROL_GAP
-	var auto_width := maxf(_text_width("▶ 自动", CONTROL_FONT_SIZE), _text_width("⏸ 暂停", CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
+	var auto_width := maxf(_text_width(_label("auto"), CONTROL_FONT_SIZE), _text_width(_label("pause"), CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
 	_controls["auto"] = Rect2(x, controls_y, auto_width, CONTROL_HEIGHT)
 	x += auto_width + CONTROL_GAP
-	var collapse_width := _text_width("收起", CONTROL_FONT_SIZE) + 2.0 * CONTROL_PAD_X
+	var collapse_width := _text_width(_label("collapse"), CONTROL_FONT_SIZE) + 2.0 * CONTROL_PAD_X
 	_controls["collapse"] = Rect2(x, controls_y, collapse_width, CONTROL_HEIGHT)
 	var controls_width := x + collapse_width - ORIGIN.x
 
 	var total_w := ORIGIN.x + maxf(content_w, controls_width) + RIGHT_PADDING
 	_diagram_size = Vector2(total_w, controls_y + CONTROL_HEIGHT + BOTTOM_PADDING)
-	var content_bottom := _freehand_rect.end.y - ORIGIN.y
-	_content_rect = Rect2(0.0, 0.0, total_w, ORIGIN.y + content_bottom + 4.0)
+	_content_rect = Rect2(0.0, 0.0, total_w, ORIGIN.y + content_bottom - ORIGIN.y + 4.0)
 
 
-func _card_height(index: int, width: float) -> float:
-	var text := ""
-	if index < _beats.size():
-		text = str(_beats[index].get("text", ""))
+func _card_height(beat_index: int, width: float) -> float:
+	var text := str(_beats[beat_index].get("text", "")) if beat_index >= 0 and beat_index < _beats.size() else ""
 	var inner_width := width - 2.0 * CARD_PADDING
 	var text_height := _multiline_height(text, inner_width, MAIN_FONT_SIZE)
 	return CARD_PADDING * 2.0 + KICKER_LINE_HEIGHT + 3.0 + text_height
@@ -322,21 +346,28 @@ func _multiline_height(text: String, width: float, font_size: int) -> float:
 	return maxf(measured.y, float(font_size))
 
 
+func _palette() -> Dictionary:
+	return {
+		"ink": _theme.color(KoharuTheme.TOKEN_INK),
+		"line": _theme.color(KoharuTheme.TOKEN_LINE),
+		"surface": _theme.color(KoharuTheme.TOKEN_SURFACE),
+		"accent": _theme.color(KoharuTheme.TOKEN_ACCENT),
+		"sakura": _theme.color(KoharuTheme.TOKEN_SAKURA),
+		"shadow": _theme.color(KoharuTheme.TOKEN_SHADOW),
+	}
+
+
 # ---------------------------------------------------------------- drawing
 
 func _draw() -> void:
 	if _theme == null or _beats.is_empty():
 		return
-	var ink := _theme.color(KoharuTheme.TOKEN_INK)
-	var line := _theme.color(KoharuTheme.TOKEN_LINE)
-	var surface := _theme.color(KoharuTheme.TOKEN_SURFACE)
-	var accent := _theme.color(KoharuTheme.TOKEN_ACCENT)
-	var sakura := _theme.color(KoharuTheme.TOKEN_SAKURA)
-	var shadow := _theme.color(KoharuTheme.TOKEN_SHADOW)
+	var palette := _palette()
+	var ink: Color = palette["ink"]
 	var current := _player.beat_index
 
-	if _placement_side != "corner":
-		_draw_incoming_arrow(_with_alpha(ink, 0.9 * KoharuBeatPlayer.visual_alpha(0, current)))
+	if _anchor_pointer_active and not _card_rects.is_empty():
+		_draw_anchor_arrow(palette, KoharuBeatPlayer.visual_alpha(0, current))
 	if _card_rects.size() >= 2 and current >= 1:
 		var card0 := _card_rects[0]
 		var card1 := _card_rects[1]
@@ -354,64 +385,47 @@ func _draw() -> void:
 			Vector2(card2.position.x + card2.size.x - 28.0, card2.position.y),
 			_with_alpha(ink, KoharuBeatPlayer.visual_alpha(2, current)))
 
-	for i in 3:
-		if i >= _beats.size() or i > current:
+	for slot in _card_rects.size():
+		var beat_index: int = _card_beat_indices[slot]
+		if beat_index > current:
 			continue
-		var alpha := KoharuBeatPlayer.visual_alpha(i, current)
-		_draw_card(i, _card_rects[i], ink, line, surface, accent, sakura, shadow, alpha, i == current)
+		_draw_card(slot, beat_index, _card_rects[slot], palette, KoharuBeatPlayer.visual_alpha(beat_index, current), beat_index == current)
 
-	if _beats.size() > 3 and current >= 3:
-		_draw_freehand(str(_beats[3].get("text", "")), ink, accent, KoharuBeatPlayer.visual_alpha(3, current))
+	if _freehand_beat_index >= 0 and _freehand_beat_index <= current:
+		_draw_freehand(str(_beats[_freehand_beat_index].get("text", "")), palette, KoharuBeatPlayer.visual_alpha(_freehand_beat_index, current))
 
-	_draw_controls(ink, line, surface, accent, current)
+	_draw_controls(palette, current)
 
 
-func _draw_incoming_arrow(color: Color) -> void:
-	if _card_rects.is_empty():
-		return
+## 从第一张便签边缘弯向报错行落点，箭头尖端落在报错行上。
+func _draw_anchor_arrow(palette: Dictionary, alpha: float) -> void:
 	var card0 := _card_rects[0]
-	var w := _diagram_size.x
-	var h := _diagram_size.y
-	match _placement_side:
-		"right":
-			_draw_curved_arrow(
-				Vector2(0.0, card0.position.y + 30.0),
-				Vector2(card0.position.x * 0.5, card0.position.y + 18.0),
-				Vector2(card0.position.x - 2.0, card0.position.y + 30.0),
-				color)
-		"left":
-			_draw_curved_arrow(
-				Vector2(w, card0.position.y + 30.0),
-				Vector2((w + card0.end.x) * 0.5, card0.position.y + 18.0),
-				Vector2(card0.end.x + 2.0, card0.position.y + 30.0),
-				color)
-		"below":
-			_draw_curved_arrow(
-				Vector2(w * 0.55, 0.0),
-				Vector2(w * 0.55, card0.position.y * 0.5),
-				Vector2(card0.end.x - 44.0, card0.position.y - 2.0),
-				color)
-		"above":
-			_draw_curved_arrow(
-				Vector2(w * 0.55, h),
-				Vector2(w * 0.55, card0.end.y + (h - card0.end.y) * 0.5),
-				Vector2(card0.end.x - 44.0, card0.end.y + 2.0),
-				color)
+	var target := _anchor_pointer
+	var from: Vector2
+	if target.x >= card0.end.x:
+		from = Vector2(card0.end.x, clampf(target.y, card0.position.y + 12.0, card0.end.y - 12.0))
+	elif target.x <= card0.position.x:
+		from = Vector2(card0.position.x, clampf(target.y, card0.position.y + 12.0, card0.end.y - 12.0))
+	elif target.y >= card0.end.y:
+		from = Vector2(clampf(target.x, card0.position.x + 12.0, card0.end.x - 12.0), card0.end.y)
+	else:
+		from = Vector2(clampf(target.x, card0.position.x + 12.0, card0.end.x - 12.0), card0.position.y)
+	var middle := (from + target) * 0.5
+	var direction := target - from
+	var perpendicular := Vector2(-direction.y, direction.x).normalized() * minf(direction.length() * 0.22, 26.0)
+	var ink: Color = palette["ink"]
+	_draw_curved_arrow(from, from.lerp(middle, 0.5) + perpendicular, target, _with_alpha(ink, 0.9 * alpha))
 
 
-func _draw_card(
-		index: int,
-		rect: Rect2,
-		ink: Color,
-		line: Color,
-		surface: Color,
-		accent: Color,
-		sakura: Color,
-		shadow: Color,
-		alpha: float,
-		is_current: bool) -> void:
+func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, alpha: float, is_current: bool) -> void:
+	var ink: Color = palette["ink"]
+	var line: Color = palette["line"]
+	var surface: Color = palette["surface"]
+	var accent: Color = palette["accent"]
+	var sakura: Color = palette["sakura"]
+	var shadow: Color = palette["shadow"]
 	var center := rect.position + rect.size * 0.5
-	draw_set_transform(center, deg_to_rad(float(CARD_ANGLES_DEG[index])), Vector2.ONE)
+	draw_set_transform(center, deg_to_rad(float(CARD_ANGLES_DEG[slot])), Vector2.ONE)
 	var local_rect := Rect2(-rect.size * 0.5, rect.size)
 	draw_colored_polygon(
 		_rounded_rect_points(Rect2(local_rect.position + CARD_SHADOW_OFFSET, local_rect.size), CARD_RADII),
@@ -436,7 +450,7 @@ func _draw_card(
 	var tick_center := Vector2(x0 + 4.0, local_rect.position.y + pad + 8.0)
 	var tick_color := accent if is_current else ink
 	draw_circle(tick_center, 3.5, _with_alpha(tick_color, tick_color.a * alpha))
-	var kicker := _kicker_at(index)
+	var kicker := _kicker_at(slot)
 	if not kicker.is_empty():
 		draw_string(
 			_font,
@@ -446,7 +460,7 @@ func _draw_card(
 			-1.0,
 			KICKER_FONT_SIZE,
 			_with_alpha(ink, ink.a * 0.76 * alpha))
-	var text := str(_beats[index].get("text", ""))
+	var text := str(_beats[beat_index].get("text", ""))
 	var main_y := local_rect.position.y + pad + KICKER_LINE_HEIGHT + 3.0 + float(MAIN_FONT_SIZE)
 	draw_multiline_string(
 		_font,
@@ -460,7 +474,9 @@ func _draw_card(
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _draw_freehand(text: String, ink: Color, accent: Color, alpha: float) -> void:
+func _draw_freehand(text: String, palette: Dictionary, alpha: float) -> void:
+	var ink: Color = palette["ink"]
+	var accent: Color = palette["accent"]
 	var origin := _freehand_rect.position
 	draw_circle(Vector2(origin.x + 4.0, origin.y + 11.0), 3.5, accent)
 	draw_string(
@@ -473,10 +489,11 @@ func _draw_freehand(text: String, ink: Color, accent: Color, alpha: float) -> vo
 		_with_alpha(ink, ink.a * alpha))
 
 
-func _draw_controls(ink: Color, line: Color, surface: Color, accent: Color, current: int) -> void:
-	var prev_rect: Rect2 = _controls["prev"]
+func _draw_controls(palette: Dictionary, current: int) -> void:
+	var line: Color = palette["line"]
+	var accent: Color = palette["accent"]
 	var prev_dim := current <= 0
-	_draw_pill(prev_rect, "‹", surface, line, ink, prev_dim)
+	_draw_pill(_controls["prev"], _label("prev"), palette, prev_dim)
 	for i in _player.total_beats:
 		var dot_rect: Rect2 = _controls["dot_%d" % i]
 		var center := dot_rect.get_center()
@@ -486,21 +503,22 @@ func _draw_controls(ink: Color, line: Color, surface: Color, accent: Color, curr
 			draw_circle(center, DOT_ACTIVE_RADIUS, accent, true, -1.0, true)
 		else:
 			draw_circle(center, DOT_RADIUS, line, false, LINE_WIDTH, true)
-	var next_label := "重播 ↺" if current >= _player.total_beats - 1 else "下一步 ›"
-	_draw_pill(_controls["next"], next_label, surface, line, ink, false)
-	var auto_label := "⏸ 暂停" if _player.auto_playing else "▶ 自动"
-	_draw_pill(_controls["auto"], auto_label, surface, line, ink, false, accent if _player.auto_playing else line)
-	_draw_pill(_controls["collapse"], "收起", surface, line, ink, false)
+	var next_label := _label("replay") if current >= _player.total_beats - 1 else _label("next")
+	_draw_pill(_controls["next"], next_label, palette, false)
+	var auto_label := _label("pause") if _player.auto_playing else _label("auto")
+	_draw_pill(_controls["auto"], auto_label, palette, false, accent if _player.auto_playing else null)
+	_draw_pill(_controls["collapse"], _label("collapse"), palette, false)
 
 
 func _draw_pill(
 		rect: Rect2,
 		label: String,
-		surface: Color,
-		line: Color,
-		ink: Color,
+		palette: Dictionary,
 		dimmed: bool,
 		border_override: Variant = null) -> void:
+	var surface: Color = palette["surface"]
+	var line: Color = palette["line"]
+	var ink: Color = palette["ink"]
 	var alpha := 0.32 if dimmed else 1.0
 	var radius := rect.size.y * 0.5
 	var radii := [radius, radius, radius, radius]
@@ -510,6 +528,8 @@ func _draw_pill(
 	var outline := points.duplicate()
 	outline.append(outline[0])
 	draw_polyline(outline, _with_alpha(border, border.a * alpha), LINE_WIDTH, true)
+	if label.is_empty():
+		return
 	var text_size := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, CONTROL_FONT_SIZE)
 	var baseline := rect.position.y + rect.size.y * 0.68
 	draw_string(

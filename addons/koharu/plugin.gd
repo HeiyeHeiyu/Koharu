@@ -17,8 +17,6 @@ const DEFAULT_VISIBLE := true
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
 
-const COLLAPSED_MESSAGE := "我在这儿，需要再叫我。"
-
 var _corner: KoharuCorner
 var _pack: KoharuCharacterPack
 var _settings: EditorSettings
@@ -172,10 +170,10 @@ func _process(_delta: float) -> void:
 func _on_first_beat_triggered(anchor: Dictionary) -> void:
 	if not _can_present_first_beat() or _responder == null:
 		return
-	_last_anchor = anchor.duplicate(true)
 	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
-		# 图示展开时不打断当前节拍（新报错只记下，收起后按冷却再评估由 #8 完善）。
+		# 图示展开时不打断当前节拍，也不动它的锚点/落点（「有新报错」标记由 #8 补）。
 		return
+	_last_anchor = anchor.duplicate(true)
 	# 新报错命中第一拍：旧图示缓存作废，下次展开从第 1 拍重新讲这条报错。
 	_diagram_loaded_ref = ""
 	_corner.present_first_beat(_responder.first_beat_text(), _responder.first_beat_duration())
@@ -234,6 +232,8 @@ func _ensure_diagram_view() -> KoharuDiagramView:
 func _open_diagram() -> void:
 	if _last_anchor.is_empty() or _settings == null or _diagram_builder == null:
 		return
+	if not is_character_visible(_settings):
+		return
 	var view := _ensure_diagram_view()
 	if view == null:
 		return
@@ -241,7 +241,7 @@ func _open_diagram() -> void:
 	if _diagram_loaded_ref != anchor_ref:
 		var output := _diagram_builder.build_output(_last_anchor, KoharuDiagramBuilder.DEFAULT_THEME)
 		var theme_id := str(output["payload"]["theme"])
-		view.load_output(output, _diagram_builder.kickers(theme_id))
+		view.load_output(output, _diagram_builder.kickers(theme_id), _diagram_builder.controls(theme_id))
 		_diagram_loaded_ref = anchor_ref
 	_position_diagram()
 	view.open()
@@ -252,8 +252,10 @@ func _open_diagram() -> void:
 func _collapse_diagram() -> void:
 	if _diagram != null and is_instance_valid(_diagram):
 		_diagram.close()
-	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden():
-		_corner.set_corner_message(COLLAPSED_MESSAGE)
+	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden() and _responder != null:
+		var message := _responder.classifier.collapsed_message()
+		if not message.is_empty():
+			_corner.set_corner_message(message)
 
 
 func _position_diagram() -> void:
@@ -271,9 +273,29 @@ func _position_diagram() -> void:
 		_corner_rect_in_base(base_control),
 		bounds)
 	var rect: Rect2 = placement["rect"]
+	var side := str(placement["side"])
 	_diagram.size = _diagram.get_diagram_size()
 	_diagram.position = rect.position
-	_diagram.set_placement_side(str(placement["side"]))
+	_diagram.set_placement_side(side)
+	if bool(location.get("found", false)):
+		var line_rect: Rect2 = location.get("rect", Rect2())
+		_diagram.set_anchor_pointer(_anchor_pointer_in_view(line_rect, rect, side), true)
+	else:
+		_diagram.set_anchor_pointer(Vector2.ZERO, false)
+
+
+## 报错行在视图本地坐标里的箭头落点。
+static func _anchor_pointer_in_view(line_rect: Rect2, view_rect: Rect2, side: String) -> Vector2:
+	match side:
+		"right":
+			return Vector2(line_rect.end.x - view_rect.position.x, line_rect.position.y + line_rect.size.y * 0.5 - view_rect.position.y)
+		"left":
+			return Vector2(line_rect.position.x - view_rect.position.x, line_rect.position.y + line_rect.size.y * 0.5 - view_rect.position.y)
+		"below":
+			return Vector2(line_rect.position.x + minf(line_rect.size.x, 120.0) * 0.5 - view_rect.position.x, line_rect.end.y - view_rect.position.y)
+		"above":
+			return Vector2(line_rect.position.x + minf(line_rect.size.x, 120.0) * 0.5 - view_rect.position.x, line_rect.position.y - view_rect.position.y)
+	return Vector2.ZERO
 
 
 func _corner_rect_in_base(base_control: Control) -> Rect2:

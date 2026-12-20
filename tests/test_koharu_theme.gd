@@ -117,6 +117,10 @@ func test_shadow_token_is_translucent_and_follows_theme() -> void:
 	assert_lt(dark.color("koharu_shadow").a, 1.0, "paper shadow stays translucent")
 	assert_lt(light.color("koharu_shadow").a, 1.0)
 	assert_ne(dark.color("koharu_shadow"), light.color("koharu_shadow"), "shadow derives from base_color per theme")
+	var dark_shadow := dark.color("koharu_shadow")
+	assert_gt(dark_shadow.r + dark_shadow.g + dark_shadow.b, 0.0, "dark shadow is tinted from base_color, not pure black")
+	var other_dark := KoharuTheme.derive(Color("#2A2422"))
+	assert_ne(dark_shadow, other_dark.color("koharu_shadow"), "shadow follows base_color lightness")
 
 
 func test_overrides_apply_only_to_known_prefixed_color_tokens() -> void:

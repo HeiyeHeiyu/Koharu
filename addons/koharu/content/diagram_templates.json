@@ -6,6 +6,14 @@
       "label": "便签",
       "beat_count": 4,
       "kickers": ["先看这里", "关键线索", "所以"],
+      "controls": {
+        "prev": "‹",
+        "next": "下一步 ›",
+        "replay": "重播 ↺",
+        "auto": "▶ 自动",
+        "pause": "⏸ 暂停",
+        "collapse": "收起"
+      },
       "categories": {
         "parse_syntax": [
           {

@@ -29,7 +29,7 @@ func _mount_view(output: Dictionary = {}) -> KoharuDiagramView:
 	var view := KoharuDiagramView.new()
 	add_child_autofree(view)
 	view.setup(_theme, PackedStringArray(["LXGW WenKai", "KaiTi"]))
-	view.load_output(output if not output.is_empty() else _output, _builder.kickers("note"))
+	view.load_output(output if not output.is_empty() else _output, _builder.kickers("note"), _builder.controls("note"))
 	view.open()
 	return view
 
@@ -201,5 +201,7 @@ func test_load_output_for_all_categories_produces_four_drawable_beats() -> void:
 			assert_eq(view.beat_index(), i)
 			assert_eq(view.beat_state(i), "current")
 		view.set_placement_side("right")
+		view.set_anchor_pointer(Vector2(-14.0, 11.0), true)
 		view.set_placement_side("corner")
+		view.set_anchor_pointer(Vector2.ZERO, false)
 		view.queue_redraw()

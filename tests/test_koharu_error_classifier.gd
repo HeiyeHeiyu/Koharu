@@ -37,6 +37,14 @@ func test_first_beat_copy_and_duration() -> void:
 		assert_false(_classifier.first_beat_text().contains(banned))
 
 
+func test_collapsed_message_is_configured_in_content_and_follows_copy_tone() -> void:
+	var message := _classifier.collapsed_message()
+	assert_eq(message, "我在这儿，需要再叫我。")
+	assert_false(message.contains("！"))
+	for banned: String in ["主人", "您", "让我来帮你"]:
+		assert_false(message.contains(banned))
+
+
 func test_first_beat_font_names_are_configured_in_content() -> void:
 	var fonts := _classifier.first_beat_font_names()
 	assert_true(fonts.has("LXGW WenKai"), "prefers LXGW WenKai")

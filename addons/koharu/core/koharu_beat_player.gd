@@ -38,6 +38,7 @@ func open() -> void:
 func next() -> bool:
 	if beat_index >= total_beats - 1:
 		return false
+	_elapsed = 0.0
 	_set_beat(beat_index + 1)
 	return true
 
@@ -46,6 +47,7 @@ func next() -> bool:
 func prev() -> bool:
 	if beat_index <= 0:
 		return false
+	_elapsed = 0.0
 	_set_beat(beat_index - 1)
 	return true
 
@@ -54,6 +56,7 @@ func go_to(index: int) -> bool:
 	var clamped := clampi(index, 0, total_beats - 1)
 	if clamped == beat_index:
 		return false
+	_elapsed = 0.0
 	_set_beat(clamped)
 	return true
 

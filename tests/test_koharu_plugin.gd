@@ -91,10 +91,3 @@ func test_character_visibility_defaults_on_and_respects_setting() -> void:
 
 func test_setting_key_uses_koharu_prefix() -> void:
 	assert_true(KoharuPlugin.SETTING_VISIBLE.begins_with("koharu/"), "editor setting keys are koharu-prefixed")
-
-
-func test_collapsed_message_follows_copy_tone() -> void:
-	assert_eq(KoharuPlugin.COLLAPSED_MESSAGE, "我在这儿，需要再叫我。")
-	assert_false(KoharuPlugin.COLLAPSED_MESSAGE.contains("！"))
-	for banned: String in ["主人", "您", "让我来帮你"]:
-		assert_false(KoharuPlugin.COLLAPSED_MESSAGE.contains(banned))

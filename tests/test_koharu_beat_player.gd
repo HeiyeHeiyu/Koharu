@@ -68,6 +68,18 @@ func test_auto_advances_every_2_4_seconds_and_stops_at_last_beat() -> void:
 	assert_eq(player.beat_index, 3)
 
 
+func test_manual_beat_change_restarts_auto_timer() -> void:
+	var player := KoharuBeatPlayer.new(4)
+	player.toggle_auto()
+	player.tick(2.0)
+	player.next()
+	assert_eq(player.beat_index, 1)
+	assert_false(player.tick(2.3), "manual advance restarts the 2.4s clock")
+	assert_eq(player.beat_index, 1)
+	assert_true(player.tick(0.11))
+	assert_eq(player.beat_index, 2)
+
+
 func test_toggling_auto_at_last_beat_restarts_from_first() -> void:
 	var player := KoharuBeatPlayer.new(4)
 	player.go_to(3)
