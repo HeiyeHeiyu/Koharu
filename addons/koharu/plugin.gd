@@ -29,8 +29,8 @@ func _enter_tree() -> void:
 		push_warning("Koharu: 编辑器设置不可用，跳过插件启动")
 		return
 	_ensure_visible_setting()
-	_mount_corner()
 	_start_error_capture()
+	_mount_corner()
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.connect(_on_settings_changed)
 
@@ -99,7 +99,10 @@ func _mount_corner() -> void:
 	_corner = KoharuCorner.new()
 	_corner.name = "KoharuCorner"
 	base_control.add_child(_corner)
-	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides))
+	var font_names := PackedStringArray()
+	if _responder != null:
+		font_names = _responder.classifier.first_beat_font_names()
+	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), font_names)
 	_corner.set_hidden(not is_character_visible(_settings))
 
 
@@ -141,7 +144,8 @@ func _process(_delta: float) -> void:
 	var events := _bridge.drain()
 	if events.is_empty():
 		return
-	if _corner == null or not is_instance_valid(_corner) or _corner.is_hidden():
+	# 隐藏小春时保持彻底安静：事件直接丢弃，也不占用出场预算。
+	if not _can_present_first_beat():
 		return
 	var now := _now_seconds()
 	for raw_event: Dictionary in events:
@@ -149,9 +153,13 @@ func _process(_delta: float) -> void:
 
 
 func _on_first_beat_triggered(_anchor: Dictionary) -> void:
-	if _corner == null or not is_instance_valid(_corner) or _responder == null or _corner.is_hidden():
+	if not _can_present_first_beat() or _responder == null:
 		return
 	_corner.present_first_beat(_responder.first_beat_text(), _responder.first_beat_duration())
+
+
+func _can_present_first_beat() -> bool:
+	return _corner != null and is_instance_valid(_corner) and not _corner.is_hidden()
 
 
 static func _now_seconds() -> float:

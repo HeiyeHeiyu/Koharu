@@ -22,7 +22,10 @@ const FIRST_BEAT_DOT_SIZE := 8.0
 const FIRST_BEAT_NOTE_SEPARATION := 7
 const FIRST_BEAT_NOTE_GAP := 8.0
 const FIRST_BEAT_NOTE_TOP := 20.0
-## 手写体：默认 LXGW WenKai，离线退 KaiTi；用 SystemFont 以便用户替换。
+const FIRST_BEAT_NOTE_PADDING := 8.0
+const FIRST_BEAT_NOTE_VERTICAL_PADDING := 4.0
+const FIRST_BEAT_NOTE_MIN_HEIGHT := 20.0
+## 手写体默认列表（LXGW WenKai → 离线退 KaiTi）；实际取值可由内容数据 `first_beat.font_names` 覆盖。
 const HANDWRITING_FONT_NAMES := ["LXGW WenKai", "霞鹜文楷", "KaiTi", "STKaiti", "Kaiti SC"]
 
 var _pack: KoharuCharacterPack
@@ -32,6 +35,7 @@ var _machine: KoharuUpdateStateMachine
 var _anim_player: AnimationPlayer
 var _idle_animation: StringName = IDLE_ANIMATION
 var _react_animation: StringName = &""
+var _has_react_clip: bool = false
 var _current_animation: StringName = &""
 var _idle_length: float = 0.0
 var _react_length: float = 0.0
@@ -43,11 +47,18 @@ var _first_beat_label: Label
 var _first_beat_dot: Panel
 var _first_beat_dot_style: StyleBoxFlat
 var _first_beat_shown: bool = false
+var _handwriting_font_names: PackedStringArray = PackedStringArray(HANDWRITING_FONT_NAMES)
 
 
 ## 只在节点已加入场景树后调用（插件先 `add_child` 再 `setup`）。
-func setup(pack: KoharuCharacterPack, theme: KoharuTheme) -> void:
+## `first_beat_font_names` 非空时覆盖默认手写体列表（来自内容数据，可替换）。
+func setup(
+		pack: KoharuCharacterPack,
+		theme: KoharuTheme,
+		first_beat_font_names: PackedStringArray = PackedStringArray()) -> void:
 	_pack = pack
+	if not first_beat_font_names.is_empty():
+		_handwriting_font_names = first_beat_font_names
 	name = "KoharuCorner"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
@@ -108,7 +119,7 @@ func react(duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
 	if _machine == null:
 		return
 	_machine.start_react(duration)
-	if _machine.is_reacting() and _anim_player != null:
+	if _machine.is_reacting() and _anim_player != null and _has_react_clip:
 		_react_time = 0.0
 		_select_animation(_react_animation, 0.0)
 	_publish_state()
@@ -116,13 +127,12 @@ func react(duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
 
 ## 第一拍：轻动一下 + 角落露出这一行手写短句（不展开完整图示）。
 func present_first_beat(text: String, duration: float = KoharuUpdateStateMachine.REACT_DURATION) -> void:
-	if _machine == null:
+	if _machine == null or is_hidden():
 		return
 	_first_beat_shown = true
 	_first_beat_label.text = text
 	_layout_first_beat_note()
 	react(duration)
-	_publish_state()
 
 
 func tick(delta: float) -> void:
@@ -180,7 +190,7 @@ func _build_first_beat_note() -> void:
 	_first_beat_label.focus_mode = Control.FOCUS_NONE
 	_first_beat_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_first_beat_label.text = ""
-	_first_beat_label.add_theme_font_override("font", _make_handwriting_font())
+	_first_beat_label.add_theme_font_override("font", _make_handwriting_font(_handwriting_font_names))
 	_first_beat_label.add_theme_font_size_override("font_size", FIRST_BEAT_FONT_SIZE)
 	_first_beat_label.add_theme_constant_override("outline_size", FIRST_BEAT_OUTLINE_SIZE)
 
@@ -195,9 +205,9 @@ func _build_first_beat_note() -> void:
 	add_child(_first_beat_note)
 
 
-static func _make_handwriting_font() -> SystemFont:
+static func _make_handwriting_font(font_names: PackedStringArray) -> SystemFont:
 	var font := SystemFont.new()
-	font.font_names = PackedStringArray(HANDWRITING_FONT_NAMES)
+	font.font_names = font_names
 	font.allow_system_fallback = true
 	return font
 
@@ -220,8 +230,8 @@ func _layout_first_beat_note() -> void:
 	if font != null:
 		text_size = font.get_string_size(_first_beat_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var note_size := Vector2(
-		text_size.x + FIRST_BEAT_DOT_SIZE + float(FIRST_BEAT_NOTE_SEPARATION) + 8.0,
-		maxf(text_size.y, 20.0) + 4.0)
+		text_size.x + FIRST_BEAT_DOT_SIZE + float(FIRST_BEAT_NOTE_SEPARATION) + FIRST_BEAT_NOTE_PADDING,
+		maxf(text_size.y, FIRST_BEAT_NOTE_MIN_HEIGHT) + FIRST_BEAT_NOTE_VERTICAL_PADDING)
 	_first_beat_note.size = note_size
 	_first_beat_note.position = Vector2(-note_size.x - FIRST_BEAT_NOTE_GAP, FIRST_BEAT_NOTE_TOP)
 
@@ -251,7 +261,8 @@ func _bind_idle_animation() -> void:
 		_anim_player = null
 		return
 	_idle_length = _anim_player.get_animation(_idle_animation).length
-	_react_animation = REACT_ANIMATION if _anim_player.has_animation(REACT_ANIMATION) else _idle_animation
+	_has_react_clip = _anim_player.has_animation(REACT_ANIMATION)
+	_react_animation = REACT_ANIMATION if _has_react_clip else _idle_animation
 	_react_length = _anim_player.get_animation(_react_animation).length
 	# 播放器保持“已选中当前动画、不自行推进”：动画只由低帧/全帧时钟 seek 驱动。
 	_select_animation(_idle_animation, 0.0)
@@ -269,10 +280,11 @@ func _select_animation(animation_name: StringName, at_time: float) -> void:
 func _sync_animation_to_state() -> void:
 	if _anim_player == null:
 		return
-	var desired: StringName = _react_animation if _machine.is_reacting() else _idle_animation
+	var use_react_clip := _machine.is_reacting() and _has_react_clip
+	var desired: StringName = _react_animation if use_react_clip else _idle_animation
 	if desired == _current_animation:
 		return
-	if desired == _react_animation:
+	if use_react_clip:
 		_react_time = 0.0
 		_select_animation(desired, 0.0)
 	else:
@@ -298,7 +310,7 @@ func _advance_animation(ticks: int, delta: float) -> void:
 	if _anim_player == null:
 		return
 	var step := _machine.step_seconds(delta)
-	if _machine.is_reacting():
+	if _machine.is_reacting() and _has_react_clip:
 		_react_time = minf(_react_time + step * float(ticks), _react_length)
 		_anim_player.seek(_react_time, true)
 		return

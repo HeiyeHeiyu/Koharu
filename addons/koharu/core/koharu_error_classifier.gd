@@ -24,6 +24,7 @@ var _categories: Array[Dictionary] = []
 var _fallback_id: String = CATEGORY_FALLBACK
 var _first_beat_text: String = ""
 var _first_beat_duration: float = _DEFAULT_FIRST_BEAT_DURATION
+var _first_beat_font_names: PackedStringArray = PackedStringArray()
 
 
 func _init(content_path: String = CONTENT_PATH) -> void:
@@ -43,6 +44,9 @@ func _load(content_path: String) -> void:
 	if first_beat is Dictionary:
 		_first_beat_text = str((first_beat as Dictionary).get("text", ""))
 		_first_beat_duration = float((first_beat as Dictionary).get("duration_seconds", _DEFAULT_FIRST_BEAT_DURATION))
+		for font_name: Variant in (first_beat as Dictionary).get("font_names", []):
+			if not str(font_name).is_empty():
+				_first_beat_font_names.append(str(font_name))
 	var raw_categories: Variant = content.get("categories")
 	if not raw_categories is Array:
 		push_error("KoharuErrorClassifier: 规则文件缺少 categories：%s" % content_path)
@@ -66,8 +70,10 @@ func _load(content_path: String) -> void:
 			"label": str(category.get("label", id)),
 			"regexes": regexes,
 		})
-		if id == CATEGORY_FALLBACK or regexes.is_empty():
+		if id == CATEGORY_FALLBACK:
 			_fallback_id = id
+		elif regexes.is_empty():
+			push_error("KoharuErrorClassifier: 类别 %s 没有可用匹配规则" % id)
 
 
 func category_ids() -> PackedStringArray:
@@ -90,6 +96,10 @@ func first_beat_text() -> String:
 
 func first_beat_duration() -> float:
 	return _first_beat_duration
+
+
+func first_beat_font_names() -> PackedStringArray:
+	return _first_beat_font_names
 
 
 ## 分类纯文本（不区分大小写）。未命中任何规则返回 fallback。

@@ -37,6 +37,12 @@ func test_first_beat_copy_and_duration() -> void:
 		assert_false(_classifier.first_beat_text().contains(banned))
 
 
+func test_first_beat_font_names_are_configured_in_content() -> void:
+	var fonts := _classifier.first_beat_font_names()
+	assert_true(fonts.has("LXGW WenKai"), "prefers LXGW WenKai")
+	assert_true(fonts.has("KaiTi"), "falls back to KaiTi offline")
+
+
 func test_category_labels_are_readable_chinese() -> void:
 	assert_eq(_classifier.category_label("parse_syntax"), "解析 / 语法错误")
 	assert_eq(_classifier.category_label("undeclared_missing_member"), "未声明标识符 / 找不到成员")

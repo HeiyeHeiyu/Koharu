@@ -8,8 +8,6 @@ extends RefCounted
 
 signal first_beat_triggered(anchor: Dictionary)
 
-const _LOGGER_ERROR_TYPE_WARNING := 1
-
 var classifier: KoharuErrorClassifier
 var budget: KoharuPresenceBudget
 
@@ -31,8 +29,6 @@ func first_beat_duration() -> float:
 
 ## 处理一条 Logger 原始事件：warning 忽略；通过预算时返回锚点并发出第一拍信号，否则返回空字典。
 func handle_raw_event(raw_event: Dictionary, now_seconds: float) -> Dictionary:
-	if int(raw_event.get("error_type", 0)) == _LOGGER_ERROR_TYPE_WARNING:
-		return {}
 	var anchor := KoharuErrorAnchor.from_logger_event(raw_event, classifier)
 	if not admit(anchor, now_seconds):
 		return {}
@@ -40,11 +36,11 @@ func handle_raw_event(raw_event: Dictionary, now_seconds: float) -> Dictionary:
 	return anchor
 
 
-## 预算判定：锚点必须带分类（warning 无分类）且通过出场预算。
+## 预算判定：锚点必须带 error 与分类（warning 无分类，直接落空）且通过出场预算。
 func admit(anchor: Dictionary, now_seconds: float) -> bool:
-	var error: Variant = anchor.get("error")
-	if not error is Dictionary:
+	if KoharuPresenceBudget.key_for(anchor).is_empty():
 		return false
-	if str((error as Dictionary).get("category", "")).is_empty():
+	var error: Dictionary = anchor["error"]
+	if str(error.get("category", "")).is_empty():
 		return false
 	return budget.try_acquire(anchor, now_seconds)

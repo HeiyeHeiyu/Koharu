@@ -34,6 +34,6 @@
 | `update_state_map` | 状态 → 更新模式/帧率预算：`idle` 用 `when_visible` + 10–15fps 低帧、`react` 用 `always`、`hidden` 用 `disabled` |
 | `display_scale` | 展示尺寸 = `subviewport_size * display_scale`（缩放只施加在 `TextureRect`，不缩放角色根节点或 `Skeleton3D`） |
 
-可选表现：角色场景里若有 `AnimationPlayer`，优先播放名为 `idle` 的循环动画（没有则取第一个动画）；没有动画的角色保持静止。
+可选表现：角色场景里若有 `AnimationPlayer`，优先播放名为 `idle` 的循环动画（没有则取第一个动画）；若还有名为 `react` 的轻动片段（约 1.25 秒，报错第一拍时播放），则第一拍改播 `react` 再回 `idle`，没有 `react` 时直接在 `idle` 上全帧推进；没有任何动画的角色保持静止。
 
 契约校验在 `addons/koharu/core/koharu_character_pack.gd` 的 `validate()`；`placeholder/character_pack.tres` 可直接作为模板复制修改。

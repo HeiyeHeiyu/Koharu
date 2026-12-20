@@ -286,6 +286,9 @@ func test_placeholder_scene_has_react_nudge_animation() -> void:
 	assert_true(paths.has("BodyGroup:rotation_degrees"), "nudge sways the body")
 	assert_true(paths.has("BodyGroup/HeadGroup:rotation_degrees"), "nudge tilts the head")
 	var pos_track := paths.find("BodyGroup:position")
+	assert_gte(pos_track, 0, "react animation must have a BodyGroup:position track")
+	if pos_track < 0:
+		return
 	var peak_y := 0.0
 	var last_key: Vector3 = Vector3.ZERO
 	for k in react.track_get_key_count(pos_track):

@@ -17,7 +17,8 @@ func _init(p_cooldown_seconds: float = DEFAULT_COOLDOWN_SECONDS) -> void:
 	cooldown_seconds = maxf(p_cooldown_seconds, 0.0)
 
 
-## 判重键：同文件 + 同错误类型 + 同报错行。
+## 判重键：同文件 + 同错误类型 + 同报错行（错误类型取协议锚点的 error.error_type，
+## 即 Logger 的 error / script / shader）。
 static func key_for(anchor: Dictionary) -> String:
 	var error := _error_of(anchor)
 	if error.is_empty():

@@ -282,11 +282,58 @@ func test_first_beat_note_follows_theme_and_hidden_setting() -> void:
 	corner.set_hidden(false)
 	assert_true(corner.is_first_beat_visible(), "unhiding brings the active first-beat line back")
 	assert_eq(corner.first_beat_text(), "别急，这个我见过。")
-	corner.set_hidden(true)
+	var quiet_corner := _mount()
+	quiet_corner.set_hidden(true)
+	quiet_corner.present_first_beat("别急，这个我见过。")
+	assert_false(quiet_corner.is_first_beat_visible(), "hidden corner stays quiet even when presented")
+	assert_eq(quiet_corner.get_state(), KoharuUpdateStateMachine.STATE_HIDDEN, "hidden corner does not start a nudge")
+	quiet_corner.set_hidden(false)
+	assert_false(quiet_corner.is_first_beat_visible(), "presentation while hidden is dropped, not replayed later")
+
+
+func test_first_beat_font_names_can_be_replaced() -> void:
+	var corner := KoharuCorner.new()
+	_base.add_child(corner)
+	corner.setup(_pack, _dark, PackedStringArray(["My Hand Font", "KaiTi"]))
 	corner.present_first_beat("别急，这个我见过。")
-	assert_false(corner.is_first_beat_visible(), "hidden corner stays quiet even when presented")
-	corner.set_hidden(false)
-	assert_true(corner.is_first_beat_visible())
+	var label := corner.get_node("KoharuFirstBeatNote").find_child("Text", true, false) as Label
+	var font := label.get_theme_font("font") as SystemFont
+	assert_not_null(font)
+	assert_true(font.font_names.has("My Hand Font"), "content data can replace the handwriting font list")
+
+
+func test_character_without_react_clip_keeps_idle_animation_running_continuously() -> void:
+	var root := Node3D.new()
+	root.name = "NoReactRoot"
+	var player := AnimationPlayer.new()
+	player.name = "AnimationPlayer"
+	player.root_node = NodePath("..")
+	var library := AnimationLibrary.new()
+	var idle := Animation.new()
+	idle.length = 10.0
+	idle.loop_mode = Animation.LOOP_LINEAR
+	library.add_animation(&"idle", idle)
+	player.add_animation_library(&"", library)
+	root.add_child(player)
+	player.owner = root
+	var packed := PackedScene.new()
+	assert_eq(packed.pack(root), OK)
+	root.free()
+	var custom: KoharuCharacterPack = _pack.duplicate(true)
+	custom.scene = packed
+	var corner := _mount(custom)
+	var anim_player := corner.get_stage().character.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	_tick_frames(corner, 60)
+	var before := anim_player.current_animation_position
+	assert_almost_eq(before, 1.0, 0.06, "idle advanced about one second")
+	corner.react()
+	corner.tick(0.2)
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_REACT)
+	assert_eq(anim_player.current_animation, "idle", "no react clip: keep idle selected")
+	assert_almost_eq(anim_player.current_animation_position, before + 0.2, 0.06, "react continues idle seamlessly without resetting")
+	corner.tick(1.1)
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_IDLE)
+	assert_almost_eq(anim_player.current_animation_position, before + 1.3, 0.08, "no jump back when react ends")
 
 
 func test_react_plays_nudge_animation_then_returns_to_idle_pose() -> void:

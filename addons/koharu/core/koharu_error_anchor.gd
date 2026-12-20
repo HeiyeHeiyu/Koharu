@@ -7,6 +7,7 @@ extends RefCounted
 ## 缺省字段不写；warning 不带 category（且不会触发第一拍）。
 
 const EDITOR_GODOT := "godot"
+const LOGGER_ERROR_TYPE_WARNING := 1
 
 const _ERROR_TYPE_NAMES := {
 	0: "error",
