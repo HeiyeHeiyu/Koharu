@@ -1,6 +1,9 @@
 # Local agent workspace
 .workbuddy/
 
+# Local private character pack (formal model, not part of the public repo)
+character_packs/koharu/
+
 # OS
 .DS_Store
 Thumbs.db

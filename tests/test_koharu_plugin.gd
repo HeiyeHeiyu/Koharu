@@ -69,6 +69,16 @@ func test_derive_theme_falls_back_to_defaults_when_settings_unavailable() -> voi
 	assert_eq(empty.color("koharu_accent"), KoharuTheme.derive(KoharuTheme.FALLBACK_BASE, KoharuTheme.FALLBACK_ACCENT).color("koharu_accent"))
 
 
+func test_derive_theme_uses_accent_color_luminance_when_base_color_is_missing() -> void:
+	var light_accent := FakeSettings.new()
+	light_accent.values = {KoharuPlugin.EDITOR_ACCENT_KEY: Color("#E8A0A8")}
+	var theme := KoharuPlugin.derive_theme(light_accent)
+	assert_false(theme.is_dark_theme(), "light accent falls back to the light editor base")
+	var dark_accent := FakeSettings.new()
+	dark_accent.values = {KoharuPlugin.EDITOR_ACCENT_KEY: Color("#3A4A5A")}
+	assert_true(KoharuPlugin.derive_theme(dark_accent).is_dark_theme())
+
+
 func test_character_visibility_defaults_on_and_respects_setting() -> void:
 	assert_true(KoharuPlugin.is_character_visible(FakeSettings.new()))
 	var settings := FakeSettings.new()

@@ -45,11 +45,7 @@ extends Resource
 @export var theme_token_overrides: Dictionary = {}
 
 ## 状态 → 更新模式与帧率预算；idle 10–15fps 低帧、react 全帧、hidden 停渲染。
-@export var update_state_map: Dictionary = {
-	"idle": {"mode": "when_visible", "max_fps": 12},
-	"react": {"mode": "always", "max_fps": 0},
-	"hidden": {"mode": "disabled", "max_fps": 0},
-}
+@export var update_state_map: Dictionary = KoharuUpdateStateMachine.default_map()
 
 const _SUBVIEWPORT_MIN := 64
 const _SUBVIEWPORT_MAX := 1024
@@ -60,8 +56,7 @@ const _VALID_TONEMAPS := ["linear"]
 ## 校验契约；空数组表示满足契约。
 func validate() -> PackedStringArray:
 	var errors := PackedStringArray()
-	if scene == null:
-		errors.append("缺少角色场景（scene）")
+	errors.append_array(_validate_scene())
 	if subviewport_size.x < _SUBVIEWPORT_MIN or subviewport_size.y < _SUBVIEWPORT_MIN \
 			or subviewport_size.x > _SUBVIEWPORT_MAX or subviewport_size.y > _SUBVIEWPORT_MAX:
 		errors.append("subviewport_size 每边需在 %d–%d 之间，当前 %s" % [_SUBVIEWPORT_MIN, _SUBVIEWPORT_MAX, str(subviewport_size)])
@@ -78,6 +73,21 @@ func validate() -> PackedStringArray:
 
 func is_valid() -> bool:
 	return validate().is_empty()
+
+
+func _validate_scene() -> PackedStringArray:
+	var errors := PackedStringArray()
+	if scene == null:
+		errors.append("缺少角色场景（scene）")
+		return errors
+	var state := scene.get_state()
+	if state == null or state.get_node_count() == 0:
+		errors.append("角色场景为空（scene）")
+		return errors
+	var root_type := state.get_node_type(0)
+	if root_type != "Node3D" and not ClassDB.is_parent_class(root_type, "Node3D"):
+		errors.append("角色场景根节点必须是 Node3D，当前 %s" % root_type)
+	return errors
 
 
 func _validate_camera() -> PackedStringArray:

@@ -108,8 +108,15 @@ func test_mode_from_name_maps_viewport_modes() -> void:
 	assert_eq(KoharuUpdateStateMachine.mode_from_name("when_visible"), SubViewport.UPDATE_WHEN_VISIBLE)
 	assert_eq(KoharuUpdateStateMachine.mode_from_name("always"), SubViewport.UPDATE_ALWAYS)
 	assert_eq(KoharuUpdateStateMachine.mode_from_name("disabled"), SubViewport.UPDATE_DISABLED)
-	assert_eq(KoharuUpdateStateMachine.mode_from_name("once"), SubViewport.UPDATE_ONCE)
+	assert_eq(KoharuUpdateStateMachine.mode_from_name("once"), -1, "v1 never needs one-shot updates")
 	assert_eq(KoharuUpdateStateMachine.mode_from_name("bogus"), -1)
+
+
+func test_step_seconds_is_low_frame_step_at_idle_and_real_delta_during_react() -> void:
+	var sm := _machine()
+	assert_almost_eq(sm.step_seconds(1.0 / 60.0), 1.0 / 12.0, 0.0001, "idle advances by one low-frame step")
+	sm.start_react()
+	assert_almost_eq(sm.step_seconds(1.0 / 60.0), 1.0 / 60.0, 0.0001, "react advances by the real frame delta")
 
 
 func test_validate_state_map_accepts_pack_map_and_rejects_broken_maps() -> void:

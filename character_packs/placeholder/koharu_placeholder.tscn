@@ -4,7 +4,6 @@
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yxbe8"]
 resource_name = "KoharuCloth"
-albedo_color = Color(0.788235, 0.760784, 0.686275, 1)
 roughness = 0.88
 
 [sub_resource type="CapsuleMesh" id="CapsuleMesh_30dt4"]
@@ -15,7 +14,6 @@ radial_segments = 20
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4uurg"]
 resource_name = "KoharuClothShade"
-albedo_color = Color(0.670588, 0.643137, 0.568627, 1)
 roughness = 0.88
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_c4py4"]
@@ -39,7 +37,6 @@ radial_segments = 20
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_6q7yv"]
 resource_name = "KoharuPad"
-albedo_color = Color(0.94902, 0.917647, 0.843137, 1)
 roughness = 0.88
 
 [sub_resource type="BoxMesh" id="BoxMesh_sos0l"]
@@ -48,7 +45,6 @@ size = Vector3(0.36, 0.44, 0.055)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hqevu"]
 resource_name = "KoharuSkin"
-albedo_color = Color(0.941176, 0.839216, 0.768627, 1)
 roughness = 0.88
 
 [sub_resource type="SphereMesh" id="SphereMesh_60a52"]
@@ -60,7 +56,6 @@ rings = 12
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_patd8"]
 resource_name = "KoharuHair"
-albedo_color = Color(0.341176, 0.282353, 0.247059, 1)
 roughness = 0.88
 
 [sub_resource type="SphereMesh" id="SphereMesh_thu0o"]
@@ -79,7 +74,6 @@ rings = 12
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_y7new"]
 resource_name = "KoharuHairShade"
-albedo_color = Color(0.439216, 0.364706, 0.321569, 1)
 roughness = 0.88
 
 [sub_resource type="SphereMesh" id="SphereMesh_t1hxx"]
@@ -91,7 +85,6 @@ rings = 12
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_r0k2g"]
 resource_name = "KoharuSakura"
-albedo_color = Color(0.909804, 0.627451, 0.658824, 1)
 roughness = 0.88
 
 [sub_resource type="SphereMesh" id="SphereMesh_luu4a"]
@@ -110,7 +103,6 @@ rings = 12
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kqqxq"]
 resource_name = "KoharuInk"
-albedo_color = Color(0.262745, 0.211765, 0.184314, 1)
 roughness = 0.88
 
 [sub_resource type="SphereMesh" id="SphereMesh_c3epi"]
@@ -130,7 +122,6 @@ rings = 12
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lueid"]
 resource_name = "KoharuBlush"
 transparency = 1
-albedo_color = Color(0.909804, 0.627451, 0.658824, 0.55)
 roughness = 0.88
 
 [sub_resource type="SphereMesh" id="SphereMesh_3oc2m"]

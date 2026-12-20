@@ -41,14 +41,6 @@ func test_dark_and_light_themes_detected_from_base_color_luminance() -> void:
 	assert_false(_light().is_dark_theme(), "light editor base should pick the light token set")
 
 
-func test_accent_color_fallback_decides_mode_when_base_color_is_unset() -> void:
-	var unset := Color(0, 0, 0, 0)
-	var from_dark_accent := KoharuTheme.derive(unset, Color("#3A4A5A"))
-	var from_light_accent := KoharuTheme.derive(unset, Color("#E8A0A8"))
-	assert_true(from_dark_accent.is_dark_theme())
-	assert_false(from_light_accent.is_dark_theme())
-
-
 func test_dark_ink_is_bright_neutral_gray_not_pure_white() -> void:
 	var ink := _dark().color("koharu_ink")
 	var luminance := ink.get_luminance()

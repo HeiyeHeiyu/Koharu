@@ -63,6 +63,7 @@ const _CHARACTER_PALETTE := {
 
 ## 编辑器读不到 `base_color` / `accent_color` 时的回退值（Godot 默认深色主题）。
 const FALLBACK_BASE := Color(0.145098, 0.152941, 0.137255)
+const FALLBACK_LIGHT_BASE := Color(0.921569, 0.909804, 0.874510)
 const FALLBACK_ACCENT := Color(0.411765, 0.611765, 0.909804)
 
 const _LUMINANCE_SPLIT := 0.5
@@ -70,7 +71,6 @@ const _CHARACTER_MODULATE_MIX := 0.15
 
 var _is_dark: bool = true
 var _base_color: Color = FALLBACK_BASE
-var _accent_color: Color = FALLBACK_ACCENT
 var _colors: Dictionary = {}
 
 
@@ -85,9 +85,7 @@ static func derive(
 
 func _build(base_color: Color, accent_color: Color, overrides: Dictionary) -> void:
 	_base_color = base_color
-	_accent_color = accent_color
-	var probe: Color = base_color if base_color.a > 0.0 else accent_color
-	_is_dark = probe.get_luminance() < _LUMINANCE_SPLIT
+	_is_dark = base_color.get_luminance() < _LUMINANCE_SPLIT
 
 	if _is_dark:
 		var ink := _desaturate(base_color.lightened(0.88), 0.35)
@@ -134,10 +132,6 @@ func is_dark_theme() -> bool:
 
 func base_color() -> Color:
 	return _base_color
-
-
-func editor_accent_color() -> Color:
-	return _accent_color
 
 
 func has_token(token: String) -> bool:

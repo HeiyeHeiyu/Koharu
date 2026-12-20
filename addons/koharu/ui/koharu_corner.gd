@@ -11,9 +11,9 @@ extends TextureRect
 ## 被重置的 `render_target_update_mode`。
 
 const CORNER_MARGIN := 10.0
+const IDLE_ANIMATION := &"idle"
 
 var _pack: KoharuCharacterPack
-var _theme: KoharuTheme
 var _stage: KoharuCharacterStage
 var _machine: KoharuUpdateStateMachine
 var _anim_player: AnimationPlayer
@@ -24,7 +24,6 @@ var _anim_time: float = 0.0
 ## 只在节点已加入场景树后调用（插件先 `add_child` 再 `setup`）。
 func setup(pack: KoharuCharacterPack, theme: KoharuTheme) -> void:
 	_pack = pack
-	_theme = theme
 	name = "KoharuCorner"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
@@ -59,7 +58,6 @@ func is_hidden() -> bool:
 func apply_theme(theme: KoharuTheme) -> void:
 	if theme == null:
 		return
-	_theme = theme
 	modulate = theme.character_modulate()
 	if _stage != null and is_instance_valid(_stage):
 		_stage.apply_theme(theme)
@@ -144,8 +142,8 @@ static func _find_animation_player(root: Node) -> AnimationPlayer:
 
 
 static func _pick_animation(player: AnimationPlayer) -> StringName:
-	if player.has_animation(KoharuPlaceholder.IDLE_ANIMATION):
-		return KoharuPlaceholder.IDLE_ANIMATION
+	if player.has_animation(IDLE_ANIMATION):
+		return IDLE_ANIMATION
 	var names := player.get_animation_list()
 	return names[0] if names.size() > 0 else &""
 
@@ -153,8 +151,7 @@ static func _pick_animation(player: AnimationPlayer) -> StringName:
 func _advance_animation(ticks: int, delta: float) -> void:
 	if _anim_player == null or _anim_length <= 0.0:
 		return
-	var fps := _machine.max_fps()
-	var step := delta if fps <= 0.0 else 1.0 / fps
+	var step := _machine.step_seconds(delta)
 	_anim_time = fposmod(_anim_time + step * float(ticks), _anim_length)
 	_anim_player.seek(_anim_time, true)
 
@@ -165,6 +162,5 @@ func _publish_state() -> void:
 	var should_show := _machine.is_visible()
 	if visible != should_show:
 		visible = should_show
-	var expected_mode := _machine.update_mode()
-	if _stage.render_target_update_mode != expected_mode:
-		_stage.render_target_update_mode = expected_mode
+	if _machine.should_repair(_stage.render_target_update_mode):
+		_stage.render_target_update_mode = _machine.update_mode()

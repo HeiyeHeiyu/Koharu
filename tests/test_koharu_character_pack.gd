@@ -70,6 +70,18 @@ func test_missing_scene_is_rejected() -> void:
 	assert_false(pack.is_valid())
 
 
+func test_scene_root_must_be_node3d() -> void:
+	var root := Node.new()
+	root.name = "NotATree3D"
+	var packed := PackedScene.new()
+	assert_eq(packed.pack(root), OK)
+	root.free()
+	var pack := _valid_pack()
+	pack.scene = packed
+	var errors := pack.validate()
+	assert_gt(errors.size(), 0, "non-Node3D scene root must fail validation")
+
+
 func test_invalid_subviewport_size_and_msaa_are_rejected() -> void:
 	var pack := _valid_pack()
 	pack.subviewport_size = Vector2i(32, 32)
@@ -192,9 +204,13 @@ func test_loader_paths_live_under_editor_data_dir() -> void:
 	assert_eq(KoharuCharacterPackLoader.local_pack_path(root), "userdata_root/koharu/character_pack/character_pack.tres")
 
 
+func _project_pack_path() -> String:
+	return _tmp_root.path_join("project_pack.tres")
+
+
 func test_loader_falls_back_to_bundled_when_no_local_pack() -> void:
 	var bundled := load(BUNDLED_PACK_PATH) as KoharuCharacterPack
-	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root)
+	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root, _project_pack_path())
 	assert_not_null(resolved)
 	assert_eq(resolved.display_name, bundled.display_name, "missing local pack -> bundled placeholder")
 
@@ -208,7 +224,7 @@ func test_loader_prefers_valid_local_pack() -> void:
 	DirAccess.make_dir_recursive_absolute(local_path.get_base_dir())
 	var err := ResourceSaver.save(local_pack, local_path)
 	assert_eq(err, OK, "test should be able to write local pack fixture")
-	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root)
+	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root, _project_pack_path())
 	assert_eq(resolved.display_name, "本地正式模型", "valid local pack takes precedence over bundled")
 	assert_eq(resolved.subviewport_size, Vector2i(512, 512))
 	assert_eq(resolved.msaa_level, 4)
@@ -223,6 +239,32 @@ func test_loader_falls_back_when_local_pack_is_invalid() -> void:
 	var err := ResourceSaver.save(local_pack, local_path)
 	assert_eq(err, OK)
 	var bundled := load(BUNDLED_PACK_PATH) as KoharuCharacterPack
-	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root)
+	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root, _project_pack_path())
 	assert_eq(resolved.display_name, bundled.display_name, "invalid local pack falls back to bundled")
 	assert_eq(resolved.validate().size(), 0)
+
+
+func test_loader_prefers_project_local_pack_over_user_data_dir() -> void:
+	var project_pack := _valid_pack()
+	project_pack.display_name = "项目内本机包"
+	assert_eq(ResourceSaver.save(project_pack, _project_pack_path()), OK)
+	var user_pack := _valid_pack()
+	user_pack.display_name = "用户目录包"
+	var user_path := KoharuCharacterPackLoader.local_pack_path(_tmp_root)
+	DirAccess.make_dir_recursive_absolute(user_path.get_base_dir())
+	assert_eq(ResourceSaver.save(user_pack, user_path), OK)
+	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root, _project_pack_path())
+	assert_eq(resolved.display_name, "项目内本机包")
+
+
+func test_loader_skips_invalid_project_local_pack_and_uses_user_data_dir() -> void:
+	var project_pack := _valid_pack()
+	project_pack.msaa_level = 3
+	assert_eq(ResourceSaver.save(project_pack, _project_pack_path()), OK)
+	var user_pack := _valid_pack()
+	user_pack.display_name = "用户目录包"
+	var user_path := KoharuCharacterPackLoader.local_pack_path(_tmp_root)
+	DirAccess.make_dir_recursive_absolute(user_path.get_base_dir())
+	assert_eq(ResourceSaver.save(user_pack, user_path), OK)
+	var resolved := KoharuCharacterPackLoader.resolve(_tmp_root, _project_pack_path())
+	assert_eq(resolved.display_name, "用户目录包")

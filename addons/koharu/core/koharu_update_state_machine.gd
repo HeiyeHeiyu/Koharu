@@ -18,7 +18,6 @@ const STATES := [STATE_IDLE, STATE_REACT, STATE_HIDDEN]
 const MODE_WHEN_VISIBLE := "when_visible"
 const MODE_ALWAYS := "always"
 const MODE_DISABLED := "disabled"
-const MODE_ONCE := "once"
 
 const IDLE_FPS_MIN := 10.0
 const IDLE_FPS_MAX := 15.0
@@ -32,7 +31,6 @@ const DEFAULT_MAP := {
 
 const _MODE_NAMES := {
 	MODE_DISABLED: SubViewport.UPDATE_DISABLED,
-	MODE_ONCE: SubViewport.UPDATE_ONCE,
 	MODE_WHEN_VISIBLE: SubViewport.UPDATE_WHEN_VISIBLE,
 	MODE_ALWAYS: SubViewport.UPDATE_ALWAYS,
 }
@@ -51,6 +49,11 @@ static func mode_from_name(mode_name: String) -> int:
 
 static func is_valid_mode_name(mode_name: String) -> bool:
 	return _MODE_NAMES.has(mode_name)
+
+
+## 返回 `update_state_map` 的默认值副本（角色包默认用）。
+static func default_map() -> Dictionary:
+	return DEFAULT_MAP.duplicate(true)
 
 
 ## 校验 `update_state_map` 契约；空数组表示合法。错误信息为可直接读的中文说明。
@@ -167,6 +170,12 @@ func advance(delta: float) -> void:
 	_react_remaining -= delta
 	if _react_remaining <= 0.0:
 		set_state(STATE_IDLE)
+
+
+## 单次动画 tick 前进的秒数：idle 为 1/max_fps，react 为真实帧步长。
+func step_seconds(delta: float) -> float:
+	var fps := max_fps()
+	return delta if fps <= 0.0 else 1.0 / fps
 
 
 ## 当前 process 帧应推进几次动画：idle 按低帧预算累积（0 或多次），

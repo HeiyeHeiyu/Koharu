@@ -37,16 +37,21 @@ func _exit_tree() -> void:
 
 
 ## 从编辑器设置派生主题 token；测试可传入带 `has_setting` / `get_setting` 的替身。
+## `base_color` 明度决定深/浅套；`base_color` 缺失时用 `accent_color` 明度挑回退底色的深浅。
+## 强调色 token 本身按 spec 固定为春芽绿两套值（不跟 `accent_color` 色相走）。
 static func derive_theme(settings: Object, overrides: Dictionary = {}) -> KoharuTheme:
 	var base := KoharuTheme.FALLBACK_BASE
 	var accent := KoharuTheme.FALLBACK_ACCENT
 	if settings != null:
+		var accent_value: Variant = _read_setting(settings, EDITOR_ACCENT_KEY)
+		var accent_present := accent_value is Color
+		if accent_present:
+			accent = accent_value
 		var base_value: Variant = _read_setting(settings, EDITOR_BASE_KEY)
 		if base_value is Color:
 			base = base_value
-		var accent_value: Variant = _read_setting(settings, EDITOR_ACCENT_KEY)
-		if accent_value is Color:
-			accent = accent_value
+		elif accent_present and accent.get_luminance() >= 0.5:
+			base = KoharuTheme.FALLBACK_LIGHT_BASE
 	return KoharuTheme.derive(base, accent, overrides)
 
 
