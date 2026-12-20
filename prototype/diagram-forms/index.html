@@ -1,20 +1,24 @@
 <!DOCTYPE html>
 <!--
   PROTOTYPE — throwaway code, not production.
-  Question: Q7 — which "极简图示" form fits Koharu v1's error loop better?
-  Four structurally different takes on one Godot-editor mock: A mind map / B sticky notes + arrows /
-  C 3-panel comic strip / D before-after compare cards. Plus an overview grid.
-  Sub-shape B (throwaway page): single file, open by double-click; switch with ?variant=A|B|C|D|all
-  (+ &theme=light, &mode=open&beat=3 for deep links). No persistence, no build step, no tests.
-  Extra prototype affordances: floating bottom bar switches variant + theme, and the mock controls
-  (beat advance / pause / replay / note / collapse) exercise the real interaction model.
+  Q7 decision (2026-12-20 15:55): form A (mind map) is dropped. B / C / D stay as three themes
+  for the "极简图示" and are switchable; B is the default, C goes one layer deeper, D is for veterans.
+  Same Godot-editor mock, three structurally different diagram themes:
+    B 默认     — 便利贴 + 箭头 (sticky notes attached right next to the error line)
+    C 更深一层 — 三步小漫画 (3-frame wireframe strip + arrows + captions, anchored back to line 42)
+    D 老手     — 对比卡 (before / after compare cards, "差在这" in between)
+  Plus a side-by-side overview (?variant=all).
+  Sub-shape B (throwaway page): single file, open by double-click; switch with ?variant=B|C|D|all
+  (+ &theme=light, &mode=open&beat=3, &noted=1 for deep links). No persistence, no build step, no tests.
+  Extra prototype affordances: floating bottom bar switches theme-form + editor theme, and the mock
+  controls (beat advance / pause / replay / note / collapse) exercise the real interaction model.
   Font: LXGW WenKai (OFL) from jsDelivr; falls back to local KaiTi when offline.
 -->
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PROTOTYPE · Q7 图示形态 · Koharu 小春</title>
+<title>PROTOTYPE · Q7 图示主题（默认 / 更深一层 / 老手）· Koharu 小春</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-regular.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-bold.css">
 <style>
@@ -128,7 +132,8 @@ body{background:var(--bg);font-family:var(--ui);overflow:hidden;transition:backg
   font-family:var(--ui);color:var(--ui-text);
 }
 .ov-cap{height:24px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ui-dim);white-space:nowrap}
-.ov-cap b{color:var(--ink);font-family:var(--hand);font-weight:700;font-size:13.5px}
+.ov-cap b{color:var(--ink);font-family:var(--hand);font-weight:700;font-size:14px}
+.ov-lvl{font-family:var(--hand);font-size:11.5px;line-height:17px;padding:0 7px;border:1px solid var(--line-ink);border-radius:999px;color:var(--ink-sub)}
 .ov-cap .ov-sub{color:var(--ui-faint);font-size:11px;margin-left:2px}
 .ov-frame{position:relative;overflow:hidden;border-radius:8px;box-shadow:0 10px 26px rgba(0,0,0,.35), 0 0 0 1px var(--ed-line);transition:box-shadow .15s ease}
 .ov-frame .stage{border-radius:8px;box-shadow:none}
@@ -330,33 +335,9 @@ kbd{
 /* current-beat refocus: a past element that is the subject of the current beat stays full strength */
 .overlay .past.refocus{opacity:1}
 /* current-beat accent focus (one accent token only) */
-.overlay .mm-bnum.now{border-color:var(--accent);background:var(--accent-soft)}
-.overlay .mm-node.now{box-shadow:2px 2px 0 var(--shadow),0 0 0 2px var(--accent-soft)}
 .overlay .comic-frame.now{border-color:var(--accent);box-shadow:2px 2px 0 var(--shadow),0 0 0 2px var(--accent-soft)}
 .overlay .comic-frame.now .cf-num{border-color:var(--accent);background:var(--accent-soft)}
 .overlay .dcard.now{border-color:var(--accent)}
-
-/* ---------- Variant A: mind map ---------- */
-.mm-node{
-  position:absolute;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:0 12px 0 14px;
-  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:9px 11px 8px 10px;
-  box-shadow:2px 2px 0 var(--shadow);z-index:2;
-}
-.mm-node::before{content:"";position:absolute;left:-1.5px;top:11px;bottom:11px;width:3px;border-radius:2px;background:var(--error)}
-.mm-kicker{font:600 9.5px var(--ui);letter-spacing:.14em;color:var(--ui-dim)}
-.mm-name{font-family:var(--hand);font-size:21px;line-height:1.15;color:var(--ink)}
-.mm-mono{font:11px/1.3 var(--mono);color:var(--ink-sub)}
-.mm-mono b{color:var(--error);font-weight:700}
-.mm-anchor{font-size:14.5px;line-height:1.3;white-space:nowrap;color:var(--ink)}
-.mm-bnum{
-  width:22px;height:22px;display:flex;align-items:center;justify-content:center;
-  font-family:var(--hand);font-size:13px;line-height:1;color:var(--ink);
-  background:var(--paper);border:1.5px solid var(--line-ink);border-radius:50%;
-  box-shadow:1.5px 1.5px 0 var(--shadow);z-index:3;
-}
-.mm-branch{display:flex;flex-direction:column;gap:1px;white-space:nowrap;z-index:2}
-.mm-bt{font-size:17px;line-height:1.35;color:var(--ink)}
-.mm-bs{font-size:12.5px;line-height:1.45;color:var(--ink-sub);opacity:.85}
 
 /* ---------- Variant B: sticky notes ---------- */
 .sticky{
@@ -458,8 +439,9 @@ kbd{
   transition:background .12s ease,border-color .12s ease;
 }
 .parrow:hover{background:rgba(255,255,255,.10);border-color:rgba(143,191,127,.7)}
-.plabel{min-width:188px;text-align:center;font-size:12.5px;color:#EDEAE2}
-.plabel b{color:#8FBF7F;font-weight:700;margin-right:3px}
+.plabel{min-width:214px;text-align:center;font-size:12.5px;color:#EDEAE2}
+.plabel b{color:#8FBF7F;font-weight:700;margin-right:4px}
+.plvl{display:inline-block;margin:0 6px 0 1px;padding:1px 7px;border-radius:999px;border:1px solid rgba(143,191,127,.55);color:#8FBF7F;font-size:10.5px;line-height:15px}
 .psep{width:1px;height:18px;background:rgba(255,255,255,.16);margin:0 5px}
 .ppicks{display:flex;gap:3px}
 .ppick{
@@ -489,11 +471,10 @@ kbd{
   <button class="parrow" data-action="cycle" data-dir="1" title="下一个形态（→）">›</button>
   <span class="psep"></span>
   <span class="ppicks">
-    <button class="ppick" data-action="pick" data-variant="A" title="A · 三分支思维导图">A</button>
-    <button class="ppick" data-action="pick" data-variant="B" title="B · 便利贴 + 箭头">B</button>
-    <button class="ppick" data-action="pick" data-variant="C" title="C · 三步小漫画">C</button>
-    <button class="ppick" data-action="pick" data-variant="D" title="D · 对比卡">D</button>
-    <button class="ppick" data-action="pick" data-variant="all" title="四形并排对比">⊞</button>
+    <button class="ppick" data-action="pick" data-variant="B" title="B · 默认 · 便利贴 + 箭头">B 默认</button>
+    <button class="ppick" data-action="pick" data-variant="C" title="C · 更深一层 · 三步小漫画">C 更深一层</button>
+    <button class="ppick" data-action="pick" data-variant="D" title="D · 老手 · 对比卡">D 老手</button>
+    <button class="ppick" data-action="pick" data-variant="all" title="三主题并排对比">⊞</button>
   </span>
   <span class="psep"></span>
   <button class="pbtn theme-btn" data-action="toggle-theme" title="切换模拟的 Godot 编辑器主题">主题：深色</button>
@@ -506,19 +487,19 @@ kbd{
 /* ============================================================
    Config & state
    ============================================================ */
-const ORDER = ['A','B','C','D','all'];
+const ORDER = ['B','C','D','all'];
 const VARIANTS = {
-  A: {key:'A', name:'三分支思维导图', sub:'中心=错误类型 · 三分支=可能方向 · 当前卡点高亮', beats:5},
-  B: {key:'B', name:'便利贴 + 箭头',   sub:'便签贴着报错行长出来，一两行字', beats:4},
-  C: {key:'C', name:'三步小漫画',     sub:'横向三格线框 + 箭头 + 短注', beats:4},
-  D: {key:'D', name:'对比卡',         sub:'左「现在这样」右「应该这样」，中间「差在这」', beats:4},
-  all:{key:'all', name:'四形并排',     sub:'四种形态同屏对比', beats:1}
+  B: {key:'B', level:'默认',     name:'便利贴 + 箭头', sub:'便签贴着报错行长出来，一两行字', beats:4},
+  C: {key:'C', level:'更深一层', name:'三步小漫画',   sub:'横向三格线框 + 箭头 + 短注', beats:4},
+  D: {key:'D', level:'老手',     name:'对比卡',       sub:'左「现在这样」右「应该这样」，中间「差在这」', beats:4},
+  all:{key:'all', level:'并排',   name:'三主题并排',   sub:'三种形态同屏对比', beats:1}
 };
 
 const q = new URLSearchParams(location.search);
-const qv = (q.get('variant') || 'A');
+const rawV = (q.get('variant') || 'b').toLowerCase();
+const qv = rawV === 'all' ? 'all' : rawV.toUpperCase();
 const state = {
-  variant: VARIANTS[qv] ? (qv === 'all' ? 'all' : qv.toUpperCase()) : 'A',
+  variant: VARIANTS[qv] ? qv : 'B',
   theme: q.get('theme') === 'light' ? 'light' : 'dark',
   mode: ['first','open','collapsed'].includes(q.get('mode')) ? q.get('mode') : 'first',
   beat: Math.max(0, parseInt(q.get('beat') || '0', 10) || 0),
@@ -763,50 +744,7 @@ function controlsHTML(key, o, pos){
 }
 
 /* ============================================================
-   Variant A — 三分支思维导图
-   ============================================================ */
-function diagramA(stage, o){
-  const GC = geom(stage, '.tok-getchild');
-  const node = {left:636, top:298, w:142, h:66};
-  const nR = node.left + node.w, nMy = node.top + node.h / 2;
-  const cx = 808;
-  const branches = [
-    {y:196, num:'1', t:'还没 add_child', s:'节点还没进场景树'},
-    {y:330, num:'2', t:'名字 / 路径写错', s:'场景里叫 Pot_01、Pot_02'},
-    {y:464, num:'3', t:'已经被释放了', s:'queue_free 之后就是空'}
-  ];
-  let svg = '';
-  svg += `<g data-from="0">${arrowPath(GC.r + 8, GC.cy - 1, 562, 298, node.left - 5, nMy - 3)}</g>`;
-  branches.forEach((b, i) => {
-    const d = `M${nR},${nMy} C${nR + 10},${nMy} ${cx - 22},${b.y} ${cx - 12},${b.y}`;
-    svg += `<g data-from="${i + 1}"><path class="draw path-ink" pathLength="1" d="${d}"/></g>`;
-  });
-
-  const refocus = o.beat === 4;
-  let html = svgWrap(svg);
-  html += `<div class="mm-node pop" data-from="0" style="left:${node.left}px;top:${node.top}px;width:${node.w}px;height:${node.h}px">
-      <span class="mm-kicker">错误类型</span>
-      <span class="mm-name">空实例</span>
-      <span class="mm-mono">target = <b>null</b></span>
-    </div>`;
-  branches.forEach((b, i) => {
-    const rf = (i === 0 && refocus) ? ' refocus' : '';
-    html += `<div class="mm-bnum pop${rf}" data-from="${i + 1}" style="left:${cx - 11}px;top:${b.y - 11}px">${b.num}</div>`;
-    html += `<div class="mm-branch pop${rf}" data-from="${i + 1}" style="left:${cx + 22}px;top:${b.y - 22}px">
-        <div class="mm-bt">${b.t}</div>
-        <div class="mm-bs">${b.s}</div>
-      </div>`;
-  });
-  // beat 5: highlight the step it is stuck on + closing note
-  html += `<div class="focus-ring pop" data-from="4" style="left:784px;top:166px;width:284px;height:62px"></div>`;
-  html += `<div class="stick pop" data-from="4" style="left:956px;top:150px">先看这步</div>`;
-  html += `<div class="close-note pop" data-from="4" style="left:826px;top:508px"><span class="tick"></span>先查第 1 步：加进树了吗？</div>`;
-
-  return {html, controls:{left:610, top:570}, toast:{left:612, top:540}, bookmark:{left:758, top:284}};
-}
-
-/* ============================================================
-   Variant B — 便利贴 + 箭头
+   Variant B — 便利贴 + 箭头（默认主题）
    ============================================================ */
 function diagramB(stage, o){
   const GC = geom(stage, '.tok-getchild');
@@ -838,7 +776,7 @@ function diagramB(stage, o){
 }
 
 /* ============================================================
-   Variant C — 三步小漫画
+   Variant C — 三步小漫画（更深一层）
    ============================================================ */
 function diagramC(stage, o){
   const GC = geom(stage, '.tok-getchild');
@@ -893,7 +831,7 @@ function diagramC(stage, o){
 }
 
 /* ============================================================
-   Variant D — 对比卡
+   Variant D — 对比卡（老手）
    ============================================================ */
 function diagramD(stage, o){
   const GC = geom(stage, '.tok-getchild');
@@ -938,7 +876,7 @@ function diagramD(stage, o){
   return {html, controls:{left:612, top:446}, toast:{left:612, top:410}, bookmark:{left:766, top:142}};
 }
 
-const DIAGRAMS = {A: diagramA, B: diagramB, C: diagramC, D: diagramD};
+const DIAGRAMS = {B: diagramB, C: diagramC, D: diagramD};
 
 /* ============================================================
    Overlay paint / stage render
@@ -1010,10 +948,10 @@ function renderSingle(){
 
 function renderOverview(){
   currentStage = null;
-  const keys = ['A','B','C','D'];
+  const keys = ['B','C','D'];
   app.innerHTML = `<div class="overview">${keys.map(k => `
-      <div class="ov-cell" role="button" tabindex="0" data-action="open-variant" data-variant="${k}" title="点开看 ${k} 的全尺寸">
-        <div class="ov-cap"><b>${k}</b> ${VARIANTS[k].name}<span class="ov-sub">· ${VARIANTS[k].sub}</span></div>
+      <div class="ov-cell" role="button" tabindex="0" data-action="open-variant" data-variant="${k}" title="点开看 ${k} · ${VARIANTS[k].level} · ${VARIANTS[k].name} 的全尺寸">
+        <div class="ov-cap"><b>${k}</b><span class="ov-lvl">${VARIANTS[k].level}</span>${VARIANTS[k].name}<span class="ov-sub">· ${VARIANTS[k].sub}</span></div>
         <div class="ov-frame" data-key="${k}"></div>
       </div>`).join('')}</div>`;
   keys.forEach(k => {
@@ -1093,10 +1031,10 @@ function syncTimer(){
 function updateBar(){
   const label = bar.querySelector('.plabel');
   if(state.variant === 'all'){
-    label.innerHTML = `<b>并排</b>四种形态对比`;
+    label.innerHTML = `<b>并排</b>三种主题对比`;
   }else{
     const v = VARIANTS[state.variant];
-    label.innerHTML = `<b>${v.key}</b>${v.name}`;
+    label.innerHTML = `<b>${v.key}</b><span class="plvl">${v.level}</span>${v.name}`;
   }
   bar.querySelectorAll('.ppick').forEach(b => b.classList.toggle('on', b.dataset.variant === state.variant));
   bar.querySelector('.theme-btn').textContent = state.theme === 'dark' ? '主题：深色' : '主题：浅色';
@@ -1246,7 +1184,7 @@ window.addEventListener('resize', () => {
 /* ============================================================
    Boot
    ============================================================ */
-state.beat = clampFor(state.variant === 'all' ? 'A' : state.variant, state.beat);
+state.beat = clampFor(state.variant === 'all' ? 'B' : state.variant, state.beat);
 renderApp();
 })();
 </script>
