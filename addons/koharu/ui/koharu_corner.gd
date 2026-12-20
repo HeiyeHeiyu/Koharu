@@ -48,20 +48,16 @@ var _first_beat_dot: Panel
 var _first_beat_dot_style: StyleBoxFlat
 var _first_beat_shown: bool = false
 var _new_error_marker_shown: bool = false
-var _ui_scale: float = 1.0
 var _handwriting_font_names: PackedStringArray = PackedStringArray(HANDWRITING_FONT_NAMES)
 
 
 ## 只在节点已加入场景树后调用（插件先 `add_child` 再 `setup`）。
-## `first_beat_font_names` 非空时覆盖默认手写体列表（来自内容数据，可替换）；
-## `ui_scale` 放大角落短句的字号、圆点与间距（跟随编辑器显示缩放，默认 1.0）。
+## `first_beat_font_names` 非空时覆盖默认手写体列表（来自内容数据，可替换）。
 func setup(
 		pack: KoharuCharacterPack,
 		theme: KoharuTheme,
-		first_beat_font_names: PackedStringArray = PackedStringArray(),
-		ui_scale: float = 1.0) -> void:
+		first_beat_font_names: PackedStringArray = PackedStringArray()) -> void:
 	_pack = pack
-	_ui_scale = maxf(ui_scale, 0.1)
 	if not first_beat_font_names.is_empty():
 		_handwriting_font_names = first_beat_font_names
 	name = "KoharuCorner"
@@ -173,12 +169,6 @@ func is_new_error_marker_visible() -> bool:
 	return _new_error_marker_shown and _first_beat_note != null and _first_beat_note.is_visible_in_tree()
 
 
-## 调整角落短句的视觉缩放（编辑器显示缩放变化时由插件调用）。
-func set_ui_scale(factor: float) -> void:
-	_ui_scale = maxf(factor, 0.1)
-	_apply_note_scale()
-
-
 ## 清掉角落当前短句（展开图示时把位置让给图示）。
 func clear_corner_message() -> void:
 	_new_error_marker_shown = false
@@ -226,10 +216,12 @@ func _apply_corner_layout(pack: KoharuCharacterPack) -> void:
 
 func _build_first_beat_note() -> void:
 	_first_beat_dot_style = StyleBoxFlat.new()
+	_first_beat_dot_style.set_corner_radius_all(int(FIRST_BEAT_DOT_SIZE / 2.0))
 	_first_beat_dot = Panel.new()
 	_first_beat_dot.name = "Dot"
 	_first_beat_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_first_beat_dot.focus_mode = Control.FOCUS_NONE
+	_first_beat_dot.custom_minimum_size = Vector2(FIRST_BEAT_DOT_SIZE, FIRST_BEAT_DOT_SIZE)
 	_first_beat_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_first_beat_dot.add_theme_stylebox_override("panel", _first_beat_dot_style)
 
@@ -240,29 +232,18 @@ func _build_first_beat_note() -> void:
 	_first_beat_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_first_beat_label.text = ""
 	_first_beat_label.add_theme_font_override("font", _make_handwriting_font(_handwriting_font_names))
+	_first_beat_label.add_theme_font_size_override("font_size", FIRST_BEAT_FONT_SIZE)
+	_first_beat_label.add_theme_constant_override("outline_size", FIRST_BEAT_OUTLINE_SIZE)
 
 	_first_beat_note = HBoxContainer.new()
 	_first_beat_note.name = FIRST_BEAT_NOTE_NAME
 	_first_beat_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_first_beat_note.focus_mode = Control.FOCUS_NONE
+	_first_beat_note.add_theme_constant_override("separation", FIRST_BEAT_NOTE_SEPARATION)
 	_first_beat_note.visible = false
 	_first_beat_note.add_child(_first_beat_dot)
 	_first_beat_note.add_child(_first_beat_label)
 	add_child(_first_beat_note)
-	_apply_note_scale()
-
-
-## 把角落短句的字号、描边、圆点与间距按 `_ui_scale` 缩放后重新布局。
-func _apply_note_scale() -> void:
-	if _first_beat_note == null or _first_beat_label == null or _first_beat_dot == null:
-		return
-	var dot_size := FIRST_BEAT_DOT_SIZE * _ui_scale
-	_first_beat_dot_style.set_corner_radius_all(int(round(dot_size / 2.0)))
-	_first_beat_dot.custom_minimum_size = Vector2(dot_size, dot_size)
-	_first_beat_label.add_theme_font_size_override("font_size", maxi(int(round(float(FIRST_BEAT_FONT_SIZE) * _ui_scale)), 1))
-	_first_beat_label.add_theme_constant_override("outline_size", int(round(FIRST_BEAT_OUTLINE_SIZE * _ui_scale)))
-	_first_beat_note.add_theme_constant_override("separation", int(round(FIRST_BEAT_NOTE_SEPARATION * _ui_scale)))
-	_layout_first_beat_note()
 
 
 static func _make_handwriting_font(font_names: PackedStringArray) -> SystemFont:
@@ -290,10 +271,10 @@ func _layout_first_beat_note() -> void:
 	if font != null:
 		text_size = font.get_string_size(_first_beat_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var note_size := Vector2(
-		text_size.x + (FIRST_BEAT_DOT_SIZE + float(FIRST_BEAT_NOTE_SEPARATION) + FIRST_BEAT_NOTE_PADDING) * _ui_scale,
-		maxf(text_size.y, FIRST_BEAT_NOTE_MIN_HEIGHT * _ui_scale) + FIRST_BEAT_NOTE_VERTICAL_PADDING * _ui_scale)
+		text_size.x + FIRST_BEAT_DOT_SIZE + float(FIRST_BEAT_NOTE_SEPARATION) + FIRST_BEAT_NOTE_PADDING,
+		maxf(text_size.y, FIRST_BEAT_NOTE_MIN_HEIGHT) + FIRST_BEAT_NOTE_VERTICAL_PADDING)
 	_first_beat_note.size = note_size
-	_first_beat_note.position = Vector2(-note_size.x - FIRST_BEAT_NOTE_GAP * _ui_scale, FIRST_BEAT_NOTE_TOP * _ui_scale)
+	_first_beat_note.position = Vector2(-note_size.x - FIRST_BEAT_NOTE_GAP, FIRST_BEAT_NOTE_TOP)
 
 
 func _apply_first_beat_visibility() -> void:

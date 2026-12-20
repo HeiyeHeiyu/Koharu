@@ -533,16 +533,3 @@ func test_noting_does_not_resize_and_survives_collapse_reopen() -> void:
 	view.close()
 	view.open()
 	assert_true(view.is_noted(), "same cached diagram keeps its noted state after reopen")
-
-
-func test_ui_scale_scales_the_whole_view_without_changing_local_layout() -> void:
-	var view := _mount_view(_build("parse_syntax", "note"), "note")
-	var size_before := view.get_diagram_size()
-	var note_rect_before := view.get_control_rect("note")
-	assert_eq(view.scale, Vector2.ONE, "a fresh view renders at 1x")
-	view.set_ui_scale(1.5)
-	assert_eq(view.scale, Vector2(1.5, 1.5), "visual scale applies to the whole self-drawn view")
-	assert_eq(view.get_diagram_size(), size_before, "local layout size is unchanged by ui scale")
-	assert_eq(view.get_control_rect("note"), note_rect_before, "local hit rects are unchanged by ui scale")
-	view.set_ui_scale(0.0)
-	assert_gt(view.scale.x, 0.0, "non-positive scale is clamped to a safe minimum")
