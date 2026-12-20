@@ -2,6 +2,7 @@ extends GutTest
 
 const KoharuPlugin := preload("res://addons/koharu/plugin.gd")
 const KoharuTheme := preload("res://addons/koharu/core/koharu_theme.gd")
+const KoharuDiagramBuilder := preload("res://addons/koharu/core/koharu_diagram_builder.gd")
 
 
 class FakeSettings:
@@ -97,7 +98,7 @@ func test_setting_key_uses_koharu_prefix() -> void:
 
 
 func test_diagram_theme_resolves_index_to_available_theme_ids() -> void:
-	var available := PackedStringArray(["note", "comic"])
+	var available := PackedStringArray(["note", "comic", "contrast"])
 	var settings := FakeSettings.new()
 	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note", "missing setting defaults to note")
 	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 0}
@@ -105,11 +106,27 @@ func test_diagram_theme_resolves_index_to_available_theme_ids() -> void:
 	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 1}
 	assert_eq(KoharuPlugin.diagram_theme(settings, available), "comic", "index 1 selects the comic theme")
 	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 2}
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "contrast", "index 2 selects the contrast theme")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 3}
 	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note", "out-of-range index falls back to note")
 	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: -1}
 	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note")
-	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: "comic"}
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: "contrast"}
 	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note", "non-integer stored value falls back to note")
 	assert_eq(KoharuPlugin.diagram_theme(null, available), "note")
 	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 1}
 	assert_eq(KoharuPlugin.diagram_theme(settings, PackedStringArray()), "note", "no available themes falls back to note")
+	var two_themes := PackedStringArray(["note", "comic"])
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 2}
+	assert_eq(KoharuPlugin.diagram_theme(settings, two_themes), "note", "index beyond available themes falls back to note")
+
+
+func test_theme_option_labels_cover_all_three_themes_in_dropdown_order() -> void:
+	var builder := KoharuDiagramBuilder.new()
+	var ids := builder.theme_ids()
+	var labels := PackedStringArray()
+	for theme_id: String in ids:
+		labels.append(builder.theme_label(theme_id))
+	assert_eq(ids, PackedStringArray(["note", "comic", "contrast"]), "new themes append after existing ones so saved indices stay stable")
+	assert_eq(",".join(labels), "便签,漫画,对照", "dropdown hint string lists all three theme labels")
+	assert_eq(KoharuPlugin.diagram_theme(FakeSettings.new(), ids), "note", "default stays note with three themes available")

@@ -41,7 +41,7 @@ func test_templates_content_is_readable_and_declares_note_theme() -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(TEMPLATES_PATH))
 	assert_true(parsed is Dictionary)
 	assert_true(_builder.has_theme("note"))
-	assert_eq(_builder.theme_ids(), PackedStringArray(["note", "comic"]))
+	assert_eq(_builder.theme_ids(), PackedStringArray(["note", "comic", "contrast"]))
 	assert_eq(_builder.theme_label("note"), "便签")
 	assert_eq(_builder.beat_count("note"), 4)
 	assert_eq(_builder.kickers("note"), PackedStringArray(["先看这里", "关键线索", "所以"]))
@@ -151,7 +151,7 @@ func test_output_conforms_to_protocol_schema_definitions() -> void:
 	var payload_props: Dictionary = payload_def["properties"]
 	var beat_def: Dictionary = defs["beat"]
 	var beat_props: Dictionary = beat_def["properties"]
-	for theme_id: String in ["note", "comic"]:
+	for theme_id: String in ["note", "comic", "contrast"]:
 		var output := _builder.build_output(_anchor("parse_syntax", "parse error"), theme_id)
 		for key: String in output.keys():
 			assert_true(output_props.has(key), "output key not declared in schema: %s" % key)
@@ -280,6 +280,91 @@ func test_beat_labels_return_comic_frame_and_gap_labels_per_category() -> void:
 func test_beat_labels_are_empty_for_note_and_unknown_themes() -> void:
 	assert_eq(_builder.beat_labels(_anchor("parse_syntax"), "note"), {})
 	assert_eq(_builder.beat_labels(_anchor("parse_syntax"), "no-such-theme"), {}, "unknown theme falls back to note which has no extra labels")
+
+
+func test_templates_declare_contrast_theme_with_shared_controls_and_four_beats() -> void:
+	assert_true(_builder.has_theme("contrast"))
+	assert_eq(_builder.theme_label("contrast"), "对照")
+	assert_eq(_builder.beat_count("contrast"), 4)
+	assert_eq(_builder.controls("contrast"), _builder.controls("note"), "control bar copy is shared from the default theme")
+	assert_eq(_builder.kickers("contrast"), PackedStringArray())
+
+
+func test_five_categories_plus_fallback_produce_four_complete_contrast_beats() -> void:
+	for category: String in CATEGORIES:
+		var output := _builder.build_output(_anchor(category, "some error"), "contrast")
+		assert_eq(output["kind"], "diagram")
+		var payload: Dictionary = output["payload"]
+		assert_eq(payload["theme"], "contrast")
+		var beats: Array = payload["beats"]
+		assert_eq(beats.size(), 4, "%s must have 4 contrast beats" % category)
+		var ids: Array[String] = []
+		for i in beats.size():
+			var beat: Dictionary = beats[i]
+			ids.append(str(beat["id"]))
+			assert_ne(str(beat["text"]), "", "%s contrast beat %d must have text" % [category, i])
+			assert_false(str(beat["text"]).contains("！"), "%s contrast beat %d has exclamation mark" % [category, i])
+			assert_false(str(beat["text"]).contains("!"), "%s contrast beat %d has exclamation mark" % [category, i])
+			for banned: String in BANNED_WORDS:
+				assert_false(str(beat["text"]).contains(banned), "%s contrast beat %d contains banned word %s" % [category, i, banned])
+			assert_false(str(beat["text"]).contains("{"), "%s contrast beat %d leaves an unfilled placeholder" % [category, i])
+			assert_false(str(beat["text"]).contains("}"), "%s contrast beat %d leaves an unfilled placeholder" % [category, i])
+			for key: String in beat.keys():
+				assert_true(key in ["id", "text", "focus", "code_ref"], "template-only card field leaked into protocol beat: %s" % key)
+		assert_eq(ids, ["beat_1", "beat_2", "beat_3", "beat_4"])
+		assert_eq(beats[0]["focus"], "card_left")
+		assert_eq(beats[1]["focus"], "card_right")
+		assert_eq(beats[2]["focus"], "diff", "beat 3 focuses the diff highlights")
+		assert_eq(beats[3]["focus"], "freehand", "beat 4 is the closing sentence")
+		assert_eq(beats[0].get("code_ref", ""), "error_line", "beat 1 anchors the error line shown on the left card")
+
+
+func test_contrast_copy_and_card_data_match_docs() -> void:
+	var undeclared := _builder.build_output(_anchor("undeclared_missing_member", 'Identifier "Pot" not declared in the current scope.'), "contrast")
+	var undeclared_beats: Array = undeclared["payload"]["beats"]
+	assert_eq(undeclared_beats[0]["text"], "没有叫 Pot 的东西")
+	assert_eq(undeclared_beats[1]["text"], "名字对上场景里的节点")
+	assert_eq(undeclared_beats[2]["text"], "名字没对上")
+	assert_eq(undeclared_beats[3]["text"], "先对名字，再看它在不在作用域里。")
+	var undeclared_labels := _builder.beat_labels(_anchor("undeclared_missing_member"), "contrast")
+	assert_eq(undeclared_labels.get("chips"), {"left": "✕ 现在这样", "right": "✓ 应该这样", "diff": "差在这"})
+	assert_eq(undeclared_labels.get("codes"), PackedStringArray(["Pot.get_child(0)", "$Pot_01.get_child(0)"]))
+	assert_eq(undeclared_labels.get("marks"), PackedStringArray(["Pot", "Pot_01"]))
+
+	var parse_syntax := _builder.build_output(_anchor("parse_syntax", "parse error"), "contrast")
+	var parse_beats: Array = parse_syntax["payload"]["beats"]
+	assert_eq(parse_beats[0]["text"], "括号没配好")
+	assert_eq(parse_beats[1]["text"], "括号成对出现")
+	assert_eq(parse_beats[2]["text"], "一个括号没闭上")
+	assert_eq(parse_beats[3]["text"], "先把这一行的括号数一遍。")
+	var parse_labels := _builder.beat_labels(_anchor("parse_syntax"), "contrast")
+	assert_eq(parse_labels.get("codes"), PackedStringArray(["func _ready(:", "func _ready():"]))
+	assert_eq(parse_labels.get("marks"), PackedStringArray(["(:", "():"]))
+
+
+func test_beat_labels_return_contrast_card_labels_codes_and_marks_per_category() -> void:
+	for category: String in CATEGORIES:
+		var labels := _builder.beat_labels(_anchor(category), "contrast")
+		var chips: Dictionary = labels.get("chips", {})
+		assert_eq(chips.get("left", ""), "✕ 现在这样")
+		assert_eq(chips.get("right", ""), "✓ 应该这样")
+		assert_eq(chips.get("diff", ""), "差在这")
+		var codes: PackedStringArray = labels.get("codes", PackedStringArray())
+		var marks: PackedStringArray = labels.get("marks", PackedStringArray())
+		assert_eq(codes.size(), 2, "%s has left/right card code" % category)
+		assert_eq(marks.size(), 2, "%s has left/right diff marks" % category)
+		assert_false(labels.has("panels"), "contrast must not carry comic panels")
+		for i in 2:
+			assert_ne(codes[i], "", "%s card %d code must be non-empty" % [category, i])
+			assert_ne(marks[i], "", "%s card %d mark must be non-empty" % [category, i])
+			assert_true(codes[i].contains(marks[i]), "%s card %d mark '%s' must sit inside code '%s'" % [category, i, marks[i], codes[i]])
+	var fallback_labels := _builder.beat_labels(_anchor("", "some message"), "contrast")
+	assert_eq(fallback_labels.get("codes"), PackedStringArray(["报错现场", "可以先去核对的两处"]))
+	assert_eq(fallback_labels.get("marks"), PackedStringArray(["现场", "两处"]))
+	var fallback_output := _builder.build_output(_anchor("", "some message"), "contrast")
+	var fallback_beats: Array = fallback_output["payload"]["beats"]
+	assert_eq(fallback_beats[2]["text"], "哪一处对不上")
+	assert_eq(fallback_beats[3]["text"], "一条一条核过去。")
 
 
 func test_unknown_theme_falls_back_to_note_and_missing_category_uses_fallback() -> void:

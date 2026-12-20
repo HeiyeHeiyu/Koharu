@@ -42,6 +42,7 @@
 当前拍 = 强调色焦点，已读拍 0.55 透明度，未读隐藏。`focus` 建议取值：便签 `code_token` / `sticky_2` / `sticky_3` / `freehand`；漫画 `panel_1` / `panel_2` / `panel_3` / `panel_1`；对照 `card_left` / `card_right` / `diff` / `freehand`。
 
 > 漫画的格标题取各类别「（三格：① … ② … ③ …）」里的三个词；两格之间另有 2–4 字的格间小字（如「读到这儿」「对不上」）。两者都不进协议输出，与各拍文案一起落在 `addons/koharu/content/diagram_templates.json` 的 `panel` / `gap` 字段。
+> 对照的三个标签（`✕ 现在这样` / `✓ 应该这样` / `差在这`）在主题的 `chips` 里；左右卡的代码行与第 3 拍要高亮的差异片段落在各类别模板的 `code` / `mark` 字段，同样不进协议输出（`KoharuDiagramBuilder.beat_labels()` 按类别取出）。
 
 ## 3. 文案表（5 类 + 兜底 × 三档，每档 4 拍）
 

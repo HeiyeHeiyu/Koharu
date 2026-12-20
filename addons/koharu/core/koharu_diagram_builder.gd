@@ -91,30 +91,44 @@ func controls(theme_id: String) -> Dictionary:
 	return result
 
 
-## 主题版面小字（不进协议输出）：漫画主题按错误类别返回
-## `{ "panels": [三格标题...], "gaps": [格间小字...] }`；便签等主题返回空字典。
+const _LABEL_FIELDS := {
+	"panels": "panel",
+	"gaps": "gap",
+	"codes": "code",
+	"marks": "mark",
+}
+
+
+## 主题版面小字（不进协议输出），按错误类别取：
+## - 漫画：`{ "panels": [三格标题...], "gaps": [格间小字...] }`；
+## - 对照：`{ "chips": {left, right, diff}, "codes": [左/右卡代码...], "marks": [左/右卡差异片段...] }`；
+## - 便签等没有版面小字的主题返回空字典。
+## `panels` / `gaps` / `codes` / `marks` 与对应 beat 同下标对齐（末尾空项裁掉），缺字段不串位。
 func beat_labels(anchor: Dictionary, theme_id: String) -> Dictionary:
-	var categories: Variant = _theme(theme_id).get("categories")
+	var theme := _theme(theme_id)
+	var result := {}
+	var raw_chips: Variant = theme.get("chips")
+	if raw_chips is Dictionary:
+		var copied := {}
+		for key: Variant in raw_chips:
+			copied[str(key)] = str((raw_chips as Dictionary)[key])
+		if not copied.is_empty():
+			result["chips"] = copied
+	var categories: Variant = theme.get("categories")
 	if not categories is Dictionary:
-		return {}
-	var resolved_category := _resolved_category(categories, anchor)
-	var templates: Variant = (categories as Dictionary).get(resolved_category, [])
-	var panels := PackedStringArray()
-	var gaps := PackedStringArray()
+		return result
+	var templates: Variant = (categories as Dictionary).get(_resolved_category(categories, anchor), [])
 	if templates is Array:
-		for template: Variant in templates:
-			if not template is Dictionary:
-				continue
-			var raw: Dictionary = template
-			var panel := str(raw.get("panel", ""))
-			if not panel.is_empty():
-				panels.append(panel)
-			var gap := str(raw.get("gap", ""))
-			if not gap.is_empty():
-				gaps.append(gap)
-	if panels.is_empty() and gaps.is_empty():
-		return {}
-	return {"panels": panels, "gaps": gaps}
+		for key: String in _LABEL_FIELDS:
+			var field: String = _LABEL_FIELDS[key]
+			var collected: Array[String] = []
+			for template: Variant in templates:
+				collected.append(str((template as Dictionary).get(field, "")) if template is Dictionary else "")
+			while not collected.is_empty() and collected[collected.size() - 1].is_empty():
+				collected.pop_back()
+			if not collected.is_empty():
+				result[key] = PackedStringArray(collected)
+	return result
 
 
 ## 生成 v1 diagram 输出；缺省/未知类别走 fallback，未知主题回退默认（便签）。

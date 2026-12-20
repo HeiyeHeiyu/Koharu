@@ -5,7 +5,9 @@ extends Control
 ## 自绘图示层（GDScript `Control` 自绘，非模态、不抢焦点），按 `payload.theme` 分主题绘制：
 ## - 便签：3 张带樱粉折角的手写便签 + 无纸手写收束句（`focus = freehand`）；
 ## - 漫画：横向三格线框（格标题 + 格号 + 配文）+ 格间手绘箭头/小字；第 3 拍从第 ③ 格
-##   拉长曲线锚回报错行；第 4 拍强调框回第 ① 格 + 收束句。
+##   拉长曲线锚回报错行；第 4 拍强调框回第 ① 格 + 收束句；
+## - 对照：左卡「✕ 现在这样」/ 右卡「✓ 应该这样」+ 中间「差在这」与双向小箭头；
+##   第 3 拍 diff 片段强调色高亮，第 4 拍无纸收束句。
 ## 当前拍强调色焦点、已读拍 0.55 透明、未读隐藏；所有颜色来自 [KoharuTheme] token，
 ## 文案/控制标签/格标题/手写字体全部来自内容数据。
 ## 点击图示空白处推进下一拍；底部自绘控件提供上一拍 / 圆点 / 下一步或重播 /
@@ -63,6 +65,37 @@ const COMIC_CLOSING_GAP := 36.0
 const COMIC_CURVE_DROP := 78.0
 const COMIC_FOCUS_RING_GROW := 4.0
 
+const CONTRAST_CARD_WIDTH := 204.0
+const CONTRAST_CARD_GAP := 96.0
+const CONTRAST_CARD_MIN_HEIGHT := 96.0
+const CONTRAST_CARD_RADII := [9.0, 10.0, 8.0, 9.0]
+const CONTRAST_CARD_PADDING := 11.0
+const CONTRAST_SIDE_LEFT := "left"
+const CONTRAST_SIDE_RIGHT := "right"
+const CONTRAST_HEAD_HEIGHT := 22.0
+const CONTRAST_CHIP_FONT_SIZE := 12
+const CONTRAST_CHIP_PAD_X := 8.0
+const CONTRAST_CHIP_RADIUS := 10.0
+const CONTRAST_CHIP_BG_ALPHA := 0.12
+const CONTRAST_CODE_FONT_SIZE := 13
+const CONTRAST_CODE_TOP_GAP := 8.0
+const CONTRAST_HIGHLIGHT_ALPHA := 0.26
+const CONTRAST_HIGHLIGHT_RADIUS := 3.0
+const CONTRAST_NOTE_FONT_SIZE := 12
+const CONTRAST_NOTE_GAP := 8.0
+const CONTRAST_NOTE_ALPHA := 0.82
+const CONTRAST_DIFF_LABEL_FONT_SIZE := 15
+const CONTRAST_DIFF_LABEL_Y := 30.0
+const CONTRAST_DIFF_ARROW_Y := 50.0
+const CONTRAST_DIFF_ARROW_BOW := 6.0
+const CONTRAST_DIFF_ARROW_GAP := 4.0
+const CONTRAST_DIFF_ARROW_INSET := 7.0
+const CONTRAST_DIFF_TEXT_FONT_SIZE := 12
+const CONTRAST_DIFF_TEXT_Y := 64.0
+const CONTRAST_DIFF_TEXT_INSET := 4.0
+const CONTRAST_DIFF_TEXT_ALPHA := 0.86
+const CONTRAST_CLOSING_GAP := 18.0
+
 var _theme: KoharuTheme
 var _font_names: PackedStringArray = PackedStringArray()
 var _font: Font
@@ -72,6 +105,9 @@ var _beats: Array[Dictionary] = []
 var _kickers: PackedStringArray = PackedStringArray()
 var _panel_labels: PackedStringArray = PackedStringArray()
 var _gap_labels: PackedStringArray = PackedStringArray()
+var _chip_labels: Dictionary = {}
+var _card_codes: PackedStringArray = PackedStringArray()
+var _card_marks: PackedStringArray = PackedStringArray()
 var _control_labels: Dictionary = {}
 var _player: KoharuBeatPlayer
 var _placement_side: String = "corner"
@@ -86,9 +122,9 @@ var _freehand_beat_index: int = -1
 var _freehand_rect: Rect2 = Rect2()
 var _panel_rects: Array[Rect2] = []
 var _comic_strip_bottom: float = 0.0
-var _comic_closing_rect: Rect2 = Rect2()
 var _comic_closing_beat_index: int = -1
 var _comic_closing_panel_index: int = -1
+var _contrast_card_rects: Dictionary = {}
 var _controls: Dictionary = {}
 
 
@@ -129,6 +165,12 @@ func load_output(output: Dictionary, kickers: PackedStringArray = PackedStringAr
 	_kickers = kickers
 	_panel_labels = _string_array(labels.get("panels", []))
 	_gap_labels = _string_array(labels.get("gaps", []))
+	_chip_labels = {}
+	var raw_chips: Variant = labels.get("chips")
+	if raw_chips is Dictionary:
+		_chip_labels = (raw_chips as Dictionary).duplicate(true)
+	_card_codes = _string_array(labels.get("codes", []))
+	_card_marks = _string_array(labels.get("marks", []))
 	for key: String in CONTROL_KEYS:
 		_control_labels[key] = str(controls.get(key, ""))
 	_card_beat_indices.clear()
@@ -211,6 +253,13 @@ func get_control_rect(control_id: String) -> Rect2:
 func get_panel_rect(index: int) -> Rect2:
 	if index >= 0 and index < _panel_rects.size():
 		return _panel_rects[index]
+	return Rect2()
+
+
+## 对照主题的 `"left"` / `"right"` 卡片矩形（视图本地坐标）；其他主题或未知侧返回空矩形。
+func get_card_rect(side: String) -> Rect2:
+	if _contrast_card_rects.has(side):
+		return _contrast_card_rects[side]
 	return Rect2()
 
 
@@ -325,14 +374,26 @@ func _rebuild_layout() -> void:
 	_freehand_rect = Rect2()
 	_panel_rects.clear()
 	_comic_strip_bottom = 0.0
-	_comic_closing_rect = Rect2()
 	_comic_closing_beat_index = -1
 	_comic_closing_panel_index = -1
+	_contrast_card_rects.clear()
 	_controls.clear()
 	if _theme_id == "comic":
 		_layout_comic()
+	elif _theme_id == "contrast":
+		_layout_contrast()
 	else:
 		_layout_note()
+
+
+## 收束句布局（便签 / 漫画 / 对照共用）：写在 `_freehand_rect`，返回内容底边。
+func _layout_freehand_closing(beat_index: int, top: float, width: float, gap: float) -> float:
+	if beat_index < 0 or beat_index >= _beats.size():
+		return top
+	var text := str(_beats[beat_index].get("text", ""))
+	var height := maxf(_multiline_height(text, width, FREEHAND_FONT_SIZE), FREEHAND_HEIGHT)
+	_freehand_rect = Rect2(ORIGIN.x + 4.0, top + gap, width, height)
+	return _freehand_rect.end.y
 
 
 func _layout_note() -> void:
@@ -346,8 +407,7 @@ func _layout_note() -> void:
 		y += height + CARD_GAP_Y
 	var content_bottom := y - CARD_GAP_Y
 	if _freehand_beat_index >= 0:
-		_freehand_rect = Rect2(ORIGIN.x + 4.0, content_bottom + FREEHAND_GAP, 360.0, FREEHAND_HEIGHT)
-		content_bottom = _freehand_rect.end.y
+		content_bottom = _layout_freehand_closing(_freehand_beat_index, content_bottom, 360.0, FREEHAND_GAP)
 	var content_w := 0.0
 	for rect: Rect2 in _card_rects:
 		content_w = maxf(content_w, rect.end.x - ORIGIN.x)
@@ -374,11 +434,29 @@ func _layout_comic() -> void:
 	if _beats.size() > COMIC_PANEL_COUNT and content_w > 0.0:
 		_comic_closing_beat_index = COMIC_PANEL_COUNT
 		_comic_closing_panel_index = _panel_index_for_beat(_comic_closing_beat_index)
-		var closing_text := str(_beats[_comic_closing_beat_index].get("text", ""))
-		var closing_height := maxf(_multiline_height(closing_text, content_w, FREEHAND_FONT_SIZE), FREEHAND_HEIGHT)
-		_comic_closing_rect = Rect2(ORIGIN.x + 4.0, _comic_strip_bottom + COMIC_CLOSING_GAP, content_w, closing_height)
-		content_bottom = _comic_closing_rect.end.y
-		content_w = maxf(content_w, _comic_closing_rect.end.x - ORIGIN.x)
+		content_bottom = _layout_freehand_closing(_comic_closing_beat_index, _comic_strip_bottom, content_w, COMIC_CLOSING_GAP)
+		content_w = maxf(content_w, _freehand_rect.end.x - ORIGIN.x)
+	_layout_controls(content_bottom, content_w)
+
+
+func _layout_contrast() -> void:
+	var inner_width := CONTRAST_CARD_WIDTH - 2.0 * CONTRAST_CARD_PADDING
+	var max_note_h := 0.0
+	for i in mini(_beats.size(), 2):
+		max_note_h = maxf(max_note_h, _multiline_height(str(_beats[i].get("text", "")), inner_width, CONTRAST_NOTE_FONT_SIZE))
+	var card_h := maxf(
+		CONTRAST_CARD_MIN_HEIGHT,
+		CONTRAST_CARD_PADDING + CONTRAST_HEAD_HEIGHT + CONTRAST_CODE_TOP_GAP + float(CONTRAST_CODE_FONT_SIZE) + CONTRAST_NOTE_GAP + max_note_h + CONTRAST_CARD_PADDING)
+	if _beats.size() > 0:
+		_contrast_card_rects[CONTRAST_SIDE_LEFT] = Rect2(ORIGIN.x, ORIGIN.y, CONTRAST_CARD_WIDTH, card_h)
+	if _beats.size() > 1:
+		_contrast_card_rects[CONTRAST_SIDE_RIGHT] = Rect2(ORIGIN.x + CONTRAST_CARD_WIDTH + CONTRAST_CARD_GAP, ORIGIN.y, CONTRAST_CARD_WIDTH, card_h)
+	var strip_bottom := ORIGIN.y + card_h if _beats.size() > 0 else ORIGIN.y
+	var content_bottom := strip_bottom
+	var content_w := CONTRAST_CARD_WIDTH * 2.0 + CONTRAST_CARD_GAP if _beats.size() > 1 else 0.0
+	if _freehand_beat_index >= 0 and content_w > 0.0:
+		content_bottom = _layout_freehand_closing(_freehand_beat_index, strip_bottom, content_w, CONTRAST_CLOSING_GAP)
+		content_w = maxf(content_w, _freehand_rect.end.x - ORIGIN.x)
 	_layout_controls(content_bottom, content_w)
 
 
@@ -449,6 +527,8 @@ func _palette() -> Dictionary:
 		"ink": _theme.color(KoharuTheme.TOKEN_INK),
 		"line": _theme.color(KoharuTheme.TOKEN_LINE),
 		"surface": _theme.color(KoharuTheme.TOKEN_SURFACE),
+		"error": _theme.color(KoharuTheme.TOKEN_ERROR),
+		"info": _theme.color(KoharuTheme.TOKEN_INFO),
 		"accent": _theme.color(KoharuTheme.TOKEN_ACCENT),
 		"sakura": _theme.color(KoharuTheme.TOKEN_SAKURA),
 		"shadow": _theme.color(KoharuTheme.TOKEN_SHADOW),
@@ -464,6 +544,8 @@ func _draw() -> void:
 	var current := _player.beat_index
 	if _theme_id == "comic":
 		_draw_comic(palette, current)
+	elif _theme_id == "contrast":
+		_draw_contrast(palette, current)
 	else:
 		_draw_note(palette, current)
 	_draw_controls(palette, current)
@@ -472,7 +554,7 @@ func _draw() -> void:
 func _draw_note(palette: Dictionary, current: int) -> void:
 	var ink: Color = palette["ink"]
 	if _anchor_pointer_active and not _card_rects.is_empty():
-		_draw_anchor_arrow(palette, KoharuBeatPlayer.visual_alpha(0, current))
+		_draw_anchor_arrow(_card_rects[0], palette, KoharuBeatPlayer.visual_alpha(0, current))
 	if _card_rects.size() >= 2 and current >= 1:
 		var card0 := _card_rects[0]
 		var card1 := _card_rects[1]
@@ -496,13 +578,13 @@ func _draw_note(palette: Dictionary, current: int) -> void:
 			continue
 		_draw_card(slot, beat_index, _card_rects[slot], palette, KoharuBeatPlayer.visual_alpha(beat_index, current), beat_index == current)
 
-	if _freehand_beat_index >= 0 and _freehand_beat_index <= current:
-		_draw_freehand(_freehand_rect, str(_beats[_freehand_beat_index].get("text", "")), palette, KoharuBeatPlayer.visual_alpha(_freehand_beat_index, current))
+	if _freehand_beat_index >= 0:
+		_draw_closing_beat(palette, current, _freehand_beat_index)
 
 
-## 从第一张便签边缘弯向报错行落点，箭头尖端落在报错行上。
-func _draw_anchor_arrow(palette: Dictionary, alpha: float) -> void:
-	var card0 := _card_rects[0]
+## 从首张卡片边缘弯向报错行落点，箭头尖端落在报错行上。
+func _draw_anchor_arrow(card_rect: Rect2, palette: Dictionary, alpha: float) -> void:
+	var card0 := card_rect
 	var target := _anchor_pointer
 	var from: Vector2
 	if target.x >= card0.end.x:
@@ -523,21 +605,12 @@ func _draw_anchor_arrow(palette: Dictionary, alpha: float) -> void:
 func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, alpha: float, is_current: bool) -> void:
 	var ink: Color = palette["ink"]
 	var line: Color = palette["line"]
-	var surface: Color = palette["surface"]
 	var accent: Color = palette["accent"]
 	var sakura: Color = palette["sakura"]
-	var shadow: Color = palette["shadow"]
 	var center := rect.position + rect.size * 0.5
 	draw_set_transform(center, deg_to_rad(float(CARD_ANGLES_DEG[slot])), Vector2.ONE)
 	var local_rect := Rect2(-rect.size * 0.5, rect.size)
-	draw_colored_polygon(
-		_rounded_rect_points(Rect2(local_rect.position + CARD_SHADOW_OFFSET, local_rect.size), CARD_RADII),
-		_with_alpha(shadow, shadow.a * alpha))
-	draw_colored_polygon(
-		_rounded_rect_points(local_rect, CARD_RADII),
-		_with_alpha(surface, surface.a * alpha))
-	var border_color := accent if is_current else line
-	draw_polyline(_rounded_rect_outline(local_rect, CARD_RADII), _with_alpha(border_color, border_color.a * alpha), LINE_WIDTH, true)
+	_draw_paper_card(local_rect, CARD_RADII, CARD_SHADOW_OFFSET, palette, alpha, accent if is_current else line)
 
 	var fold := minf(CARD_FOLD_SIZE, local_rect.size.x * 0.5)
 	draw_colored_polygon(PackedVector2Array([
@@ -573,6 +646,28 @@ func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, al
 		-1,
 		_with_alpha(ink, ink.a * alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 纸张卡底（阴影 + 半透明纸面 + 1.5px 描边），便签 / 漫画格 / 对照卡共用。
+func _draw_paper_card(rect: Rect2, radii: Array, shadow_offset: Vector2, palette: Dictionary, alpha: float, border_color: Color) -> void:
+	var surface: Color = palette["surface"]
+	var shadow: Color = palette["shadow"]
+	draw_colored_polygon(
+		_rounded_rect_points(Rect2(rect.position + shadow_offset, rect.size), radii),
+		_with_alpha(shadow, shadow.a * alpha))
+	draw_colored_polygon(_rounded_rect_points(rect, radii), _with_alpha(surface, surface.a * alpha))
+	draw_polyline(_rounded_rect_outline(rect, radii), _with_alpha(border_color, border_color.a * alpha), LINE_WIDTH, true)
+
+
+## 收束句出现时（`beat_index` 已到）画 accent 圆点 + 无纸手写句。
+func _draw_closing_beat(palette: Dictionary, current: int, beat_index: int) -> void:
+	if beat_index < 0 or beat_index > current:
+		return
+	_draw_freehand(
+		_freehand_rect,
+		str(_beats[beat_index].get("text", "")),
+		palette,
+		KoharuBeatPlayer.visual_alpha(beat_index, current))
 
 
 func _draw_freehand(rect: Rect2, text: String, palette: Dictionary, alpha: float) -> void:
@@ -621,12 +716,8 @@ func _draw_comic(palette: Dictionary, current: int) -> void:
 		var panel_alpha := 1.0 if is_refocus else KoharuBeatPlayer.visual_alpha(i, current)
 		_draw_comic_panel(i, _panel_rects[i], palette, panel_alpha, is_focus or is_refocus, is_refocus)
 
-	if _comic_closing_beat_index >= 0 and _comic_closing_beat_index <= current:
-		_draw_freehand(
-			_comic_closing_rect,
-			str(_beats[_comic_closing_beat_index].get("text", "")),
-			palette,
-			KoharuBeatPlayer.visual_alpha(_comic_closing_beat_index, current))
+	if _comic_closing_beat_index >= 0:
+		_draw_closing_beat(palette, current, _comic_closing_beat_index)
 
 
 func _draw_comic_panel(index: int, rect: Rect2, palette: Dictionary, alpha: float, focused: bool, refocused: bool) -> void:
@@ -634,19 +725,13 @@ func _draw_comic_panel(index: int, rect: Rect2, palette: Dictionary, alpha: floa
 	var line: Color = palette["line"]
 	var surface: Color = palette["surface"]
 	var accent: Color = palette["accent"]
-	var shadow: Color = palette["shadow"]
 	if refocused:
 		draw_polyline(
 			_rounded_rect_outline(rect.grow(COMIC_FOCUS_RING_GROW), COMIC_PANEL_RADII),
 			_with_alpha(accent, accent.a * 0.34 * alpha),
 			LINE_WIDTH,
 			true)
-	draw_colored_polygon(
-		_rounded_rect_points(Rect2(rect.position + CARD_SHADOW_OFFSET, rect.size), COMIC_PANEL_RADII),
-		_with_alpha(shadow, shadow.a * alpha))
-	draw_colored_polygon(_rounded_rect_points(rect, COMIC_PANEL_RADII), _with_alpha(surface, surface.a * alpha))
-	var border: Color = accent if focused else line
-	draw_polyline(_rounded_rect_outline(rect, COMIC_PANEL_RADII), _with_alpha(border, border.a * alpha), LINE_WIDTH, true)
+	_draw_paper_card(rect, COMIC_PANEL_RADII, CARD_SHADOW_OFFSET, palette, alpha, accent if focused else line)
 
 	var inner_width := rect.size.x - 2.0 * COMIC_PANEL_PADDING
 	var title := _label_at(_panel_labels, index)
@@ -718,6 +803,167 @@ func _draw_comic_anchor_curve(palette: Dictionary, alpha: float) -> void:
 		control = Vector2(target.x + (from.x - target.x) * 0.5, maxf(from.y, target.y) + COMIC_CURVE_DROP)
 	var ink: Color = palette["ink"]
 	_draw_curved_arrow(from, control, target, _with_alpha(ink, ink.a * 0.9 * alpha))
+
+
+# ---------------------------------------------------------------- contrast drawing
+
+func _diff_beat_index() -> int:
+	for i in _beats.size():
+		if str(_beats[i].get("focus", "")) == "diff":
+			return i
+	return -1
+
+
+func _card_side_for_beat(beat_index: int) -> String:
+	var focus := str(_beats[beat_index].get("focus", "")) if beat_index >= 0 and beat_index < _beats.size() else ""
+	if focus == "card_right":
+		return CONTRAST_SIDE_RIGHT
+	if focus == "card_left":
+		return CONTRAST_SIDE_LEFT
+	return CONTRAST_SIDE_RIGHT if beat_index > 0 else CONTRAST_SIDE_LEFT
+
+
+func _draw_contrast(palette: Dictionary, current: int) -> void:
+	var diff_beat := _diff_beat_index()
+	var cards_refocused := diff_beat >= 0 and current == diff_beat
+	if _anchor_pointer_active and _contrast_card_rects.has(CONTRAST_SIDE_LEFT):
+		_draw_anchor_arrow(_contrast_card_rects[CONTRAST_SIDE_LEFT], palette, KoharuBeatPlayer.visual_alpha(0, current))
+	for beat_index in 2:
+		var side := _card_side_for_beat(beat_index)
+		if not _contrast_card_rects.has(side) or beat_index > current:
+			continue
+		var is_focus := current == beat_index
+		var card_alpha := 1.0 if is_focus or cards_refocused else KoharuBeatPlayer.visual_alpha(beat_index, current)
+		_draw_contrast_card(
+			beat_index,
+			side,
+			_contrast_card_rects[side],
+			palette,
+			card_alpha,
+			is_focus,
+			diff_beat >= 0 and current >= diff_beat)
+	if diff_beat >= 0 and current >= diff_beat:
+		_draw_contrast_diff(palette, KoharuBeatPlayer.visual_alpha(diff_beat, current))
+	if _freehand_beat_index >= 0:
+		_draw_closing_beat(palette, current, _freehand_beat_index)
+
+
+func _draw_contrast_card(
+		beat_index: int,
+		side: String,
+		rect: Rect2,
+		palette: Dictionary,
+		alpha: float,
+		focused: bool,
+		highlight: bool) -> void:
+	var ink: Color = palette["ink"]
+	var line: Color = palette["line"]
+	var accent: Color = palette["accent"]
+	var is_left := side == CONTRAST_SIDE_LEFT
+	var side_color: Color = palette["error"] if is_left else palette["info"]
+	var border_color: Color = accent if focused else line
+	_draw_paper_card(rect, CONTRAST_CARD_RADII, CARD_SHADOW_OFFSET, palette, alpha, border_color)
+
+	var inner_x := rect.position.x + CONTRAST_CARD_PADDING
+	var inner_width := rect.size.x - 2.0 * CONTRAST_CARD_PADDING
+	var chip_text := str(_chip_labels.get(side, ""))
+	if not chip_text.is_empty():
+		var chip_width := _text_width(chip_text, CONTRAST_CHIP_FONT_SIZE) + 2.0 * CONTRAST_CHIP_PAD_X
+		var chip_rect := Rect2(inner_x, rect.position.y + CONTRAST_CARD_PADDING, chip_width, CONTRAST_HEAD_HEIGHT)
+		var chip_radii := [CONTRAST_CHIP_RADIUS, CONTRAST_CHIP_RADIUS, CONTRAST_CHIP_RADIUS, CONTRAST_CHIP_RADIUS]
+		draw_colored_polygon(_rounded_rect_points(chip_rect, chip_radii), _with_alpha(side_color, CONTRAST_CHIP_BG_ALPHA * alpha))
+		draw_polyline(_rounded_rect_outline(chip_rect, chip_radii), _with_alpha(side_color, side_color.a * alpha), LINE_WIDTH, true)
+		draw_string(
+			_font,
+			Vector2(chip_rect.position.x + CONTRAST_CHIP_PAD_X, chip_rect.position.y + 15.0),
+			chip_text,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			CONTRAST_CHIP_FONT_SIZE,
+			_with_alpha(side_color, side_color.a * alpha))
+
+	var code := _label_at(_card_codes, beat_index)
+	var code_y := rect.position.y + CONTRAST_CARD_PADDING + CONTRAST_HEAD_HEIGHT + CONTRAST_CODE_TOP_GAP + float(CONTRAST_CODE_FONT_SIZE)
+	if not code.is_empty():
+		var mark := _label_at(_card_marks, beat_index)
+		if highlight and not mark.is_empty():
+			var mark_offset := code.find(mark)
+			if mark_offset >= 0:
+				var prefix_width := _text_width(code.substr(0, mark_offset), CONTRAST_CODE_FONT_SIZE)
+				var mark_width := _text_width(mark, CONTRAST_CODE_FONT_SIZE)
+				var highlight_rect := Rect2(
+					inner_x + prefix_width - 1.0,
+					code_y - float(CONTRAST_CODE_FONT_SIZE) + 1.0,
+					mark_width + 2.0,
+					float(CONTRAST_CODE_FONT_SIZE) + 3.0)
+				draw_colored_polygon(
+					_rounded_rect_points(highlight_rect, [CONTRAST_HIGHLIGHT_RADIUS, CONTRAST_HIGHLIGHT_RADIUS, CONTRAST_HIGHLIGHT_RADIUS, CONTRAST_HIGHLIGHT_RADIUS]),
+					_with_alpha(accent, CONTRAST_HIGHLIGHT_ALPHA * alpha))
+				draw_line(
+					Vector2(highlight_rect.position.x, highlight_rect.end.y),
+					highlight_rect.end,
+					_with_alpha(accent, accent.a * 0.9 * alpha),
+					LINE_WIDTH,
+					true)
+		draw_string(_font, Vector2(inner_x, code_y), code, HORIZONTAL_ALIGNMENT_LEFT, -1.0, CONTRAST_CODE_FONT_SIZE, _with_alpha(ink, ink.a * alpha))
+
+	var note := str(_beats[beat_index].get("text", "")) if beat_index < _beats.size() else ""
+	if not note.is_empty():
+		var note_color: Color = side_color if is_left else ink
+		var note_alpha := alpha if is_left else alpha * CONTRAST_NOTE_ALPHA
+		var note_y := code_y + CONTRAST_NOTE_GAP + float(CONTRAST_NOTE_FONT_SIZE)
+		draw_multiline_string(
+			_font,
+			Vector2(inner_x, note_y),
+			note,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			inner_width,
+			CONTRAST_NOTE_FONT_SIZE,
+			-1,
+			_with_alpha(note_color, note_color.a * note_alpha))
+
+
+## 两卡之间：强调色「差在这」+ 指向左右卡的双向小箭头 + 本拍 diff 短句。
+func _draw_contrast_diff(palette: Dictionary, alpha: float) -> void:
+	var diff_beat := _diff_beat_index()
+	if diff_beat < 0 or not _contrast_card_rects.has(CONTRAST_SIDE_LEFT) or not _contrast_card_rects.has(CONTRAST_SIDE_RIGHT):
+		return
+	var left: Rect2 = _contrast_card_rects[CONTRAST_SIDE_LEFT]
+	var right: Rect2 = _contrast_card_rects[CONTRAST_SIDE_RIGHT]
+	var accent: Color = palette["accent"]
+	var ink: Color = palette["ink"]
+	var gap_center_x := (left.end.x + right.position.x) * 0.5
+	var gap_width := right.position.x - left.end.x - 2.0 * CONTRAST_DIFF_TEXT_INSET
+	var label := str(_chip_labels.get("diff", ""))
+	if not label.is_empty():
+		var label_width := _text_width(label, CONTRAST_DIFF_LABEL_FONT_SIZE)
+		draw_string(
+			_font,
+			Vector2(gap_center_x - label_width * 0.5, left.position.y + CONTRAST_DIFF_LABEL_Y),
+			label,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			CONTRAST_DIFF_LABEL_FONT_SIZE,
+			_with_alpha(accent, accent.a * alpha))
+	var arrow_y := left.position.y + CONTRAST_DIFF_ARROW_Y
+	var arrow_color := _with_alpha(accent, accent.a * 0.92 * alpha)
+	var left_from := Vector2(gap_center_x - CONTRAST_DIFF_ARROW_GAP, arrow_y)
+	var left_to := Vector2(left.end.x + CONTRAST_DIFF_ARROW_INSET, arrow_y + 2.0)
+	_draw_curved_arrow(left_from, (left_from + left_to) * 0.5 + Vector2(0.0, -CONTRAST_DIFF_ARROW_BOW), left_to, arrow_color)
+	var right_from := Vector2(gap_center_x + CONTRAST_DIFF_ARROW_GAP, arrow_y)
+	var right_to := Vector2(right.position.x - CONTRAST_DIFF_ARROW_INSET, arrow_y + 2.0)
+	_draw_curved_arrow(right_from, (right_from + right_to) * 0.5 + Vector2(0.0, -CONTRAST_DIFF_ARROW_BOW), right_to, arrow_color)
+	var diff_text := str(_beats[diff_beat].get("text", ""))
+	if not diff_text.is_empty():
+		draw_multiline_string(
+			_font,
+			Vector2(left.end.x + CONTRAST_DIFF_TEXT_INSET, left.position.y + CONTRAST_DIFF_TEXT_Y + float(CONTRAST_DIFF_TEXT_FONT_SIZE)),
+			diff_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			gap_width,
+			CONTRAST_DIFF_TEXT_FONT_SIZE,
+			-1,
+			_with_alpha(ink, ink.a * CONTRAST_DIFF_TEXT_ALPHA * alpha))
 
 
 func _draw_controls(palette: Dictionary, current: int) -> void:

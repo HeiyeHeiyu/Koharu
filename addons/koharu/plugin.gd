@@ -8,7 +8,7 @@ extends EditorPlugin
 ## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：
 ## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；
 ## - 按快捷键（默认 Ctrl+Alt+K）在报错行旁展开 4 拍图示（主题由编辑器设置
-##   `koharu/diagram_theme` 选择：便签 / 漫画，默认便签并记住选择），空格/点击下一拍，
+##   `koharu/diagram_theme` 选择：便签 / 漫画 / 对照，默认便签并记住选择），空格/点击下一拍，
 ##   自动播放、重播、收起（Esc 或再按快捷键）；定位不到报错行时退到角落小春旁。
 ## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留。
 
@@ -115,7 +115,7 @@ func _ensure_visible_setting() -> void:
 
 
 ## 图示主题下拉：选项顺序 = [method KoharuDiagramBuilder.theme_ids]，标签取自内容数据。
-## 每次启动都重挂 property info，重启后编辑器设置里仍显示为下拉（便签 / 漫画）。
+## 每次启动都重挂 property info，重启后编辑器设置里仍显示为下拉（便签 / 漫画 / 对照）。
 ## 选项按模板主题列表顺序存序号：新增主题请追加在模板 `themes` 末尾，已存的选择才不漂移。
 func _ensure_diagram_theme_setting() -> void:
 	if _settings == null or _diagram_builder == null:

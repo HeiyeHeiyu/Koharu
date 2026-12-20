@@ -329,6 +329,180 @@
           }
         ]
       }
+    },
+    "contrast": {
+      "id": "contrast",
+      "label": "对照",
+      "beat_count": 4,
+      "chips": {
+        "left": "✕ 现在这样",
+        "right": "✓ 应该这样",
+        "diff": "差在这"
+      },
+      "categories": {
+        "parse_syntax": [
+          {
+            "id": "beat_1",
+            "focus": "card_left",
+            "code_ref": "error_line",
+            "code": "func _ready(:",
+            "mark": "(:",
+            "text": "括号没配好"
+          },
+          {
+            "id": "beat_2",
+            "focus": "card_right",
+            "code": "func _ready():",
+            "mark": "():",
+            "text": "括号成对出现"
+          },
+          {
+            "id": "beat_3",
+            "focus": "diff",
+            "text": "一个括号没闭上"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先把这一行的括号数一遍。"
+          }
+        ],
+        "undeclared_missing_member": [
+          {
+            "id": "beat_1",
+            "focus": "card_left",
+            "code_ref": "error_line",
+            "code": "Pot.get_child(0)",
+            "mark": "Pot",
+            "text": "没有叫 Pot 的东西"
+          },
+          {
+            "id": "beat_2",
+            "focus": "card_right",
+            "code": "$Pot_01.get_child(0)",
+            "mark": "Pot_01",
+            "text": "名字对上场景里的节点"
+          },
+          {
+            "id": "beat_3",
+            "focus": "diff",
+            "text": "名字没对上"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先对名字，再看它在不在作用域里。"
+          }
+        ],
+        "type_mismatch": [
+          {
+            "id": "beat_1",
+            "focus": "card_left",
+            "code_ref": "error_line",
+            "code": "var hp: int = \"十\"",
+            "mark": "十",
+            "text": "字符串塞进了 int"
+          },
+          {
+            "id": "beat_2",
+            "focus": "card_right",
+            "code": "var hp: int = 10",
+            "mark": "10",
+            "text": "类型对上了"
+          },
+          {
+            "id": "beat_3",
+            "focus": "diff",
+            "text": "类型不一样"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先对齐两边的类型。"
+          }
+        ],
+        "call_argument": [
+          {
+            "id": "beat_1",
+            "focus": "card_left",
+            "code_ref": "error_line",
+            "code": "heal(5, 3)",
+            "mark": "(5, 3)",
+            "text": "多给了一个"
+          },
+          {
+            "id": "beat_2",
+            "focus": "card_right",
+            "code": "heal(5)",
+            "mark": "(5)",
+            "text": "刚好对上定义"
+          },
+          {
+            "id": "beat_3",
+            "focus": "diff",
+            "text": "参数个数不对"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先数参数，再对类型。"
+          }
+        ],
+        "resource_engine": [
+          {
+            "id": "beat_1",
+            "focus": "card_left",
+            "code_ref": "error_line",
+            "code": "res://textures/Leaf.png",
+            "mark": "Leaf.png",
+            "text": "大小写和文件不一致"
+          },
+          {
+            "id": "beat_2",
+            "focus": "card_right",
+            "code": "res://textures/leaf.png",
+            "mark": "leaf.png",
+            "text": "和文件完全一致"
+          },
+          {
+            "id": "beat_3",
+            "focus": "diff",
+            "text": "大小写不一样"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "先把路径对到文件上。"
+          }
+        ],
+        "fallback": [
+          {
+            "id": "beat_1",
+            "focus": "card_left",
+            "code_ref": "error_line",
+            "code": "报错现场",
+            "mark": "现场",
+            "text": "这一行现在这样"
+          },
+          {
+            "id": "beat_2",
+            "focus": "card_right",
+            "code": "可以先去核对的两处",
+            "mark": "两处",
+            "text": "逐条对过去"
+          },
+          {
+            "id": "beat_3",
+            "focus": "diff",
+            "text": "哪一处对不上"
+          },
+          {
+            "id": "beat_4",
+            "focus": "freehand",
+            "text": "一条一条核过去。"
+          }
+        ]
+      }
     }
   }
 }
