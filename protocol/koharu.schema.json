@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Koharu Protocol Schema (v0)",
+  "description": "Koharu 协议的最小 JSON Schema。用 #/$defs/<name> 取用各子 schema：anchor（锚点）、output（运行时输出）、action（undoable 操作）、record（notes.json 记录）、notes_file（notes.json v2）。v1 只写 anchor 的 editor+error 与 output 的 kind=diagram；v2 增补锚点可选对象与 question 记录；v3 启用 explain/steps/hint 与 undoable_actions。详见 protocol/README.md。",
+  "$defs": {
+    "anchor": {
+      "title": "Anchor",
+      "description": "锚点：编辑器里一个可被重新定位的语义位置。v1 只填 editor + error；v2 增补可选对象。缺省字段不写。",
+      "type": "object",
+      "required": ["editor"],
+      "additionalProperties": false,
+      "properties": {
+        "editor": { "type": "string", "enum": ["godot"] },
+        "error": { "$ref": "#/$defs/error" },
+        "scene": { "$ref": "#/$defs/scene" },
+        "scene_node": { "$ref": "#/$defs/scene_node" },
+        "resource": { "$ref": "#/$defs/resource" },
+        "property": { "$ref": "#/$defs/property" },
+        "script": { "$ref": "#/$defs/script" },
+        "region": { "$ref": "#/$defs/region" },
+        "recent_actions": { "$ref": "#/$defs/recent_actions" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "captured_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "error": {
+      "title": "Error anchor (v1)",
+      "description": "Logger 捕获的编辑器进程内 error 级错误。",
+      "type": "object",
+      "required": ["message"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "function": { "type": "string" },
+        "message": { "type": "string" },
+        "stack": { "type": "string" },
+        "code": { "type": "string" },
+        "error_type": { "type": "string", "enum": ["error", "warning", "script", "shader"] },
+        "category": { "type": "string", "enum": ["parse_syntax", "undeclared_missing_member", "type_mismatch", "call_argument", "resource_engine", "fallback"] }
+      }
+    },
+    "scene": {
+      "title": "Scene anchor (v2)",
+      "type": "object",
+      "required": ["scene_file"],
+      "additionalProperties": false,
+      "properties": {
+        "scene_file": { "type": "string" },
+        "root_class": { "type": "string" }
+      }
+    },
+    "scene_node": {
+      "title": "Scene node anchor (v2)",
+      "type": "object",
+      "required": ["scene_file", "node_path"],
+      "additionalProperties": false,
+      "properties": {
+        "scene_file": { "type": "string" },
+        "node_path": { "type": "string", "description": "相对 edited_scene_root 的节点路径，不用编辑器内部绝对路径。" },
+        "class": { "type": "string" },
+        "selected": { "type": "boolean" }
+      }
+    },
+    "resource": {
+      "title": "Resource anchor (v2)",
+      "type": "object",
+      "required": ["resource_path"],
+      "additionalProperties": false,
+      "properties": {
+        "resource_path": { "type": "string" },
+        "type": { "type": "string" }
+      }
+    },
+    "property": {
+      "title": "Property anchor (v2)",
+      "type": "object",
+      "required": ["property_path"],
+      "additionalProperties": false,
+      "properties": {
+        "object_kind": { "type": "string", "enum": ["node", "resource", "unknown"] },
+        "object_ref": { "type": "string", "description": "节点路径或 resource_path 等对象标识。" },
+        "property_path": { "type": "string" },
+        "selected": { "type": "boolean" },
+        "hovered": { "type": "boolean", "description": "悬停类近似来源；不进入 exact。" }
+      }
+    },
+    "script": {
+      "title": "Script anchor (v2)",
+      "type": "object",
+      "required": ["file", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 0 },
+        "line_text_hash": { "type": "string", "description": "该行文本指纹，用于发现原位置已变化。" }
+      }
+    },
+    "region": {
+      "title": "Region anchor (v2，近似兜底，取代草稿 control_path)",
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "enum": ["inspector", "scene_tree", "script_editor", "filesystem", "viewport_2d", "viewport_3d", "unknown"] },
+        "control_class": { "type": "string" },
+        "control_path": { "type": "string", "description": "编辑器运行时控件路径快照，不当跨版本唯一 ID。" },
+        "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x, y, w, h] 选区矩形。" }
+      }
+    },
+    "recent_actions": {
+      "title": "Recent actions (v2)",
+      "type": "array",
+      "description": "UndoRedo 动作名（本地化文本，不含对象与时间戳）。",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "localized": { "type": "boolean" },
+          "history": { "type": "string", "enum": ["scene", "global"] }
+        }
+      }
+    },
+    "confidence": {
+      "title": "Anchor confidence",
+      "type": "string",
+      "enum": ["exact", "mixed", "approximate"]
+    },
+    "beat": {
+      "title": "Beat",
+      "type": "object",
+      "required": ["id", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string", "description": "当前拍的手写短注文案（单句短句）。" },
+        "focus": { "type": "string", "description": "当前拍聚焦的图示元素引用。" },
+        "code_ref": { "type": "string", "description": "指向报错/锚定代码位置的引用。" }
+      }
+    },
+    "diagram_payload": {
+      "title": "Diagram payload",
+      "type": "object",
+      "required": ["theme", "beats"],
+      "properties": {
+        "theme": { "type": "string", "enum": ["note", "comic", "contrast"], "description": "便签 / 漫画 / 对照。" },
+        "beats": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/beat" } }
+      }
+    },
+    "action": {
+      "title": "Undoable action (v3 工作模式)",
+      "type": "object",
+      "required": ["op", "target", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "type": "string", "enum": ["set_property", "edit_script"] },
+        "target": { "type": "string", "description": "锚点引用 / 节点路径 / 资源路径 / 脚本文件。" },
+        "params": { "type": "object" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "op": { "const": "set_property" } }, "required": ["op"] },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "required": ["property", "value"],
+                "properties": { "property": { "type": "string" } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "op": { "const": "edit_script" } }, "required": ["op"] },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "required": ["line", "expected_old_hash", "new_text"],
+                "properties": {
+                  "line": { "type": "integer", "minimum": 1 },
+                  "expected_old_hash": { "type": "string" },
+                  "new_text": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "output": {
+      "title": "Runtime output",
+      "description": "运行时归一化后的受约束 JSON。v1 只用 kind=diagram；v3 启用 explain / steps / hint 与 undoable_actions。",
+      "type": "object",
+      "required": ["kind", "anchor_ref", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["diagram", "explain", "steps", "hint"] },
+        "anchor_ref": { "type": "string", "description": "指回本次请求锚点的引用。" },
+        "payload": { "type": "object" },
+        "undoable_actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "diagram" } }, "required": ["kind"] },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/diagram_payload" } } }
+        }
+      ]
+    },
+    "record": {
+      "title": "Notes record (v2)",
+      "type": "object",
+      "required": ["id", "type", "anchor", "created_at", "project"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["question", "memory_anchor"] },
+        "question": { "type": "string" },
+        "anchor_type": { "type": "string", "enum": ["inspector", "script", "scene_tree", "resource", "error", "viewport", "other"] },
+        "anchor": { "$ref": "#/$defs/anchor" },
+        "beats": { "type": "array", "items": { "$ref": "#/$defs/beat" } },
+        "theme": { "type": "string", "enum": ["note", "comic", "contrast"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "project": {
+          "type": "object",
+          "required": ["name"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "path": { "type": "string" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "question" } }, "required": ["type"] },
+          "then": { "required": ["question", "anchor_type"] }
+        }
+      ]
+    },
+    "notes_file": {
+      "title": "notes.json (v2)",
+      "description": "位于 EditorPaths.get_data_dir()/koharu/notes.json。v1 旧记录（无 version / type / anchor_type）读取时按 memory_anchor 兼容，写回时升级并写 version: 2。",
+      "type": "object",
+      "required": ["version", "records"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "const": 2 },
+        "records": { "type": "array", "items": { "$ref": "#/$defs/record" } }
+      }
+    }
+  }
+}
