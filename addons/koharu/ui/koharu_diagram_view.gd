@@ -2,11 +2,12 @@
 class_name KoharuDiagramView
 extends Control
 
-## 自绘「便签」图示层（GDScript `Control` 自绘，非模态、不抢焦点）。
-##
-## 4 拍：便签卡（先看这里 / 关键线索 / 所以）+ 无纸手写收束句（`focus = freehand`）。
-## 当前拍强调色焦点、已读拍 0.55 透明、未读隐藏；箭头从便签指向报错行。
-## 所有颜色来自 [KoharuTheme] token，文案/控制标签/手写字体全部来自内容数据。
+## 自绘图示层（GDScript `Control` 自绘，非模态、不抢焦点），按 `payload.theme` 分主题绘制：
+## - 便签：3 张带樱粉折角的手写便签 + 无纸手写收束句（`focus = freehand`）；
+## - 漫画：横向三格线框（格标题 + 格号 + 配文）+ 格间手绘箭头/小字；第 3 拍从第 ③ 格
+##   拉长曲线锚回报错行；第 4 拍强调框回第 ① 格 + 收束句。
+## 当前拍强调色焦点、已读拍 0.55 透明、未读隐藏；所有颜色来自 [KoharuTheme] token，
+## 文案/控制标签/格标题/手写字体全部来自内容数据。
 ## 点击图示空白处推进下一拍；底部自绘控件提供上一拍 / 圆点 / 下一步或重播 /
 ## 自动播放或暂停 / 收起；控件没有独立子节点，不抢键盘焦点。
 
@@ -44,12 +45,33 @@ const ARROW_SPREAD := 0.52
 const ARROW_SEGMENTS := 16
 const CONTROL_KEYS := ["prev", "next", "replay", "auto", "pause", "collapse"]
 
+const COMIC_PANEL_COUNT := 3
+const COMIC_PANEL_WIDTH := 154.0
+const COMIC_PANEL_MIN_HEIGHT := 96.0
+const COMIC_PANEL_GAP := 46.0
+const COMIC_PANEL_RADII := [8.0, 9.0, 7.0, 10.0]
+const COMIC_PANEL_PADDING := 10.0
+const COMIC_PANEL_FONT_SIZE := 14
+const COMIC_BADGE_RADIUS := 10.0
+const COMIC_BADGE_FONT_SIZE := 12
+const COMIC_BADGE_OFFSET := Vector2(3.0, -3.0)
+const COMIC_TITLE_HEIGHT := 20.0
+const COMIC_TITLE_GAP := 8.0
+const COMIC_CAPTION_FONT_SIZE := 13
+const COMIC_GAP_FONT_SIZE := 11
+const COMIC_CLOSING_GAP := 36.0
+const COMIC_CURVE_DROP := 78.0
+const COMIC_FOCUS_RING_GROW := 4.0
+
 var _theme: KoharuTheme
 var _font_names: PackedStringArray = PackedStringArray()
 var _font: Font
 var _output: Dictionary = {}
+var _theme_id: String = KoharuDiagramBuilder.DEFAULT_THEME
 var _beats: Array[Dictionary] = []
 var _kickers: PackedStringArray = PackedStringArray()
+var _panel_labels: PackedStringArray = PackedStringArray()
+var _gap_labels: PackedStringArray = PackedStringArray()
 var _control_labels: Dictionary = {}
 var _player: KoharuBeatPlayer
 var _placement_side: String = "corner"
@@ -62,6 +84,11 @@ var _card_rects: Array[Rect2] = []
 var _card_beat_indices: Array[int] = []
 var _freehand_beat_index: int = -1
 var _freehand_rect: Rect2 = Rect2()
+var _panel_rects: Array[Rect2] = []
+var _comic_strip_bottom: float = 0.0
+var _comic_closing_rect: Rect2 = Rect2()
+var _comic_closing_beat_index: int = -1
+var _comic_closing_panel_index: int = -1
 var _controls: Dictionary = {}
 
 
@@ -87,17 +114,21 @@ func setup(theme: KoharuTheme, font_names: PackedStringArray = PackedStringArray
 	queue_redraw()
 
 
-func load_output(output: Dictionary, kickers: PackedStringArray = PackedStringArray(), controls: Dictionary = {}) -> void:
+func load_output(output: Dictionary, kickers: PackedStringArray = PackedStringArray(), controls: Dictionary = {}, labels: Dictionary = {}) -> void:
 	_output = output.duplicate(true)
 	_beats.clear()
+	_theme_id = KoharuDiagramBuilder.DEFAULT_THEME
 	var payload: Variant = _output.get("payload")
 	if payload is Dictionary:
+		_theme_id = str((payload as Dictionary).get("theme", _theme_id))
 		var raw_beats: Variant = (payload as Dictionary).get("beats")
 		if raw_beats is Array:
 			for beat: Variant in raw_beats:
 				if beat is Dictionary:
 					_beats.append((beat as Dictionary).duplicate(true))
 	_kickers = kickers
+	_panel_labels = _string_array(labels.get("panels", []))
+	_gap_labels = _string_array(labels.get("gaps", []))
 	for key: String in CONTROL_KEYS:
 		_control_labels[key] = str(controls.get(key, ""))
 	_card_beat_indices.clear()
@@ -173,6 +204,13 @@ func get_content_rect() -> Rect2:
 func get_control_rect(control_id: String) -> Rect2:
 	if _controls.has(control_id):
 		return _controls[control_id]
+	return Rect2()
+
+
+## 漫画主题的第 `index` 格线框（视图本地坐标）；非漫画主题或越界返回空矩形。
+func get_panel_rect(index: int) -> Rect2:
+	if index >= 0 and index < _panel_rects.size():
+		return _panel_rects[index]
 	return Rect2()
 
 
@@ -284,7 +322,20 @@ func _label(key: String) -> String:
 
 func _rebuild_layout() -> void:
 	_card_rects.clear()
+	_freehand_rect = Rect2()
+	_panel_rects.clear()
+	_comic_strip_bottom = 0.0
+	_comic_closing_rect = Rect2()
+	_comic_closing_beat_index = -1
+	_comic_closing_panel_index = -1
 	_controls.clear()
+	if _theme_id == "comic":
+		_layout_comic()
+	else:
+		_layout_note()
+
+
+func _layout_note() -> void:
 	var y := ORIGIN.y
 	for card_slot in _card_beat_indices.size():
 		if card_slot >= CARD_WIDTHS.size():
@@ -297,13 +348,42 @@ func _rebuild_layout() -> void:
 	if _freehand_beat_index >= 0:
 		_freehand_rect = Rect2(ORIGIN.x + 4.0, content_bottom + FREEHAND_GAP, 360.0, FREEHAND_HEIGHT)
 		content_bottom = _freehand_rect.end.y
-	var controls_y := content_bottom + CONTROLS_GAP
 	var content_w := 0.0
 	for rect: Rect2 in _card_rects:
 		content_w = maxf(content_w, rect.end.x - ORIGIN.x)
 	if _freehand_beat_index >= 0:
 		content_w = maxf(content_w, _freehand_rect.end.x - ORIGIN.x)
+	_layout_controls(content_bottom, content_w)
 
+
+func _layout_comic() -> void:
+	var count := mini(_beats.size(), COMIC_PANEL_COUNT)
+	var inner_width := COMIC_PANEL_WIDTH - 2.0 * COMIC_PANEL_PADDING
+	var max_caption_h := 0.0
+	for i in count:
+		max_caption_h = maxf(max_caption_h, _multiline_height(str(_beats[i].get("text", "")), inner_width, COMIC_CAPTION_FONT_SIZE))
+	var panel_h := maxf(
+		COMIC_PANEL_MIN_HEIGHT,
+		COMIC_PANEL_PADDING + COMIC_TITLE_HEIGHT + COMIC_TITLE_GAP + max_caption_h + COMIC_PANEL_PADDING)
+	for i in count:
+		var x := ORIGIN.x + float(i) * (COMIC_PANEL_WIDTH + COMIC_PANEL_GAP)
+		_panel_rects.append(Rect2(x, ORIGIN.y, COMIC_PANEL_WIDTH, panel_h))
+	_comic_strip_bottom = ORIGIN.y + panel_h if count > 0 else ORIGIN.y
+	var content_bottom := _comic_strip_bottom
+	var content_w := float(COMIC_PANEL_COUNT) * COMIC_PANEL_WIDTH + float(COMIC_PANEL_COUNT - 1) * COMIC_PANEL_GAP if count > 0 else 0.0
+	if _beats.size() > COMIC_PANEL_COUNT and content_w > 0.0:
+		_comic_closing_beat_index = COMIC_PANEL_COUNT
+		_comic_closing_panel_index = _panel_index_for_beat(_comic_closing_beat_index)
+		var closing_text := str(_beats[_comic_closing_beat_index].get("text", ""))
+		var closing_height := maxf(_multiline_height(closing_text, content_w, FREEHAND_FONT_SIZE), FREEHAND_HEIGHT)
+		_comic_closing_rect = Rect2(ORIGIN.x + 4.0, _comic_strip_bottom + COMIC_CLOSING_GAP, content_w, closing_height)
+		content_bottom = _comic_closing_rect.end.y
+		content_w = maxf(content_w, _comic_closing_rect.end.x - ORIGIN.x)
+	_layout_controls(content_bottom, content_w)
+
+
+func _layout_controls(content_bottom: float, content_w: float) -> void:
+	var controls_y := content_bottom + CONTROLS_GAP
 	var x := ORIGIN.x
 	_controls["prev"] = Rect2(x, controls_y, PREV_WIDTH, CONTROL_HEIGHT)
 	x += PREV_WIDTH + CONTROL_GAP
@@ -333,8 +413,26 @@ func _card_height(beat_index: int, width: float) -> float:
 	return CARD_PADDING * 2.0 + KICKER_LINE_HEIGHT + 3.0 + text_height
 
 
-func _kicker_at(index: int) -> String:
-	return _kickers[index] if index >= 0 and index < _kickers.size() else ""
+static func _label_at(values: PackedStringArray, index: int) -> String:
+	return values[index] if index >= 0 and index < values.size() else ""
+
+
+## 漫画里一拍聚焦的格子序号（由 beat 的 `focus = panel_N` 读出；非法值退回按拍序）。
+func _panel_index_for_beat(beat_index: int) -> int:
+	var focus := str(_beats[beat_index].get("focus", "")) if beat_index >= 0 and beat_index < _beats.size() else ""
+	if focus.begins_with("panel_"):
+		var parsed := int(focus.trim_prefix("panel_")) - 1
+		if parsed >= 0 and parsed < COMIC_PANEL_COUNT:
+			return parsed
+	return clampi(beat_index, 0, COMIC_PANEL_COUNT - 1)
+
+
+static func _string_array(value: Variant) -> PackedStringArray:
+	var result := PackedStringArray()
+	if value is PackedStringArray or value is Array:
+		for item: Variant in value:
+			result.append(str(item))
+	return result
 
 
 func _text_width(text: String, font_size: int) -> float:
@@ -363,9 +461,16 @@ func _draw() -> void:
 	if _theme == null or _beats.is_empty():
 		return
 	var palette := _palette()
-	var ink: Color = palette["ink"]
 	var current := _player.beat_index
+	if _theme_id == "comic":
+		_draw_comic(palette, current)
+	else:
+		_draw_note(palette, current)
+	_draw_controls(palette, current)
 
+
+func _draw_note(palette: Dictionary, current: int) -> void:
+	var ink: Color = palette["ink"]
 	if _anchor_pointer_active and not _card_rects.is_empty():
 		_draw_anchor_arrow(palette, KoharuBeatPlayer.visual_alpha(0, current))
 	if _card_rects.size() >= 2 and current >= 1:
@@ -392,9 +497,7 @@ func _draw() -> void:
 		_draw_card(slot, beat_index, _card_rects[slot], palette, KoharuBeatPlayer.visual_alpha(beat_index, current), beat_index == current)
 
 	if _freehand_beat_index >= 0 and _freehand_beat_index <= current:
-		_draw_freehand(str(_beats[_freehand_beat_index].get("text", "")), palette, KoharuBeatPlayer.visual_alpha(_freehand_beat_index, current))
-
-	_draw_controls(palette, current)
+		_draw_freehand(_freehand_rect, str(_beats[_freehand_beat_index].get("text", "")), palette, KoharuBeatPlayer.visual_alpha(_freehand_beat_index, current))
 
 
 ## 从第一张便签边缘弯向报错行落点，箭头尖端落在报错行上。
@@ -434,9 +537,7 @@ func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, al
 		_rounded_rect_points(local_rect, CARD_RADII),
 		_with_alpha(surface, surface.a * alpha))
 	var border_color := accent if is_current else line
-	var outline := _rounded_rect_points(local_rect, CARD_RADII)
-	outline.append(outline[0])
-	draw_polyline(outline, _with_alpha(border_color, border_color.a * alpha), LINE_WIDTH, true)
+	draw_polyline(_rounded_rect_outline(local_rect, CARD_RADII), _with_alpha(border_color, border_color.a * alpha), LINE_WIDTH, true)
 
 	var fold := minf(CARD_FOLD_SIZE, local_rect.size.x * 0.5)
 	draw_colored_polygon(PackedVector2Array([
@@ -450,7 +551,7 @@ func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, al
 	var tick_center := Vector2(x0 + 4.0, local_rect.position.y + pad + 8.0)
 	var tick_color := accent if is_current else ink
 	draw_circle(tick_center, 3.5, _with_alpha(tick_color, tick_color.a * alpha))
-	var kicker := _kicker_at(slot)
+	var kicker := _label_at(_kickers, slot)
 	if not kicker.is_empty():
 		draw_string(
 			_font,
@@ -474,11 +575,11 @@ func _draw_card(slot: int, beat_index: int, rect: Rect2, palette: Dictionary, al
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _draw_freehand(text: String, palette: Dictionary, alpha: float) -> void:
+func _draw_freehand(rect: Rect2, text: String, palette: Dictionary, alpha: float) -> void:
 	var ink: Color = palette["ink"]
 	var accent: Color = palette["accent"]
-	var origin := _freehand_rect.position
-	draw_circle(Vector2(origin.x + 4.0, origin.y + 11.0), 3.5, accent)
+	var origin := rect.position
+	draw_circle(Vector2(origin.x + 4.0, origin.y + 11.0), 3.5, _with_alpha(accent, accent.a * alpha))
 	draw_string(
 		_font,
 		Vector2(origin.x + 15.0, origin.y + 16.0),
@@ -487,6 +588,136 @@ func _draw_freehand(text: String, palette: Dictionary, alpha: float) -> void:
 		-1.0,
 		FREEHAND_FONT_SIZE,
 		_with_alpha(ink, ink.a * alpha))
+
+
+# ---------------------------------------------------------------- comic drawing
+
+func _draw_comic(palette: Dictionary, current: int) -> void:
+	var ink: Color = palette["ink"]
+	for i in range(1, _panel_rects.size()):
+		if i > current:
+			continue
+		var arrow_alpha := KoharuBeatPlayer.visual_alpha(i, current)
+		var left: Rect2 = _panel_rects[i - 1]
+		var right: Rect2 = _panel_rects[i]
+		var from := Vector2(left.end.x + 2.0, left.position.y + left.size.y * 0.42)
+		var to := Vector2(right.position.x - 2.0, right.position.y + right.size.y * 0.48)
+		var middle := from.lerp(to, 0.5) + Vector2(0.0, -9.0)
+		_draw_curved_arrow(from, middle, to, _with_alpha(ink, ink.a * arrow_alpha))
+		var gap_text := _label_at(_gap_labels, i - 1)
+		if not gap_text.is_empty():
+			var gap_width := _text_width(gap_text, COMIC_GAP_FONT_SIZE)
+			var gap_pos := Vector2((from.x + to.x) * 0.5 - gap_width * 0.5, left.get_center().y + 11.0)
+			draw_string(_font, gap_pos, gap_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, COMIC_GAP_FONT_SIZE, _with_alpha(ink, ink.a * 0.78 * arrow_alpha))
+
+	if _anchor_pointer_active and _panel_rects.size() >= COMIC_PANEL_COUNT and current >= 2:
+		_draw_comic_anchor_curve(palette, KoharuBeatPlayer.visual_alpha(2, current))
+
+	for i in _panel_rects.size():
+		if i > current:
+			continue
+		var is_focus := current == i
+		var is_refocus := _comic_closing_beat_index >= 0 and current >= _comic_closing_beat_index and i == _comic_closing_panel_index
+		var panel_alpha := 1.0 if is_refocus else KoharuBeatPlayer.visual_alpha(i, current)
+		_draw_comic_panel(i, _panel_rects[i], palette, panel_alpha, is_focus or is_refocus, is_refocus)
+
+	if _comic_closing_beat_index >= 0 and _comic_closing_beat_index <= current:
+		_draw_freehand(
+			_comic_closing_rect,
+			str(_beats[_comic_closing_beat_index].get("text", "")),
+			palette,
+			KoharuBeatPlayer.visual_alpha(_comic_closing_beat_index, current))
+
+
+func _draw_comic_panel(index: int, rect: Rect2, palette: Dictionary, alpha: float, focused: bool, refocused: bool) -> void:
+	var ink: Color = palette["ink"]
+	var line: Color = palette["line"]
+	var surface: Color = palette["surface"]
+	var accent: Color = palette["accent"]
+	var shadow: Color = palette["shadow"]
+	if refocused:
+		draw_polyline(
+			_rounded_rect_outline(rect.grow(COMIC_FOCUS_RING_GROW), COMIC_PANEL_RADII),
+			_with_alpha(accent, accent.a * 0.34 * alpha),
+			LINE_WIDTH,
+			true)
+	draw_colored_polygon(
+		_rounded_rect_points(Rect2(rect.position + CARD_SHADOW_OFFSET, rect.size), COMIC_PANEL_RADII),
+		_with_alpha(shadow, shadow.a * alpha))
+	draw_colored_polygon(_rounded_rect_points(rect, COMIC_PANEL_RADII), _with_alpha(surface, surface.a * alpha))
+	var border: Color = accent if focused else line
+	draw_polyline(_rounded_rect_outline(rect, COMIC_PANEL_RADII), _with_alpha(border, border.a * alpha), LINE_WIDTH, true)
+
+	var inner_width := rect.size.x - 2.0 * COMIC_PANEL_PADDING
+	var title := _label_at(_panel_labels, index)
+	if not title.is_empty():
+		var title_y := rect.position.y + COMIC_PANEL_PADDING + float(COMIC_PANEL_FONT_SIZE)
+		draw_string(
+			_font,
+			Vector2(rect.position.x + COMIC_PANEL_PADDING, title_y),
+			title,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			inner_width,
+			COMIC_PANEL_FONT_SIZE,
+			_with_alpha(ink, ink.a * alpha))
+		var underline_y := rect.position.y + COMIC_PANEL_PADDING + COMIC_TITLE_HEIGHT + 2.0
+		draw_polyline(PackedVector2Array([
+			Vector2(rect.position.x + COMIC_PANEL_PADDING + 6.0, underline_y + 1.0),
+			Vector2(rect.position.x + rect.size.x * 0.5, underline_y - 0.8),
+			Vector2(rect.end.x - COMIC_PANEL_PADDING - 6.0, underline_y + 1.2),
+		]), _with_alpha(line, line.a * 0.95 * alpha), LINE_WIDTH, true)
+
+	var badge_center := rect.position + COMIC_BADGE_OFFSET
+	draw_circle(badge_center, COMIC_BADGE_RADIUS, _with_alpha(surface, surface.a * alpha), true, -1.0, true)
+	var badge_color := accent if focused else line
+	draw_arc(badge_center, COMIC_BADGE_RADIUS, 0.0, TAU, 24, _with_alpha(badge_color, badge_color.a * alpha), LINE_WIDTH, true)
+	var number := str(index + 1)
+	var number_width := _text_width(number, COMIC_BADGE_FONT_SIZE)
+	var number_pos := Vector2(badge_center.x - number_width * 0.5, badge_center.y + float(COMIC_BADGE_FONT_SIZE) * 0.34)
+	draw_string(_font, number_pos, number, HORIZONTAL_ALIGNMENT_LEFT, -1.0, COMIC_BADGE_FONT_SIZE, _with_alpha(ink, ink.a * alpha))
+
+	var caption := str(_beats[index].get("text", "")) if index < _beats.size() else ""
+	if caption.is_empty():
+		return
+	var caption_y := rect.position.y + COMIC_PANEL_PADDING + COMIC_TITLE_HEIGHT + COMIC_TITLE_GAP + float(COMIC_CAPTION_FONT_SIZE)
+	draw_multiline_string(
+		_font,
+		Vector2(rect.position.x + COMIC_PANEL_PADDING, caption_y),
+		caption,
+		HORIZONTAL_ALIGNMENT_CENTER,
+		inner_width,
+		COMIC_CAPTION_FONT_SIZE,
+		-1,
+		_with_alpha(ink, ink.a * alpha))
+
+
+## 从第 ③ 格拉长曲线锚回报错行落点（视图本地坐标的 `_anchor_pointer`）。
+func _draw_comic_anchor_curve(palette: Dictionary, alpha: float) -> void:
+	var panel: Rect2 = _panel_rects[COMIC_PANEL_COUNT - 1]
+	var target := _anchor_pointer
+	var from := Vector2.ZERO
+	var control := Vector2.ZERO
+	if target.y < 0.0:
+		from = Vector2(panel.get_center().x, panel.position.y)
+		control = from.lerp(target, 0.5) + Vector2(26.0, -14.0)
+	elif target.y > _comic_strip_bottom or (target.x > panel.position.x and target.x < panel.end.x):
+		from = Vector2(panel.get_center().x, panel.end.y)
+		control = from.lerp(target, 0.5) + Vector2(30.0, 16.0)
+	elif target.x >= panel.end.x:
+		from = Vector2(panel.end.x, panel.position.y + panel.size.y * 0.55)
+		var direction := target - from
+		var perpendicular := Vector2(-direction.y, direction.x).normalized() * minf(direction.length() * 0.28, 44.0)
+		control = from.lerp(target, 0.5) + perpendicular
+	elif target.y <= panel.position.y + panel.size.y * 0.5:
+		# 报错行在左侧、与格子上半部同高：从第 ③ 格上沿绕到整条漫画上方再落回报错行。
+		from = Vector2(panel.get_center().x, panel.position.y)
+		control = Vector2(target.x + (from.x - target.x) * 0.42, minf(from.y, target.y) - 58.0)
+	else:
+		# 报错行在左侧、更低：从第 ③ 格右下沿从漫画下方绕过去。
+		from = Vector2(panel.end.x, panel.end.y)
+		control = Vector2(target.x + (from.x - target.x) * 0.5, maxf(from.y, target.y) + COMIC_CURVE_DROP)
+	var ink: Color = palette["ink"]
+	_draw_curved_arrow(from, control, target, _with_alpha(ink, ink.a * 0.9 * alpha))
 
 
 func _draw_controls(palette: Dictionary, current: int) -> void:
@@ -525,9 +756,7 @@ func _draw_pill(
 	var points := _rounded_rect_points(rect, radii)
 	draw_colored_polygon(points, surface)
 	var border: Color = border_override if border_override is Color else line
-	var outline := points.duplicate()
-	outline.append(outline[0])
-	draw_polyline(outline, _with_alpha(border, border.a * alpha), LINE_WIDTH, true)
+	draw_polyline(_rounded_rect_outline(rect, radii), _with_alpha(border, border.a * alpha), LINE_WIDTH, true)
 	if label.is_empty():
 		return
 	var text_size := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, CONTROL_FONT_SIZE)
@@ -556,6 +785,14 @@ func _draw_curved_arrow(from: Vector2, control: Vector2, to: Vector2, color: Col
 	var a := to - Vector2(cos(angle - ARROW_SPREAD), sin(angle - ARROW_SPREAD)) * ARROW_LENGTH
 	var b := to - Vector2(cos(angle + ARROW_SPREAD), sin(angle + ARROW_SPREAD)) * ARROW_LENGTH
 	draw_polyline(PackedVector2Array([a, to, b]), color, LINE_WIDTH, true)
+
+
+## 圆角矩形闭合折线（可直接交给 `draw_polyline`）。
+static func _rounded_rect_outline(rect: Rect2, radii: Array) -> PackedVector2Array:
+	var outline := _rounded_rect_points(rect, radii)
+	if not outline.is_empty():
+		outline.append(outline[0])
+	return outline
 
 
 ## 圆角矩形顶点（顺时针，四角半径顺序：左上 / 右上 / 右下 / 左下）。

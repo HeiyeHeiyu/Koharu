@@ -91,3 +91,25 @@ func test_character_visibility_defaults_on_and_respects_setting() -> void:
 
 func test_setting_key_uses_koharu_prefix() -> void:
 	assert_true(KoharuPlugin.SETTING_VISIBLE.begins_with("koharu/"), "editor setting keys are koharu-prefixed")
+	assert_true(KoharuPlugin.SETTING_DIAGRAM_THEME.begins_with("koharu/"), "editor setting keys are koharu-prefixed")
+	assert_eq(KoharuPlugin.DEFAULT_DIAGRAM_THEME, "note", "diagram theme defaults to note (便签)")
+	assert_eq(KoharuPlugin.SETTING_DIAGRAM_THEME, "koharu/diagram_theme")
+
+
+func test_diagram_theme_resolves_index_to_available_theme_ids() -> void:
+	var available := PackedStringArray(["note", "comic"])
+	var settings := FakeSettings.new()
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note", "missing setting defaults to note")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 0}
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 1}
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "comic", "index 1 selects the comic theme")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 2}
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note", "out-of-range index falls back to note")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: -1}
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: "comic"}
+	assert_eq(KoharuPlugin.diagram_theme(settings, available), "note", "non-integer stored value falls back to note")
+	assert_eq(KoharuPlugin.diagram_theme(null, available), "note")
+	settings.values = {KoharuPlugin.SETTING_DIAGRAM_THEME: 1}
+	assert_eq(KoharuPlugin.diagram_theme(settings, PackedStringArray()), "note", "no available themes falls back to note")

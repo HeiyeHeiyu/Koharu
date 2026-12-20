@@ -25,13 +25,36 @@ func before_each() -> void:
 	}, "note")
 
 
-func _mount_view(output: Dictionary = {}) -> KoharuDiagramView:
+func _anchor(category: String = "undeclared_missing_member") -> Dictionary:
+	return {
+		"editor": "godot",
+		"error": {
+			"file": "res://scripts/pot.gd",
+			"line": 42,
+			"message": 'Identifier "Pot" not declared in the current scope.',
+			"error_type": "script",
+			"category": category,
+		},
+	}
+
+
+func _build(category: String, theme_id: String) -> Dictionary:
+	return _builder.build_output(_anchor(category), theme_id)
+
+
+func _mount_output(output: Dictionary, theme_id: String, labels: Dictionary) -> KoharuDiagramView:
 	var view := KoharuDiagramView.new()
 	add_child_autofree(view)
 	view.setup(_theme, PackedStringArray(["LXGW WenKai", "KaiTi"]))
-	view.load_output(output if not output.is_empty() else _output, _builder.kickers("note"), _builder.controls("note"))
+	view.load_output(output, _builder.kickers(theme_id), _builder.controls(theme_id), labels)
 	view.open()
 	return view
+
+
+func _mount_view(output: Dictionary = {}, theme_id: String = "note", with_labels: bool = true) -> KoharuDiagramView:
+	var chosen := output if not output.is_empty() else _build("undeclared_missing_member", theme_id)
+	var labels := _builder.beat_labels(_anchor(), theme_id) if with_labels else {}
+	return _mount_output(chosen, theme_id, labels)
 
 
 func _click_control(view: KoharuDiagramView, control_id: String) -> void:
@@ -189,19 +212,140 @@ func test_theme_can_change_live_without_losing_state() -> void:
 
 
 func test_load_output_for_all_categories_produces_four_drawable_beats() -> void:
-	for category: String in ["parse_syntax", "undeclared_missing_member", "type_mismatch", "call_argument", "resource_engine", "fallback"]:
-		var output := _builder.build_output({
-			"editor": "godot",
-			"error": {"file": "res://a.gd", "line": 5, "message": "some message", "error_type": "error", "category": category},
-		}, "note")
-		var view := _mount_view(output)
-		assert_eq(view.beats().size(), 4, "%s renders four beats" % category)
+	for theme_id: String in ["note", "comic"]:
+		for category: String in ["parse_syntax", "undeclared_missing_member", "type_mismatch", "call_argument", "resource_engine", "fallback"]:
+			var output := _builder.build_output(_anchor(category), theme_id)
+			var view := _mount_output(output, theme_id, _builder.beat_labels(_anchor(category), theme_id))
+			assert_eq(view.beats().size(), 4, "%s/%s renders four beats" % [theme_id, category])
+			if theme_id == "comic":
+				assert_gt(view.get_panel_rect(0).size.x, 0.0, "%s comic strip has panels" % category)
+			else:
+				assert_eq(view.get_panel_rect(0), Rect2(), "%s note theme has no comic panels" % category)
+			for i in 4:
+				view.go_to_beat(i)
+				assert_eq(view.beat_index(), i)
+				assert_eq(view.beat_state(i), "current")
+			view.set_placement_side("right")
+			view.set_anchor_pointer(Vector2(-14.0, 11.0), true)
+			view.set_placement_side("corner")
+			view.set_anchor_pointer(Vector2.ZERO, false)
+			view.queue_redraw()
+
+
+func test_comic_view_opens_with_three_horizontal_panels_and_four_beats() -> void:
+	var view := _mount_view(_build("undeclared_missing_member", "comic"), "comic")
+	assert_true(view.visible)
+	assert_eq(view.beats().size(), 4)
+	assert_eq(view.beat_index(), 0)
+	assert_eq(view.current_beat()["text"], "第 ① 格：你写下的名字。")
+	var size := view.get_diagram_size()
+	assert_gt(size.x, 500.0, "comic strip is wider than it is tall")
+	assert_gt(size.y, 200.0)
+	var bounds := Rect2(Vector2.ZERO, size)
+	var content := view.get_content_rect()
+	var previous: Rect2 = Rect2()
+	var first: Rect2 = Rect2()
+	for i in 3:
+		var rect := view.get_panel_rect(i)
+		assert_gt(rect.size.x, 0.0, "panel %d exists" % i)
+		assert_gt(rect.size.y, 0.0)
+		assert_true(bounds.encloses(rect), "panel %d stays inside the diagram" % i)
+		assert_true(content.encloses(rect), "panel %d stays inside the content area" % i)
+		if i == 0:
+			first = rect
+		else:
+			assert_gt(rect.position.x, previous.end.x, "panel %d sits to the right of panel %d" % [i, i - 1])
+			assert_false(rect.intersects(previous), "comic panels do not overlap")
+		previous = rect
+	assert_eq(first.position.y, view.get_panel_rect(1).position.y, "three panels are laid out horizontally")
+	assert_eq(first.size.y, view.get_panel_rect(1).size.y)
+	assert_eq(view.get_panel_rect(3), Rect2(), "there is no fourth panel")
+	assert_eq(view.get_panel_rect(-1), Rect2())
+	var controls_below := view.get_control_rect("prev")
+	assert_gt(controls_below.position.y, previous.get_center().y, "controls sit below the strip")
+	assert_eq(_mount_view().get_panel_rect(0), Rect2(), "note theme has no comic panels")
+
+
+func test_comic_view_keeps_controls_and_three_beat_states() -> void:
+	var view := _mount_view(_build("type_mismatch", "comic"), "comic")
+	assert_eq(view.beat_state(0), "current")
+	assert_eq(view.beat_state(1), "future")
+	assert_almost_eq(view.beat_alpha(0), 1.0, 0.001)
+	assert_almost_eq(view.beat_alpha(1), 0.0, 0.001)
+	_click_control(view, "dot_1")
+	assert_eq(view.beat_index(), 1)
+	assert_eq(view.beat_state(0), "past")
+	assert_eq(view.beat_state(1), "current")
+	assert_almost_eq(view.beat_alpha(0), 0.55, 0.001)
+	_click_control(view, "prev")
+	assert_eq(view.beat_index(), 0)
+	_click_control(view, "next")
+	assert_eq(view.beat_index(), 1)
+	_click_control(view, "dot_3")
+	assert_eq(view.beat_index(), 3)
+	var closing := view.current_beat()
+	assert_eq(closing["focus"], "panel_1")
+	assert_eq(closing["text"], "回第 ① 格：先看这个值是哪种类型。")
+	_click_control(view, "next")
+	assert_eq(view.beat_index(), 0, "next becomes replay on the last comic beat")
+	_click_control(view, "auto")
+	assert_true(view.is_auto_playing())
+	view.tick(2.4)
+	assert_eq(view.beat_index(), 1)
+	view.close()
+	assert_false(view.visible)
+	assert_false(view.is_auto_playing())
+	view.open()
+	assert_true(view.visible)
+	assert_eq(view.beat_index(), 1, "beat position survives collapse and reopen")
+	view.handle_click(view.get_content_rect().get_center())
+	assert_eq(view.beat_index(), 2, "clicking the strip advances to the next beat")
+	watch_signals(view)
+	_click_control(view, "collapse")
+	assert_signal_emitted(view, "collapse_requested")
+
+
+func test_comic_view_is_non_modal_with_no_focusable_children() -> void:
+	var view := _mount_view(_build("resource_engine", "comic"), "comic")
+	assert_eq(view.mouse_filter, Control.MOUSE_FILTER_STOP)
+	assert_eq(view.focus_mode, Control.FOCUS_NONE)
+	assert_eq(view.find_children("*", "Window", true, false).size(), 0)
+	assert_eq(view.find_children("*", "AcceptDialog", true, false).size(), 0)
+	assert_eq(view.find_children("*", "Control", true, false).size(), 0)
+	view.handle_click(view.get_content_rect().get_center())
+	assert_ne(view.get_viewport().gui_get_focus_owner(), view)
+
+
+func test_comic_view_anchors_pointer_and_tolerates_missing_labels() -> void:
+	var view := _mount_view(_build("parse_syntax", "comic"), "comic", false)
+	assert_eq(view.beats().size(), 4)
+	var pointer_cases := {
+		"right": Vector2(-14.0, 11.0),
+		"left": Vector2(view.get_diagram_size().x + 14.0, 11.0),
+		"below": Vector2(40.0, -12.0),
+		"above": Vector2(40.0, view.get_diagram_size().y + 12.0),
+	}
+	for side: String in pointer_cases:
+		view.set_placement_side(side)
+		view.set_anchor_pointer(pointer_cases[side], true)
 		for i in 4:
 			view.go_to_beat(i)
-			assert_eq(view.beat_index(), i)
-			assert_eq(view.beat_state(i), "current")
-		view.set_placement_side("right")
-		view.set_anchor_pointer(Vector2(-14.0, 11.0), true)
-		view.set_placement_side("corner")
-		view.set_anchor_pointer(Vector2.ZERO, false)
-		view.queue_redraw()
+			view.queue_redraw()
+	assert_gt(view.get_diagram_size().x, 500.0, "layout still works without labels")
+
+
+func test_reloading_the_same_view_with_comic_and_back_to_note_replaces_layout() -> void:
+	var view := _mount_view()
+	view.next_beat()
+	assert_eq(view.beat_index(), 1)
+	var note_width := view.get_diagram_size().x
+	var comic := _build("undeclared_missing_member", "comic")
+	view.load_output(comic, _builder.kickers("comic"), _builder.controls("comic"), _builder.beat_labels(_anchor(), "comic"))
+	assert_eq(view.beat_index(), 0, "loading a new theme starts from beat 1")
+	assert_gt(view.get_panel_rect(0).size.x, 0.0, "comic layout replaces note cards")
+	assert_ne(view.get_diagram_size().x, note_width)
+	var note := _build("undeclared_missing_member", "note")
+	view.load_output(note, _builder.kickers("note"), _builder.controls("note"), {})
+	assert_eq(view.get_panel_rect(0), Rect2(), "switching back to note clears comic panels")
+	assert_eq(view.beat_index(), 0)
+	assert_gt(view.get_diagram_size().y, 250.0)

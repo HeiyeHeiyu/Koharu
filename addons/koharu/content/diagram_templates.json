@@ -154,6 +154,181 @@
           }
         ]
       }
+    },
+    "comic": {
+      "id": "comic",
+      "label": "漫画",
+      "beat_count": 4,
+      "categories": {
+        "parse_syntax": [
+          {
+            "id": "beat_1",
+            "focus": "panel_1",
+            "panel": "这行代码",
+            "gap": "读到这儿",
+            "text": "第 ① 格：这行看着挺正常。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "panel_2",
+            "panel": "读到意外符号",
+            "gap": "对不上",
+            "text": "第 ② 格：它读到一个不该出现的符号。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "panel_3",
+            "code_ref": "error_line",
+            "panel": "配不上对",
+            "text": "第 ③ 格：配不上对，所以卡在这儿了。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "panel_1",
+            "text": "回第 ① 格：先看这一行的括号和引号。"
+          }
+        ],
+        "undeclared_missing_member": [
+          {
+            "id": "beat_1",
+            "focus": "panel_1",
+            "panel": "这个名字",
+            "gap": "去查查",
+            "text": "第 ① 格：你写下的名字。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "panel_2",
+            "panel": "去作用域里找",
+            "gap": "没对上",
+            "text": "第 ② 格：它去作用域里找了一圈，没有同名的。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "panel_3",
+            "code_ref": "error_line",
+            "panel": "没找着",
+            "text": "第 ③ 格：找不到，所以停在这行。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "panel_1",
+            "text": "回第 ① 格：先看这个名字有没有拼对。"
+          }
+        ],
+        "type_mismatch": [
+          {
+            "id": "beat_1",
+            "focus": "panel_1",
+            "panel": "这个值",
+            "gap": "对一对",
+            "text": "第 ① 格：这个值是 {actual}。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "panel_2",
+            "panel": "这儿要的",
+            "gap": "不匹配",
+            "text": "第 ② 格：这个位置要的是 {expected}。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "panel_3",
+            "code_ref": "error_line",
+            "panel": "对不上",
+            "text": "第 ③ 格：类型对不上，所以报错。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "panel_1",
+            "text": "回第 ① 格：先看这个值是哪种类型。"
+          }
+        ],
+        "call_argument": [
+          {
+            "id": "beat_1",
+            "focus": "panel_1",
+            "panel": "定义",
+            "gap": "比一比",
+            "text": "第 ① 格：函数定义写着要几个参数。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "panel_2",
+            "panel": "调用",
+            "gap": "数不对",
+            "text": "第 ② 格：你这次传了几个。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "panel_3",
+            "code_ref": "error_line",
+            "panel": "对不上",
+            "text": "第 ③ 格：数目对不上，所以报错。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "panel_1",
+            "text": "回第 ① 格：先数一下定义要几个。"
+          }
+        ],
+        "resource_engine": [
+          {
+            "id": "beat_1",
+            "focus": "panel_1",
+            "panel": "报错里的路径",
+            "gap": "去找找",
+            "text": "第 ① 格：报错里写的路径。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "panel_2",
+            "panel": "去文件系统找",
+            "gap": "打不开",
+            "text": "第 ② 格：去文件系统里一找，没有，或者打不开。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "panel_3",
+            "code_ref": "error_line",
+            "panel": "没找到 / 读不了",
+            "text": "第 ③ 格：资源没加载上，所以报错。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "panel_1",
+            "text": "回第 ① 格：先看路径的拼写和大小写。"
+          }
+        ],
+        "fallback": [
+          {
+            "id": "beat_1",
+            "focus": "panel_1",
+            "panel": "哪一行",
+            "gap": "读一读",
+            "text": "第 ① 格：报错指到的位置。"
+          },
+          {
+            "id": "beat_2",
+            "focus": "panel_2",
+            "panel": "它在说什么",
+            "gap": "查起来",
+            "text": "第 ② 格：把报错原句摆出来。"
+          },
+          {
+            "id": "beat_3",
+            "focus": "panel_3",
+            "code_ref": "error_line",
+            "panel": "先从这里查",
+            "text": "第 ③ 格：先从这里查起。"
+          },
+          {
+            "id": "beat_4",
+            "focus": "panel_1",
+            "text": "回第 ① 格：先看这一行。"
+          }
+        ]
+      }
     }
   }
 }

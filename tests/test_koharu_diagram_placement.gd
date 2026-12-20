@@ -79,3 +79,20 @@ func test_unknown_anchor_without_corner_still_returns_valid_rect() -> void:
 	assert_eq(result["side"], "corner")
 	assert_true(BOUNDS.encloses(rect))
 	assert_eq(rect.size, DIAGRAM)
+
+
+func test_wide_comic_strip_fits_beside_the_error_line_without_covering_it() -> void:
+	# 实测漫画主题 4 拍图示尺寸（590×225，见 #5 渲染冒烟）；宽度远大于便签，用于验证侧放/回落。
+	var comic_size := Vector2(590, 225)
+	var line := Rect2(240, 200, 260, 20)
+	var result := _place(line, true, BOUNDS, CORNER, comic_size)
+	var rect: Rect2 = result["rect"]
+	assert_eq(result["side"], "right")
+	assert_true(BOUNDS.encloses(rect))
+	assert_false(rect.intersects(line), "wide comic strip must stay clear of the error line")
+	assert_gte(rect.position.x, line.end.x)
+	var narrow := Rect2(0, 0, 820, 520)
+	var below := _place(Rect2(40, 60, 300, 20), true, narrow, Rect2(), comic_size)
+	assert_eq(below["side"], "below")
+	assert_false(below["rect"].intersects(Rect2(40, 60, 300, 20)))
+	assert_true(narrow.encloses(below["rect"]))

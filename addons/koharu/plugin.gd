@@ -7,12 +7,15 @@ extends EditorPlugin
 ## 占位包），在 `EditorInterface.get_base_control()` 的右下角挂上 [KoharuCorner]，
 ## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：
 ## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；
-## - 按快捷键（默认 Ctrl+Alt+K）在报错行旁展开「便签」4 拍图示，空格/点击下一拍，
+## - 按快捷键（默认 Ctrl+Alt+K）在报错行旁展开 4 拍图示（主题由编辑器设置
+##   `koharu/diagram_theme` 选择：便签 / 漫画，默认便签并记住选择），空格/点击下一拍，
 ##   自动播放、重播、收起（Esc 或再按快捷键）；定位不到报错行时退到角落小春旁。
 ## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留。
 
 const SETTING_VISIBLE := "koharu/character_visible"
 const DEFAULT_VISIBLE := true
+const SETTING_DIAGRAM_THEME := "koharu/diagram_theme"
+const DEFAULT_DIAGRAM_THEME := KoharuDiagramBuilder.DEFAULT_THEME
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -27,7 +30,7 @@ var _responder: KoharuErrorResponder
 var _diagram_builder: KoharuDiagramBuilder
 var _diagram: KoharuDiagramView
 var _diagram_base: Control
-var _diagram_loaded_ref: String = ""
+var _diagram_loaded_key: String = ""
 var _last_anchor: Dictionary = {}
 
 
@@ -38,6 +41,7 @@ func _enter_tree() -> void:
 		return
 	_diagram_builder = KoharuDiagramBuilder.new()
 	_ensure_visible_setting()
+	_ensure_diagram_theme_setting()
 	_start_error_capture()
 	_mount_corner()
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
@@ -83,6 +87,20 @@ static func is_character_visible(settings: Object) -> bool:
 	return bool(value)
 
 
+## 编辑器设置里的图示主题选择：`koharu/diagram_theme` 存的是主题下拉的序号，
+## 对应 `available`（[method KoharuDiagramBuilder.theme_ids]）里的位置。
+## 缺省、越界或非整数一律回退默认（便签）。
+static func diagram_theme(settings: Object, available: PackedStringArray) -> String:
+	if settings == null:
+		return DEFAULT_DIAGRAM_THEME
+	var value: Variant = _read_setting(settings, SETTING_DIAGRAM_THEME)
+	if value is int:
+		var index := int(value)
+		if index >= 0 and index < available.size():
+			return available[index]
+	return DEFAULT_DIAGRAM_THEME
+
+
 static func _read_setting(settings: Object, setting_name: String) -> Variant:
 	if not settings.has_setting(setting_name):
 		return null
@@ -94,6 +112,36 @@ func _ensure_visible_setting() -> void:
 		_settings.set_initial_value(SETTING_VISIBLE, DEFAULT_VISIBLE, true)
 		_settings.set_setting(SETTING_VISIBLE, DEFAULT_VISIBLE)
 	_settings.add_property_info({"name": SETTING_VISIBLE, "type": TYPE_BOOL})
+
+
+## 图示主题下拉：选项顺序 = [method KoharuDiagramBuilder.theme_ids]，标签取自内容数据。
+## 每次启动都重挂 property info，重启后编辑器设置里仍显示为下拉（便签 / 漫画）。
+## 选项按模板主题列表顺序存序号：新增主题请追加在模板 `themes` 末尾，已存的选择才不漂移。
+func _ensure_diagram_theme_setting() -> void:
+	if _settings == null or _diagram_builder == null:
+		return
+	var ids := _diagram_builder.theme_ids()
+	var default_index := maxi(ids.find(DEFAULT_DIAGRAM_THEME), 0)
+	if not _settings.has_setting(SETTING_DIAGRAM_THEME):
+		_settings.set_initial_value(SETTING_DIAGRAM_THEME, default_index, true)
+		_settings.set_setting(SETTING_DIAGRAM_THEME, default_index)
+	else:
+		_settings.set_initial_value(SETTING_DIAGRAM_THEME, default_index, false)
+	var labels := PackedStringArray()
+	for theme_id: String in ids:
+		labels.append(_diagram_builder.theme_label(theme_id))
+	_settings.add_property_info({
+		"name": SETTING_DIAGRAM_THEME,
+		"type": TYPE_INT,
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": ",".join(labels),
+	})
+
+
+func _diagram_theme_id() -> String:
+	if _diagram_builder == null:
+		return DEFAULT_DIAGRAM_THEME
+	return diagram_theme(_settings, _diagram_builder.theme_ids())
 
 
 func _mount_corner() -> void:
@@ -175,7 +223,7 @@ func _on_first_beat_triggered(anchor: Dictionary) -> void:
 		return
 	_last_anchor = anchor.duplicate(true)
 	# 新报错命中第一拍：旧图示缓存作废，下次展开从第 1 拍重新讲这条报错。
-	_diagram_loaded_ref = ""
+	_diagram_loaded_key = ""
 	_corner.present_first_beat(_responder.first_beat_text(), _responder.first_beat_duration())
 
 
@@ -237,16 +285,49 @@ func _open_diagram() -> void:
 	var view := _ensure_diagram_view()
 	if view == null:
 		return
-	var anchor_ref := KoharuDiagramBuilder.anchor_ref_for(_last_anchor)
-	if _diagram_loaded_ref != anchor_ref:
-		var output := _diagram_builder.build_output(_last_anchor, KoharuDiagramBuilder.DEFAULT_THEME)
-		var theme_id := str(output["payload"]["theme"])
-		view.load_output(output, _diagram_builder.kickers(theme_id), _diagram_builder.controls(theme_id))
-		_diagram_loaded_ref = anchor_ref
-	_position_diagram()
+	var theme_id := _diagram_theme_id()
+	if _diagram_loaded_key != _diagram_cache_key(theme_id):
+		_reload_diagram(view, theme_id, -1)
 	view.open()
 	if _corner != null and is_instance_valid(_corner):
 		_corner.clear_corner_message()
+
+
+func _load_diagram_output(view: KoharuDiagramView, theme_id: String) -> void:
+	if _diagram_builder == null:
+		return
+	var output := _diagram_builder.build_output(_last_anchor, theme_id)
+	var resolved := str(output["payload"]["theme"])
+	view.load_output(
+		output,
+		_diagram_builder.kickers(resolved),
+		_diagram_builder.controls(resolved),
+		_diagram_builder.beat_labels(_last_anchor, resolved))
+
+
+## 图示内容缓存键 = 锚点引用 + 主题；任一变化都要重建并重新落点。
+func _diagram_cache_key(theme_id: String) -> String:
+	return "%s|%s" % [KoharuDiagramBuilder.anchor_ref_for(_last_anchor), theme_id]
+
+
+func _reload_diagram(view: KoharuDiagramView, theme_id: String, keep_beat: int) -> void:
+	_load_diagram_output(view, theme_id)
+	if keep_beat > 0:
+		view.go_to_beat(keep_beat)
+	_diagram_loaded_key = _diagram_cache_key(theme_id)
+	_position_diagram()
+
+
+## 图示展开期间设置变了：主题切换时按新主题重建（保留当前拍）并重新落点；
+## 其他设置（如编辑器深浅主题）只重新落点。
+func _refresh_open_diagram() -> void:
+	if _diagram == null or not is_instance_valid(_diagram) or not _diagram.visible or _diagram_builder == null:
+		return
+	var theme_id := _diagram_theme_id()
+	if _diagram_loaded_key != _diagram_cache_key(theme_id):
+		_reload_diagram(_diagram, theme_id, _diagram.beat_index())
+	else:
+		_position_diagram()
 
 
 func _collapse_diagram() -> void:
@@ -322,7 +403,7 @@ func _unmount_diagram() -> void:
 			_diagram.queue_free()
 		_diagram = null
 	_diagram_base = null
-	_diagram_loaded_ref = ""
+	_diagram_loaded_key = ""
 
 
 static func _now_seconds() -> float:
@@ -341,4 +422,4 @@ func _on_settings_changed() -> void:
 		if not character_visible and _diagram.visible:
 			_collapse_diagram()
 		elif _diagram.visible:
-			_position_diagram()
+			_refresh_open_diagram()

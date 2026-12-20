@@ -79,13 +79,42 @@ func kickers(theme_id: String) -> PackedStringArray:
 
 
 ## 控制条文案（上一拍 / 下一拍 / 重播 / 自动 / 暂停 / 收起），来自内容数据。
+## 主题未单独声明时沿用默认（便签）主题的文案（三档共享同一条控制条）。
 func controls(theme_id: String) -> Dictionary:
 	var result := {}
 	var raw: Variant = _theme(theme_id).get("controls")
+	if not raw is Dictionary:
+		raw = _theme(_default_theme).get("controls")
 	if raw is Dictionary:
 		for key: Variant in raw:
 			result[str(key)] = str((raw as Dictionary)[key])
 	return result
+
+
+## 主题版面小字（不进协议输出）：漫画主题按错误类别返回
+## `{ "panels": [三格标题...], "gaps": [格间小字...] }`；便签等主题返回空字典。
+func beat_labels(anchor: Dictionary, theme_id: String) -> Dictionary:
+	var categories: Variant = _theme(theme_id).get("categories")
+	if not categories is Dictionary:
+		return {}
+	var resolved_category := _resolved_category(categories, anchor)
+	var templates: Variant = (categories as Dictionary).get(resolved_category, [])
+	var panels := PackedStringArray()
+	var gaps := PackedStringArray()
+	if templates is Array:
+		for template: Variant in templates:
+			if not template is Dictionary:
+				continue
+			var raw: Dictionary = template
+			var panel := str(raw.get("panel", ""))
+			if not panel.is_empty():
+				panels.append(panel)
+			var gap := str(raw.get("gap", ""))
+			if not gap.is_empty():
+				gaps.append(gap)
+	if panels.is_empty() and gaps.is_empty():
+		return {}
+	return {"panels": panels, "gaps": gaps}
 
 
 ## 生成 v1 diagram 输出；缺省/未知类别走 fallback，未知主题回退默认（便签）。
@@ -93,9 +122,7 @@ func build_output(anchor: Dictionary, theme_id: String = DEFAULT_THEME) -> Dicti
 	var resolved_theme := _resolve_theme(theme_id)
 	var theme := _theme(resolved_theme)
 	var categories: Dictionary = theme.get("categories", {})
-	var category := _category_of(anchor)
-	if not categories.has(category):
-		category = FALLBACK_CATEGORY if categories.has(FALLBACK_CATEGORY) else _first_category(categories)
+	var category := _resolved_category(categories, anchor)
 	var values := extract_values(anchor)
 	var beats: Array[Dictionary] = []
 	for template: Variant in categories.get(category, []):
@@ -175,6 +202,13 @@ static func fill_placeholders(text: String, values: Dictionary) -> String:
 
 func _resolve_theme(theme_id: String) -> String:
 	return theme_id if _themes.has(theme_id) else _default_theme
+
+
+func _resolved_category(categories: Dictionary, anchor: Dictionary) -> String:
+	var category := _category_of(anchor)
+	if categories.has(category):
+		return category
+	return FALLBACK_CATEGORY if categories.has(FALLBACK_CATEGORY) else _first_category(categories)
 
 
 func _theme(theme_id: String) -> Dictionary:
