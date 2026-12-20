@@ -45,7 +45,7 @@ echo "  import OK"
 echo "== 2/4 parse check =="
 GD_LIST="$(find addons/koharu character_packs tests -name '*.gd' -type f | sort)"
 GD_COUNT="$(printf '%s\n' "$GD_LIST" | grep -c '.')"
-PARSE_TMP="$ROOT/.godot/check-parse"
+PARSE_TMP=".godot/check-parse"
 rm -rf "$PARSE_TMP"
 mkdir -p "$PARSE_TMP"
 RUNNING=0
