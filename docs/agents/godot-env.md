@@ -5,7 +5,7 @@
 ## 引擎与检查命令
 
 - 引擎控制台：`D:/GodotHub/Godot_v4.7-stable_mono_win64/Godot_v4.7-stable_mono_win64_console.exe`（可用 `GODOT=` 覆盖）。
-- **每次提交前跑**：`bash tools/check.sh`（约 25 秒）——`--import` → 全部 `.gd` 的 `--check-only` 语法校验 → 静态守卫（`Color("` 字面量红线 + 代码 / 数据里禁止 `mentor` 前缀标识符）→ 全量 GUT 并拦截「静默跳过测试」。`--import` 只忽略个人手写测试空间 `node_3d/` 下的脚本报错（该目录已 gitignore），其它目录的报错照常失败。
+- **每次提交前跑**：`bash tools/check.sh`（约 25 秒）——`--import` → 全部 `.gd` 的 `--check-only` 语法校验 → 静态守卫（`Color("` 字面量红线 + 代码 / 数据里禁止 `mentor` 前缀标识符）→ 全量 GUT 并拦截「静默跳过测试」。`--import` 用隔离的 `APPDATA`（`.godot/check-appdata`）运行，不碰用户真实编辑器设置；只忽略个人手写测试空间 `node_3d/` 下的脚本报错（该目录已 gitignore），其它目录的报错照常失败。
   - 只跑部分：`bash tools/check.sh -gselect=test_koharu_theme`。
   - 已启用的 pre-commit hook（`.githooks/pre-commit`）会自动调它；新克隆要启用一次：`git config core.hooksPath .githooks`。
 - 新增/改名带 `class_name` 的脚本后必须先 `--headless --path . --import`，否则其他脚本会报 `Nonexistent function ... in base 'GDScript'`（`tools/check.sh` 已包含这一步）。
@@ -23,6 +23,17 @@
 - `Logger._log_error` 可能来自其他线程：回调内只加锁入队，不打印、不发信号；主线程 `_process` 里 `drain()`。warning 的 `error_type == 1` 在边界丢弃。一次脚本重载会来两条回调：`GDScript::reload`（`error_type=2`，file/line 指向脚本）和 `load` 包装（`error_type=0`，`modules/gdscript/gdscript_resource_format.cpp:46`）。
 - `EditorInterface.get_base_control()` 在无头编辑器里有尺寸（实测 1024×600）；无脚本编辑器打开时 `KoharuScriptLineLocator` 会按设计回退到角落小春旁。
 - 临时文件清理：本机安全删除钩子拒绝带盘符绝对路径的 `rm` 参数；先 `cd` 进目录再删相对路径，例如 `(cd "$TEMP" && rm -rf koharu_e2e)`、`(cd "C:/Users/<user>/AppData/Roaming/Godot/app_userdata/Koharu 小春" && rm -f *.png)`。
+- **编辑器插件 API 实测坑（#30 踩过）**：
+  - `EditorSettings.set_setting(name, value)` 即使不 `add_property_info`，该键也会出现在编辑器设置对话框（`get_property_list` 可见）；要「编辑器设置里不再显示插件条目」就别把设置存 EditorSettings（Koharu 存 `EditorPaths.get_data_dir()/koharu/settings.cfg`）。`EditorSettings.erase(name)` 可移除自定义键并移出属性列表；`remove_shortcut(path)` 可移除 `add_shortcut` 注册。
+  - `add_shortcut(path, shortcut)` 的条目出现在「设置 → 快捷键」并按路径首段分组，显示名是 `Shortcut.resource_name`（不持久化，需每次启动回填）；Koharu 现在只把它用于旧版迁移。
+  - 编辑器主题预设键是 `interface/theme/color_preset`（`Default` / `Light` / `Solarized (Light)` 等，重启生效，`Light` 会把 `base_color` 变成约 `(0.9, 0.9, 0.9)`）；没有 `interface/theme/preset`。
+  - `EditorInterface.get_editor_scale()` 返回编辑器显示缩放（本机 2K 屏默认 **1.5**）；`is_plugin_enabled()` / `set_plugin_enabled()` 参数要用插件路径 `res://addons/<name>/plugin.cfg`，不是插件名。
+  - `Control.scale` 缩放自绘文字即使 `oversampling_with_scale = true` 仍发虚（截图对比无差别）；要清晰就在布局/绘制阶段按缩放后的字号与度量重排（见 ADR 0008）。
+  - 编辑器里 `Window.popup_centered()` 打开的是独立窗口，根视口截图不含它；截窗口内容用 `window.get_texture().get_image()`。
+  - `Input.parse_input_event` 的合成键进不了另一个 subwindow 的 `_input`（如设置窗口录制），且会清掉编辑器原焦点控件（非插件行为）；测录制逻辑直接调面板的 `handle_record_key(event)`。
+  - `SpinBox` 会把 `value` 吸附到 `step` 网格（12.5 配 `step=1` 变 13.0）；保留小数用 `step=0.1` + `custom_arrow_step=1.0` + `rounded=false`。
+  - `ConfigFile.erase_section_key` 对不存在的键会报错，先 `has_section_key`。
+  - 直接在仓库根跑 `--import` 会加载已启用插件并写真实 `%APPDATA%` 编辑器设置（还可能触发插件启动 / 迁移）；`tools/check.sh` 已隔离，手工跑时注意。
 
 ## 配方：无头编辑器实机冒烟（Logger / 快捷键 / 图示生命周期）
 
@@ -33,6 +44,10 @@
 3. 在副本 `addons/koharu/plugin.gd` 的目标函数里加 `print("KOHARU_E2E_...")` 标记（只改副本）。
 4. 先 `--headless --path . --import`，再 `--headless --editor --path . --quit-after 450 2>&1 | grep -E "KOHARU_E2E|SCRIPT ERROR"`。`--quit-after` 太小会在定时器跑完前退出（60 帧 ≈ 1 秒），用 400+。
 5. 清理：`(cd "$TEMP" && rm -rf koharu_e2e)`。
+
+## 配方：真实编辑器 GUI 验收 / 旧设置迁移 e2e
+
+见 `docs/agents/editor-e2e.md`（临时副本 + 隔离 `APPDATA` + 探针插件、窗口截图、旧 `editor_settings-4.7.tres` 注入配方）。
 
 ## 配方：真实渲染截图（深/浅主题观感）
 

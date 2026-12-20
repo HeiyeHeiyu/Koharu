@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Koharu 本地检查闸门：
-#   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑；只对个人手写测试空间
-#      `node_3d/` 下的脚本报错宽容，其余目录仍严格）
+#   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑；用隔离 APPDATA 运行，
+#      不碰用户真实编辑器设置；只对个人手写测试空间 `node_3d/` 下的脚本报错宽容，其余目录仍严格）
 #   2) 对所有 GDScript 做 --check-only 语法/类型校验（失败退出码 1）
 #   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量；代码与数据里禁止 mentor 前缀标识符）
 #   4) 全量 GUT（无头），并拦截 GUT 会「静默跳过解析失败测试却仍报 All tests passed」的坑
@@ -54,7 +54,10 @@ filter_node3d_errors() {
 }
 
 echo "== 1/4 import =="
-"$GODOT" --headless --path "$ROOT" --import >"$IMPORT_LOG" 2>&1
+# --import 会加载编辑器插件：把用户数据目录指到 .godot/ 下的隔离目录，避免改写真实编辑器设置或触发迁移。
+CHECK_APPDATA="$ROOT/.godot/check-appdata"
+mkdir -p "$CHECK_APPDATA"
+APPDATA="$CHECK_APPDATA" XDG_DATA_HOME="$CHECK_APPDATA" "$GODOT" --headless --path "$ROOT" --import >"$IMPORT_LOG" 2>&1
 IMPORT_STATUS=$?
 if [ "$IMPORT_STATUS" -ne 0 ]; then
   tail -n 30 "$IMPORT_LOG" >&2
