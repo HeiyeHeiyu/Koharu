@@ -50,6 +50,9 @@ func test_templates_content_is_readable_and_declares_note_theme() -> void:
 	assert_eq(controls.get("replay", ""), "重播 ↺")
 	assert_eq(controls.get("auto", ""), "▶ 自动")
 	assert_eq(controls.get("pause", ""), "⏸ 暂停")
+	assert_eq(controls.get("note", ""), "✎ 记下这个疑惑")
+	assert_eq(controls.get("noted", ""), "✓ 已记下")
+	assert_eq(controls.get("toast", ""), "这个我记下来了，回头一起看。")
 	assert_eq(controls.get("collapse", ""), "收起")
 	assert_ne(controls.get("prev", ""), "")
 

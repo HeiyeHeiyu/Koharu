@@ -9,7 +9,10 @@ extends EditorPlugin
 ## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；
 ## - 按快捷键（默认 Ctrl+Alt+K）在报错行旁展开 4 拍图示（主题由编辑器设置
 ##   `koharu/diagram_theme` 选择：便签 / 漫画 / 对照，默认便签并记住选择），空格/点击下一拍，
-##   自动播放、重播、收起（Esc 或再按快捷键）；定位不到报错行时退到角落小春旁。
+##   自动播放、重播、收起（Esc 或再按快捷键）；定位不到报错行时退到角落小春旁；
+##   图示里「✎ 记下这个疑惑」把当前锚点/主题/节拍写成一条记忆锚点，落盘到用户编辑器
+##   数据目录的 `koharu/notes.json`（[KoharuNotesStore]，不写项目目录），成功后视图切「✓ 已记下」，
+##   收起时角落文案显示「已记下 N 条」。
 ## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留。
 
 const SETTING_VISIBLE := "koharu/character_visible"
@@ -28,6 +31,7 @@ var _bridge: KoharuErrorBridge
 var _responder: KoharuErrorResponder
 
 var _diagram_builder: KoharuDiagramBuilder
+var _notes_store: KoharuNotesStore
 var _diagram: KoharuDiagramView
 var _diagram_base: Control
 var _diagram_loaded_key: String = ""
@@ -40,6 +44,7 @@ func _enter_tree() -> void:
 		push_warning("Koharu: 编辑器设置不可用，跳过插件启动")
 		return
 	_diagram_builder = KoharuDiagramBuilder.new()
+	_notes_store = KoharuNotesStore.new(_editor_data_dir())
 	_ensure_visible_setting()
 	_ensure_diagram_theme_setting()
 	_start_error_capture()
@@ -56,6 +61,7 @@ func _exit_tree() -> void:
 	_unmount_diagram()
 	_unmount_corner()
 	_diagram_builder = null
+	_notes_store = null
 	_last_anchor = {}
 
 
@@ -144,6 +150,11 @@ func _diagram_theme_id() -> String:
 	return diagram_theme(_settings, _diagram_builder.theme_ids())
 
 
+static func _editor_data_dir() -> String:
+	var editor_paths := EditorInterface.get_editor_paths()
+	return editor_paths.get_data_dir() if editor_paths != null else OS.get_user_data_dir()
+
+
 func _mount_corner() -> void:
 	if _corner != null and is_instance_valid(_corner):
 		return
@@ -151,9 +162,7 @@ func _mount_corner() -> void:
 	if base_control == null:
 		push_warning("Koharu: 编辑器基础控件不可用，无法挂载角落角色")
 		return
-	var editor_paths := EditorInterface.get_editor_paths()
-	var data_dir := editor_paths.get_data_dir() if editor_paths != null else OS.get_user_data_dir()
-	_pack = KoharuCharacterPackLoader.resolve(data_dir)
+	_pack = KoharuCharacterPackLoader.resolve(_editor_data_dir())
 	if _pack == null:
 		return
 	_corner = KoharuCorner.new()
@@ -272,9 +281,35 @@ func _ensure_diagram_view() -> KoharuDiagramView:
 	base_control.add_child(_diagram)
 	_diagram.setup(theme, _font_names())
 	_diagram.collapse_requested.connect(_collapse_diagram)
+	_diagram.note_requested.connect(_on_note_requested)
 	if not _diagram_base.resized.is_connected(_on_editor_resized):
 		_diagram_base.resized.connect(_on_editor_resized)
 	return _diagram
+
+
+## 视图请求记下当前疑惑：把锚点快照 + 主题 + 节拍 + 项目上下文交给存档层原子落盘；
+## 只有写成功（或同一条已存在）才切到「✓ 已记下」，失败保持可重试；去重由 store 负责。
+func _on_note_requested() -> void:
+	if _diagram == null or not is_instance_valid(_diagram) or _diagram_builder == null or _notes_store == null:
+		return
+	if _last_anchor.is_empty():
+		return
+	var output := _diagram_builder.build_output(_last_anchor, _diagram_theme_id())
+	var payload: Variant = output.get("payload")
+	if not payload is Dictionary:
+		return
+	var payload_dict: Dictionary = payload
+	var theme_id := str(payload_dict.get("theme", ""))
+	var raw_beats: Variant = payload_dict.get("beats", [])
+	var beats: Array = raw_beats if raw_beats is Array else []
+	var record := _notes_store.add_memory_anchor(
+		_last_anchor,
+		theme_id,
+		beats,
+		KoharuNotesStore.project_context())
+	if record.is_empty():
+		return
+	_diagram.mark_noted()
 
 
 func _open_diagram() -> void:
@@ -334,7 +369,9 @@ func _collapse_diagram() -> void:
 	if _diagram != null and is_instance_valid(_diagram):
 		_diagram.close()
 	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden() and _responder != null:
-		var message := _responder.classifier.collapsed_message()
+		# 条数只问存档层（状态单一主人），插件不另存计数。
+		var count := _notes_store.count_for_project(KoharuNotesStore.project_context()) if _notes_store != null else 0
+		var message := _responder.classifier.collapsed_noted_message(count) if count > 0 else _responder.classifier.collapsed_message()
 		if not message.is_empty():
 			_corner.set_corner_message(message)
 

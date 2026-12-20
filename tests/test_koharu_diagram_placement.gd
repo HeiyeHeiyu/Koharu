@@ -82,8 +82,8 @@ func test_unknown_anchor_without_corner_still_returns_valid_rect() -> void:
 
 
 func test_wide_comic_strip_fits_beside_the_error_line_without_covering_it() -> void:
-	# 实测漫画主题 4 拍图示尺寸（590×225，见 #5 渲染冒烟）；宽度远大于便签，用于验证侧放/回落。
-	var comic_size := Vector2(590, 225)
+	# 实测漫画主题 4 拍图示尺寸（590×255，含记下按钮行与预留提示行，见 #7 渲染冒烟）；宽度远大于便签，用于验证侧放/回落。
+	var comic_size := Vector2(590, 255)
 	var line := Rect2(240, 200, 260, 20)
 	var result := _place(line, true, BOUNDS, CORNER, comic_size)
 	var rect: Rect2 = result["rect"]

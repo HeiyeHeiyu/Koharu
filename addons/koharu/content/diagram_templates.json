@@ -12,6 +12,9 @@
         "replay": "重播 ↺",
         "auto": "▶ 自动",
         "pause": "⏸ 暂停",
+        "note": "✎ 记下这个疑惑",
+        "noted": "✓ 已记下",
+        "toast": "这个我记下来了，回头一起看。",
         "collapse": "收起"
       },
       "categories": {

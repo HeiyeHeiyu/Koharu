@@ -26,6 +26,7 @@ var _first_beat_text: String = ""
 var _first_beat_duration: float = _DEFAULT_FIRST_BEAT_DURATION
 var _first_beat_font_names: PackedStringArray = PackedStringArray()
 var _collapsed_message: String = ""
+var _collapsed_noted_format: String = ""
 
 
 func _init(content_path: String = CONTENT_PATH) -> void:
@@ -42,6 +43,7 @@ func _load(content_path: String) -> void:
 		return
 	var content: Dictionary = parsed
 	_collapsed_message = str(content.get("collapsed_message", ""))
+	_collapsed_noted_format = str(content.get("collapsed_noted_format", ""))
 	var first_beat: Variant = content.get("first_beat")
 	if first_beat is Dictionary:
 		_first_beat_text = str((first_beat as Dictionary).get("text", ""))
@@ -106,6 +108,13 @@ func first_beat_font_names() -> PackedStringArray:
 
 func collapsed_message() -> String:
 	return _collapsed_message
+
+
+## 收起时若本地已有记录：按内容数据模板把收起句与「已记下 {count} 条」拼起来。
+func collapsed_noted_message(count: int) -> String:
+	if _collapsed_noted_format.is_empty():
+		return _collapsed_message
+	return _collapsed_noted_format.replace("{message}", _collapsed_message).replace("{count}", str(count))
 
 
 ## 分类纯文本（不区分大小写）。未命中任何规则返回 fallback。

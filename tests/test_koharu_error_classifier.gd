@@ -45,6 +45,18 @@ func test_collapsed_message_is_configured_in_content_and_follows_copy_tone() -> 
 		assert_false(message.contains(banned))
 
 
+func test_collapsed_noted_message_appends_record_count_from_content() -> void:
+	assert_eq(_classifier.collapsed_noted_message(1), "我在这儿，需要再叫我。 · 已记下 1 条")
+	assert_eq(_classifier.collapsed_noted_message(12), "我在这儿，需要再叫我。 · 已记下 12 条")
+	var message := _classifier.collapsed_noted_message(3)
+	assert_true(message.contains(_classifier.collapsed_message()), "keeps the collapsed message")
+	assert_false(message.contains("！"))
+	assert_false(message.contains("!"))
+	for banned: String in ["主人", "您", "让我来帮你"]:
+		assert_false(message.contains(banned))
+	assert_false(message.contains("{"), "placeholders are filled")
+
+
 func test_first_beat_font_names_are_configured_in_content() -> void:
 	var fonts := _classifier.first_beat_font_names()
 	assert_true(fonts.has("LXGW WenKai"), "prefers LXGW WenKai")
