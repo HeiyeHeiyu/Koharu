@@ -46,7 +46,9 @@ echo "== 2/4 parse check =="
 GD_LIST="$(find addons/koharu character_packs tests -name '*.gd' -type f | sort)"
 GD_COUNT="$(printf '%s\n' "$GD_LIST" | grep -c '.')"
 PARSE_TMP=".godot/check-parse"
-rm -rf "$PARSE_TMP"
+if [ -d "$PARSE_TMP" ]; then
+  find "$PARSE_TMP" -mindepth 1 -delete 2>/dev/null || true
+fi
 mkdir -p "$PARSE_TMP"
 RUNNING=0
 IDX=0
@@ -72,10 +74,12 @@ done <<< "$GD_LIST"
 wait
 if ls "$PARSE_TMP"/*.fail >/dev/null 2>&1; then
   cat "$PARSE_TMP"/*.fail >&2
-  rm -rf "$PARSE_TMP"
+  find "$PARSE_TMP" -mindepth 1 -delete 2>/dev/null || true
+  rmdir "$PARSE_TMP" 2>/dev/null || true
   fail "parse check found broken scripts"
 fi
-rm -rf "$PARSE_TMP"
+find "$PARSE_TMP" -mindepth 1 -delete 2>/dev/null || true
+rmdir "$PARSE_TMP" 2>/dev/null || true
 echo "  $GD_COUNT scripts OK"
 
 echo "== 3/4 static guard =="
