@@ -5,8 +5,7 @@
     "next": "下一拍",
     "replay": "重播",
     "collapse": "收起",
-    "auto": "自动播放",
-    "question": "疑问模式"
+    "auto": "自动播放"
   },
   "overlay_sizes": {
     "follow": "跟随编辑器",
