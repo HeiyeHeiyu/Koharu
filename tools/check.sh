@@ -2,7 +2,7 @@
 # Koharu 本地检查闸门：
 #   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑）
 #   2) 对所有 GDScript 做 --check-only 语法/类型校验（失败退出码 1）
-#   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量）
+#   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量；代码与数据里禁止 mentor 前缀标识符）
 #   4) 全量 GUT（无头），并拦截 GUT 会「静默跳过解析失败测试却仍报 All tests passed」的坑
 #
 # 用法：bash tools/check.sh [额外的 GUT 参数，例如 -gselect=test_koharu_theme -gunit_test_name=xxx]
@@ -87,7 +87,11 @@ if grep -rn 'Color("' addons/koharu --include='*.gd' >/dev/null 2>&1; then
   grep -rn 'Color("' addons/koharu --include='*.gd' >&2
   fail 'hardcoded Color("...") in addons/koharu; use KoharuTheme tokens'
 fi
-echo "  no hardcoded color literals in addons/koharu"
+if grep -rniE '\bmentor' addons/koharu character_packs tests protocol --include='*.gd' --include='*.json' --include='*.tres' --include='*.tscn' --include='*.cfg' >/dev/null 2>&1; then
+  grep -rniE '\bmentor' addons/koharu character_packs tests protocol --include='*.gd' --include='*.json' --include='*.tres' --include='*.tscn' --include='*.cfg' >&2
+  fail 'mentor-prefixed name found in code or data; use koharu naming'
+fi
+echo "  no hardcoded color literals or mentor identifiers"
 
 echo "== 4/4 GUT =="
 "$GODOT" --headless --path "$ROOT" -s addons/gut/gut_cmdln.gd -gexit "$@" >"$GUT_LOG" 2>&1

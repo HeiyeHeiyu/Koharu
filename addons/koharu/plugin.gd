@@ -11,7 +11,7 @@ extends EditorPlugin
 ## - 按快捷键（默认 Ctrl+Alt+K，可在编辑器设置 → 快捷键 → koharu 改）在报错行旁展开 4 拍图示
 ##   （主题由编辑器设置 `koharu/diagram_theme` 选择：便签 / 漫画 / 对照，默认便签并记住选择；
 ##   冷却 `koharu/cooldown_seconds` 默认 60 秒；`koharu/character_visible` 显示/隐藏小春），
-##   空格/点击下一拍，A 自动播放或暂停，R 重播，Esc 收起；定位不到报错行时退到角落小春旁；
+##   空格/点击下一拍，Ctrl+Alt+P 自动播放或暂停，R 重播，Esc 收起；定位不到报错行时退到角落小春旁；
 ##   图示里「✎ 记下这个疑惑」把当前锚点/主题/节拍写成一条记忆锚点，落盘到用户编辑器
 ##   数据目录的 `koharu/notes.json`（[KoharuNotesStore]，不写项目目录），成功后视图切「✓ 已记下」，
 ##   收起时角落文案显示「已记下 N 条」。
