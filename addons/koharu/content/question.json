@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "quick_questions": [
+    "这里为什么是灰的？",
+    "这个是做什么用的？",
+    "为什么改不了？"
+  ],
+  "input_placeholder": "写一句你的疑问…",
+  "shortcuts_hint": "Enter 保存 · Esc 取消",
+  "saved_toast": "这个我记下来了，回头一起看。",
+  "save_failed": "没能记下来，再试一次？"
+}

@@ -14,8 +14,14 @@ extends EditorPlugin
 ##   图示里「✎ 记下这个疑惑」把当前锚点/主题/节拍写成一条记忆锚点，落盘到用户编辑器
 ##   数据目录的 `koharu/notes.json`（[KoharuNotesStore]，不写项目目录），成功后视图切「✓ 已记下」，
 ##   收起时角落文案显示「已记下 N 条」。
-## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示与角落控件、断开设置监听，不留残留
-## （设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
+## - 按疑问模式快捷键（默认 Ctrl+Alt+Q，可在「小春设置」里改）进入疑问模式：在编辑器 base control
+##   最上层临时挂全窗口透明 [KoharuQuestionOverlay]（`mouse_filter = STOP`、不抢焦点），拖拽画选区框
+##   或点选一处；松手后覆盖层隐藏恢复鼠标穿透，弹出非模态 [KoharuQuestionCard]（自动聚焦手写输入框 +
+##   3 个常用问句快捷条，Enter 保存 / Esc 取消）；保存写一条 `type: question` 记录进同一个
+##   `koharu/notes.json`（[KoharuMemoryStore] 接口，锚点只落近似 `region` + `anchor_type`），
+##   成功后出现底部轻提示「这个我记下来了，回头一起看。」；取消 / 保存失败不留半条记录。
+## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示、疑问模式覆盖层 / 问句卡 / 轻提示与角落控件、
+## 断开设置监听，不留残留（设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -36,6 +42,14 @@ var _diagram_loaded_key: String = ""
 var _last_anchor: Dictionary = {}
 var _settings_panel: KoharuSettingsPanel
 
+var _question_copy: KoharuQuestionCopy
+var _question_overlay: KoharuQuestionOverlay
+var _question_card: KoharuQuestionCard
+var _question_toast: KoharuQuestionToast
+var _question_anchor: Dictionary = {}
+var _question_anchor_type: String = ""
+var _question_selection: Rect2 = Rect2()
+
 
 func _enter_tree() -> void:
 	_settings = EditorInterface.get_editor_settings()
@@ -44,10 +58,14 @@ func _enter_tree() -> void:
 		return
 	_diagram_builder = KoharuDiagramBuilder.new()
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
+	_question_copy = KoharuQuestionCopy.new()
 	_config = KoharuSettings.new(_editor_data_dir())
 	_config.migrate_from_editor_settings(_settings)
 	_start_error_capture()
 	_mount_corner()
+	var base_control := EditorInterface.get_base_control()
+	if base_control != null and not base_control.resized.is_connected(_on_editor_resized):
+		base_control.resized.connect(_on_editor_resized)
 	add_tool_menu_item(_config.copy("menu_item"), _open_settings_panel)
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.connect(_on_settings_changed)
@@ -60,11 +78,17 @@ func _exit_tree() -> void:
 	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.disconnect(_on_settings_changed)
 	_free_settings_panel()
+	_close_question_mode()
+	_unmount_question_toast()
 	_settings = null
 	_unmount_diagram()
+	var base_control := EditorInterface.get_base_control()
+	if base_control != null and base_control.resized.is_connected(_on_editor_resized):
+		base_control.resized.disconnect(_on_editor_resized)
 	_unmount_corner()
 	_diagram_builder = null
 	_notes_store = null
+	_question_copy = null
 	_config = null
 	_last_anchor = {}
 
@@ -220,9 +244,21 @@ func _input(event: InputEvent) -> void:
 	# 小春设置窗口正在录制快捷键时让出按键，避免同一次按键既被录制又触发图示动作。
 	if _settings_panel != null and is_instance_valid(_settings_panel) and _settings_panel.is_recording():
 		return
+	# 问句卡自己处理 Enter / Esc（输入框有焦点）；卡打开期间不触发图示与疑问快捷键。
+	if _question_card_active():
+		return
+	# 疑问模式等待选区：只响应 Esc 退出，其余按键不拦。
+	if _question_overlay_active():
+		if _is_plain_escape(event as InputEventKey):
+			_close_question_mode()
+			get_viewport().set_input_as_handled()
+		return
 	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
 	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
 	match action:
+		KoharuDiagramKeys.ACTION_QUESTION:
+			if _start_question_mode():
+				get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_TOGGLE:
 			if _last_anchor.is_empty():
 				return
@@ -240,6 +276,201 @@ func _input(event: InputEvent) -> void:
 		KoharuDiagramKeys.ACTION_COLLAPSE:
 			_collapse_diagram()
 			get_viewport().set_input_as_handled()
+
+
+static func _is_plain_escape(key_event: InputEventKey) -> bool:
+	if not key_event.pressed or key_event.echo:
+		return false
+	if key_event.ctrl_pressed or key_event.alt_pressed or key_event.shift_pressed or key_event.meta_pressed:
+		return false
+	var key := key_event.keycode if key_event.keycode != KEY_NONE else key_event.physical_keycode
+	return key == KEY_ESCAPE
+
+
+# ---------------------------------------------------------------- question mode
+
+func _question_overlay_active() -> bool:
+	return _question_overlay != null and is_instance_valid(_question_overlay) and _question_overlay.visible
+
+
+func _question_card_active() -> bool:
+	return _question_card != null and is_instance_valid(_question_card) and _question_card.visible
+
+
+func _question_theme() -> KoharuTheme:
+	return derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {})
+
+
+## 进入疑问模式：在编辑器 base control 最上层临时挂全窗口透明覆盖层（只在疑问模式期间存在）。
+func _start_question_mode() -> bool:
+	if _config == null or _question_copy == null:
+		return false
+	if not _config.is_character_visible():
+		return false
+	if _question_overlay_active() or _question_card_active():
+		return false
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return false
+	_unmount_question_overlay()
+	_unmount_question_card()
+	_question_anchor = {}
+	_question_anchor_type = ""
+	_question_selection = Rect2()
+	var overlay := KoharuQuestionOverlay.new()
+	overlay.name = "KoharuQuestionOverlay"
+	base_control.add_child(overlay)
+	overlay.setup(_question_theme(), _overlay_ui_scale())
+	overlay.selection_made.connect(_on_question_selection_made)
+	_question_overlay = overlay
+	return true
+
+
+## 选区完成（覆盖层已自行隐藏并恢复鼠标穿透）：按选区中心近似归类区域，构造 region 锚点并弹问句卡。
+func _on_question_selection_made(rect: Rect2) -> void:
+	_question_selection = rect
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		_close_question_mode()
+		return
+	var skip: Array = [_question_overlay, _question_card, _question_toast, _diagram, _corner]
+	var snapshot := KoharuQuestionRegion.snapshot_at(base_control, base_control.get_global_transform() * rect.get_center(), skip)
+	var region_name := str(snapshot.get("region_name", KoharuQuestionAnchor.REGION_UNKNOWN))
+	_question_anchor = KoharuQuestionAnchor.build_region_anchor(
+		region_name,
+		str(snapshot.get("control_class", "")),
+		str(snapshot.get("control_path", "")),
+		rect)
+	_question_anchor_type = KoharuQuestionAnchor.anchor_type_for_region(region_name)
+	_show_question_card(base_control)
+
+
+func _show_question_card(base_control: Control) -> void:
+	if _question_overlay != null and is_instance_valid(_question_overlay):
+		_question_overlay.close()
+	_unmount_question_card()
+	var card := KoharuQuestionCard.new()
+	card.name = "KoharuQuestionCard"
+	base_control.add_child(card)
+	card.setup(_question_theme(), _question_copy, _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
+	card.submitted.connect(_on_question_submitted)
+	card.cancelled.connect(_close_question_mode)
+	_question_card = card
+	_position_question_card()
+	card.open()
+
+
+## 问句卡贴着选区放下（点选按 1×1 落点处理）；放不下时由放置算法夹回编辑器范围内。
+func _position_question_card() -> void:
+	if _question_card == null or not is_instance_valid(_question_card):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var card_size := _question_card.get_combined_minimum_size()
+	_question_card.size = card_size
+	var ui_scale := _overlay_ui_scale()
+	var anchor_rect := _question_selection
+	if anchor_rect.size.x <= 0.0 or anchor_rect.size.y <= 0.0:
+		anchor_rect = Rect2(anchor_rect.position, Vector2.ONE)
+	var placement := KoharuDiagramPlacement.place(
+		card_size,
+		true,
+		anchor_rect,
+		_corner_rect_in_base(base_control),
+		Rect2(Vector2.ZERO, base_control.size),
+		KoharuDiagramPlacement.GAP * ui_scale,
+		KoharuDiagramPlacement.MARGIN * ui_scale)
+	var rect: Rect2 = placement["rect"]
+	_question_card.position = rect.position
+
+
+## 保存疑问：写成功才关卡片并轻提示；写失败（返回空）卡片保持打开、提示可重试，不留半条记录。
+func _on_question_submitted(question: String) -> void:
+	if _notes_store == null:
+		_show_question_save_failed()
+		return
+	var record := _notes_store.add_question(
+		question,
+		_question_anchor,
+		_question_anchor_type,
+		KoharuNotesStore.project_context())
+	if record.is_empty():
+		_show_question_save_failed()
+		return
+	_close_question_mode()
+	_show_question_toast()
+
+
+func _show_question_save_failed() -> void:
+	if _question_card != null and is_instance_valid(_question_card) and _question_copy != null:
+		_question_card.show_save_error(_question_copy.save_failed())
+
+
+## 退出疑问模式并移除覆盖层与问句卡（取消、Esc、保存成功与隐藏小春都走这里）。
+func _close_question_mode() -> void:
+	_unmount_question_card()
+	_unmount_question_overlay()
+	_question_anchor = {}
+	_question_anchor_type = ""
+	_question_selection = Rect2()
+
+
+func _unmount_question_overlay() -> void:
+	if _question_overlay == null:
+		return
+	if is_instance_valid(_question_overlay):
+		if _question_overlay.selection_made.is_connected(_on_question_selection_made):
+			_question_overlay.selection_made.disconnect(_on_question_selection_made)
+		var parent := _question_overlay.get_parent()
+		if parent != null:
+			parent.remove_child(_question_overlay)
+		_question_overlay.queue_free()
+	_question_overlay = null
+
+
+func _unmount_question_card() -> void:
+	if _question_card == null:
+		return
+	if is_instance_valid(_question_card):
+		if _question_card.visible:
+			_question_card.close()
+		if _question_card.submitted.is_connected(_on_question_submitted):
+			_question_card.submitted.disconnect(_on_question_submitted)
+		if _question_card.cancelled.is_connected(_close_question_mode):
+			_question_card.cancelled.disconnect(_close_question_mode)
+		var parent := _question_card.get_parent()
+		if parent != null:
+			parent.remove_child(_question_card)
+		_question_card.queue_free()
+	_question_card = null
+
+
+## 保存成功的轻提示：底部居中的一行手写短句（自绘、鼠标穿透、自动淡出）。
+func _show_question_toast() -> void:
+	if _question_copy == null:
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	if _question_toast == null or not is_instance_valid(_question_toast):
+		_question_toast = KoharuQuestionToast.new()
+		_question_toast.name = "KoharuQuestionToast"
+		base_control.add_child(_question_toast)
+		_question_toast.setup(_question_theme(), _font_names(), _overlay_ui_scale())
+	_question_toast.show_message(_question_copy.saved_toast(), Rect2(Vector2.ZERO, base_control.size))
+	_question_toast.move_to_front()
+
+
+func _unmount_question_toast() -> void:
+	if _question_toast == null:
+		return
+	if is_instance_valid(_question_toast):
+		var parent := _question_toast.get_parent()
+		if parent != null:
+			parent.remove_child(_question_toast)
+		_question_toast.queue_free()
+	_question_toast = null
 
 
 func _toggle_diagram() -> void:
@@ -369,7 +600,7 @@ func _collapse_diagram() -> void:
 		return
 	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden() and _responder != null:
 		# 条数只问存档层（状态单一主人），插件不另存计数。
-		var count := _notes_store.count_for_project(KoharuNotesStore.project_context()) if _notes_store != null else 0
+		var count := _notes_store.list_by_project(KoharuNotesStore.project_context()).size() if _notes_store != null else 0
 		var message := _responder.classifier.collapsed_noted_message(count) if count > 0 else _responder.classifier.collapsed_message()
 		if not message.is_empty():
 			_corner.set_corner_message(message)
@@ -429,6 +660,11 @@ func _corner_rect_in_base(base_control: Control) -> Rect2:
 func _on_editor_resized() -> void:
 	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
 		_position_diagram()
+	_position_question_card()
+	if _question_toast != null and is_instance_valid(_question_toast) and _question_toast.visible:
+		var base_control := EditorInterface.get_base_control()
+		if base_control != null:
+			_question_toast.set_bounds(Rect2(Vector2.ZERO, base_control.size))
 
 
 func _unmount_diagram() -> void:
@@ -470,10 +706,11 @@ func _apply_settings_live(theme: Variant) -> void:
 		return
 	if _responder != null:
 		_responder.budget.cooldown_seconds = _config.cooldown_seconds()
-	if _pack == null or _corner == null or not is_instance_valid(_corner):
-		return
 	var character_visible := _config.is_character_visible()
 	var ui_scale := _overlay_ui_scale()
+	_apply_question_settings_live(theme, character_visible, ui_scale)
+	if _pack == null or _corner == null or not is_instance_valid(_corner):
+		return
 	if theme is KoharuTheme:
 		_corner.apply_theme(theme)
 	_corner.set_ui_scale(ui_scale)
@@ -486,6 +723,31 @@ func _apply_settings_live(theme: Variant) -> void:
 			_collapse_diagram()
 		elif _diagram.visible:
 			_refresh_open_diagram()
+
+
+## 疑问模式的界面跟随设置：主题 / 浮层缩放即时应用；隐藏小春时退出疑问模式并收起轻提示。
+func _apply_question_settings_live(theme: Variant, character_visible: bool, ui_scale: float) -> void:
+	if not character_visible:
+		_close_question_mode()
+		_unmount_question_toast()
+		return
+	if _question_overlay != null and is_instance_valid(_question_overlay):
+		if theme is KoharuTheme:
+			_question_overlay.apply_theme(theme)
+		_question_overlay.set_ui_scale(ui_scale)
+	if _question_card != null and is_instance_valid(_question_card):
+		if theme is KoharuTheme:
+			_question_card.apply_theme(theme)
+		_question_card.set_ui_scale(ui_scale)
+		_position_question_card()
+	if _question_toast != null and is_instance_valid(_question_toast):
+		if theme is KoharuTheme:
+			_question_toast.apply_theme(theme)
+		_question_toast.set_ui_scale(ui_scale)
+		if _question_toast.visible:
+			var base_control := EditorInterface.get_base_control()
+			if base_control != null:
+				_question_toast.set_bounds(Rect2(Vector2.ZERO, base_control.size))
 
 
 func _open_settings_panel() -> void:
@@ -519,7 +781,7 @@ func _free_settings_panel() -> void:
 func _notes_summary() -> String:
 	if _config == null or _notes_store == null:
 		return ""
-	var count := _notes_store.count_for_project(KoharuNotesStore.project_context())
+	var count := _notes_store.list_by_project(KoharuNotesStore.project_context()).size()
 	return _config.notes_summary(count, KoharuNotesStore.notes_path_for(_editor_data_dir()))
 
 

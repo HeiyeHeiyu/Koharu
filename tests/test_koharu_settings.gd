@@ -92,7 +92,9 @@ func test_defaults_cover_visibility_theme_overlay_cooldown_and_shortcuts() -> vo
 	assert_eq(_settings.shortcut_label("replay"), "R")
 	assert_eq(_settings.shortcut_label("collapse"), "Escape")
 	assert_eq(_settings.shortcut_label("auto"), "Ctrl+Alt+P")
+	assert_eq(_settings.shortcut_label("question"), "Ctrl+Alt+Q")
 	assert_false(_settings.shortcut_is_disabled("toggle"))
+	assert_false(_settings.shortcut_is_disabled("question"))
 
 
 func test_values_persist_across_instances_and_sanitize_invalid_input() -> void:
@@ -133,6 +135,7 @@ func test_shortcut_bindings_can_be_rebound_cleared_and_persisted() -> void:
 	var bindings := reloaded.shortcut_bindings_for_input()
 	assert_eq((bindings["toggle"] as Array).size(), 1)
 	assert_eq((bindings["next"] as Array).size(), 1)
+	assert_eq((bindings["question"] as Array).size(), 1)
 	reloaded.set_shortcut_binding("replay", {})
 	assert_true(reloaded.shortcut_is_disabled("replay"))
 	assert_eq(reloaded.shortcut_label("replay"), "")
@@ -164,6 +167,7 @@ func test_reset_defaults_restores_every_value_and_clears_overrides() -> void:
 	_settings.set_cooldown_seconds(3.0)
 	_settings.set_shortcut_binding("toggle", KoharuDiagramKeys.event_to_binding(_key_event(KEY_J, true, true)))
 	_settings.set_shortcut_binding("replay", {})
+	_settings.set_shortcut_binding("question", {})
 	_settings.reset_defaults()
 	assert_true(_settings.is_character_visible())
 	assert_eq(_settings.diagram_theme_index(PackedStringArray(["note", "comic", "contrast"])), 0)
@@ -171,6 +175,7 @@ func test_reset_defaults_restores_every_value_and_clears_overrides() -> void:
 	assert_almost_eq(_settings.cooldown_seconds(), 60.0, 0.001)
 	assert_eq(_settings.shortcut_label("toggle"), "Ctrl+Alt+K")
 	assert_eq(_settings.shortcut_label("replay"), "R")
+	assert_eq(_settings.shortcut_label("question"), "Ctrl+Alt+Q")
 
 
 func test_migration_copies_legacy_editor_settings_and_clears_them() -> void:

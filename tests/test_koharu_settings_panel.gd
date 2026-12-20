@@ -78,6 +78,7 @@ func test_panel_shows_current_settings_and_content_labels() -> void:
 	assert_eq(_button("toggle").text, "Ctrl+Alt+K")
 	assert_eq(_button("next").text, "Space")
 	assert_eq(_button("auto").text, "Ctrl+Alt+P")
+	assert_eq(_button("question").text, "Ctrl+Alt+Q")
 	assert_eq((_panel.find_child("ResetButton", true, false) as Button).text, "全部恢复默认")
 	_panel.set_notes_text("记忆存档：已记下 2 条 · C:/data/koharu/notes.json")
 	assert_eq((_panel.find_child("NotesSummary", true, false) as Label).text, "记忆存档：已记下 2 条 · C:/data/koharu/notes.json")

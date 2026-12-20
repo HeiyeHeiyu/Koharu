@@ -1,14 +1,17 @@
 @tool
 class_name KoharuNotesStore
-extends RefCounted
+extends KoharuMemoryStore
 
-## 记忆锚点本地存档（纯逻辑，不依赖 EditorPlugin / 场景树）。
+## 记忆存储的本地 JSON 实现（纯逻辑，不依赖 EditorPlugin / 场景树）：实现
+## [KoharuMemoryStore] 的 `load` / `save` / `add` / `list_by_project`，并额外提供
+## 记忆锚点（去重）与疑问（`type: question`）两种记录的写入。
 ##
 ## 路径固定为 `EditorPaths.get_data_dir()/koharu/notes.json`（用户数据目录，不写项目目录、
 ## 不上传）。文件结构按 `protocol/koharu.schema.json` 的 `notes_file`（v2，`{version: 2, records}`）；
 ## 读取时兼容 v1 旧记录（无 `version` / `type`，按 `memory_anchor` 补 `type`），写回时升级为 v2 并
-## 先把旧文件备份成 `notes.json.bak`。写入走同目录临时文件 → `rename_absolute` 原子替换；
-## 写失败只 `push_warning`，不打断编辑器。同一项目里同一条记忆（锚点 + 主题 + 节拍全等）不重复写入。
+## 先把旧文件备份成 `notes.json.bak`。写入经同目录临时文件 → `rename_absolute` 原子替换，
+## 同一进程内的读改写由进程级互斥锁串行；写失败只 `push_warning`，不打断编辑器。
+## 同一项目里同一条记忆（锚点 + 主题 + 节拍全等）不重复写入。
 
 const NOTES_DIR := "koharu"
 const NOTES_FILENAME := "notes.json"
@@ -16,7 +19,11 @@ const BACKUP_FILENAME := "notes.json.bak"
 const TEMP_FILENAME := "notes.json.tmp"
 const SCHEMA_VERSION := 2
 const MEMORY_ANCHOR_TYPE := "memory_anchor"
+const QUESTION_TYPE := "question"
 const JSON_INDENT := "  "
+
+## 进程内串行：同一时刻只允许一个读改写走完（临时文件 → rename），不交叉覆盖。
+static var _io_mutex: Mutex = Mutex.new()
 
 var _notes_dir: String
 var _notes_path: String
@@ -49,18 +56,85 @@ static func project_context(project_name: String = "", project_path: String = ""
 	return context
 
 
+# ---------------------------------------------------------------- MemoryStore
+
 ## 当前 notes.json 里的全部记录（v1 旧记录读时补 `type: "memory_anchor"`；缺文件返回空数组）。
-func records() -> Array[Dictionary]:
-	return _load_document()["records"]
+func load() -> Array[Dictionary]:
+	_io_mutex.lock()
+	var document := _load_document()
+	_io_mutex.unlock()
+	return document["records"]
 
 
-## 属于 `project` 的记录条数（按项目名 + 路径标识过滤；记录缺路径时只比项目名）。
-func count_for_project(project: Dictionary) -> int:
-	var count := 0
-	for record: Dictionary in records():
+## 把给定记录升级并原子写回（`version: 2`，含 `notes.json.tmp` → rename）。
+## 现有文件还是 v1 时先备份成 `notes.json.bak`；写失败返回 false，不改动原文件。
+func save(records: Array) -> bool:
+	var normalized: Array[Dictionary] = []
+	for raw: Variant in records:
+		if raw is Dictionary:
+			var record := _normalize_record(raw as Dictionary)
+			if not record.is_empty():
+				normalized.append(record)
+	_io_mutex.lock()
+	var document := _load_document()
+	var saved := _save_records(normalized, bool(document["needs_backup"]))
+	_io_mutex.unlock()
+	return saved
+
+
+## 追加一条记录并原子落盘：缺 `id` / `created_at` 时自动补上；返回落盘后的记录（深拷贝），失败返回 `{}`。
+func add(record: Dictionary) -> Dictionary:
+	_io_mutex.lock()
+	var document := _load_document()
+	var stored: Array = document["records"]
+	var entry := _prepare_record(record)
+	stored.append(entry)
+	var saved := _save_records(stored, bool(document["needs_backup"]))
+	_io_mutex.unlock()
+	return entry.duplicate(true) if saved else {}
+
+
+## 属于 `project` 的记录，按 `created_at` 时间倒序（同一时间戳后写入的在前）。
+func list_by_project(project: Dictionary) -> Array[Dictionary]:
+	var indexed: Array = []
+	var all := self.load()
+	for index in all.size():
+		var record: Dictionary = all[index]
 		if _same_project(record.get("project", {}), project):
-			count += 1
-	return count
+			indexed.append({"record": record, "index": index})
+	indexed.sort_custom(_newest_first)
+	var listed: Array[Dictionary] = []
+	for item: Dictionary in indexed:
+		listed.append((item["record"] as Dictionary).duplicate(true))
+	return listed
+
+
+static func _newest_first(a: Dictionary, b: Dictionary) -> bool:
+	var left := str((a["record"] as Dictionary).get("created_at", ""))
+	var right := str((b["record"] as Dictionary).get("created_at", ""))
+	if left != right:
+		return left > right
+	return int(a["index"]) > int(b["index"])
+
+
+# ---------------------------------------------------------------- record writers
+
+## 写一条疑问记录（`type: question`）：空白问句直接拒绝、不落盘；`anchor_type` 收进 schema 枚举。
+## 返回落盘后的记录，失败返回 `{}`（不留半条记录）。
+func add_question(question: String, anchor: Dictionary, anchor_type: String, project: Dictionary) -> Dictionary:
+	var text := question.strip_edges()
+	if text.is_empty():
+		return {}
+	var record := {
+		"id": _generate_record_id(),
+		"type": QUESTION_TYPE,
+		"question": text,
+		"anchor_type": KoharuQuestionAnchor.normalize_anchor_type(anchor_type),
+		"anchor": anchor.duplicate(true),
+		"created_at": _now_iso8601_utc(),
+		"project": project.duplicate(true),
+	}
+	return add(record)
 
 
 ## 追加一条记忆锚点并原子落盘；同一项目里同一条（锚点 + 主题 + 节拍全等）已存在时直接返回原记录、不重复写。
@@ -75,12 +149,6 @@ func add_memory_anchor(
 	for beat: Variant in beats:
 		if beat is Dictionary:
 			beats_snapshot.append((beat as Dictionary).duplicate(true))
-	var loaded := _load_document()
-	var stored: Array = loaded["records"]
-	for existing: Variant in stored:
-		if existing is Dictionary and _is_same_memory_anchor(existing, anchor_snapshot, theme_id, beats_snapshot, project):
-			return (existing as Dictionary).duplicate(true)
-
 	var record := {
 		"id": _generate_record_id(),
 		"type": MEMORY_ANCHOR_TYPE,
@@ -92,10 +160,18 @@ func add_memory_anchor(
 		record["theme"] = theme_id
 	if not beats_snapshot.is_empty():
 		record["beats"] = beats_snapshot
+
+	_io_mutex.lock()
+	var loaded := _load_document()
+	var stored: Array = loaded["records"]
+	for existing: Variant in stored:
+		if existing is Dictionary and _is_same_memory_anchor(existing, anchor_snapshot, theme_id, beats_snapshot, project):
+			_io_mutex.unlock()
+			return (existing as Dictionary).duplicate(true)
 	stored.append(record)
-	if not _save_records(stored, bool(loaded["needs_backup"])):
-		return {}
-	return record.duplicate(true)
+	var saved := _save_records(stored, bool(loaded["needs_backup"]))
+	_io_mutex.unlock()
+	return record.duplicate(true) if saved else {}
 
 
 # ---------------------------------------------------------------- file io
@@ -125,16 +201,33 @@ func _load_document() -> Dictionary:
 	for raw: Variant in raw_records:
 		if not raw is Dictionary:
 			continue
-		var normalized_raw: Variant = _normalize_numbers((raw as Dictionary).duplicate(true))
-		if not normalized_raw is Dictionary:
-			continue
-		var record: Dictionary = normalized_raw
-		if str(record.get("type", "")).is_empty():
-			record["type"] = MEMORY_ANCHOR_TYPE
-		normalized.append(record)
+		var record := _normalize_record(raw as Dictionary)
+		if not record.is_empty():
+			normalized.append(record)
 	result["records"] = normalized
 	result["needs_backup"] = int(document.get("version", 0)) != SCHEMA_VERSION
 	return result
+
+
+## 单条记录归一化（深拷贝）：数字规整为整数 / 浮点；v1 缺 `type` 补 `memory_anchor`。
+static func _normalize_record(raw: Dictionary) -> Dictionary:
+	var normalized_raw: Variant = _normalize_numbers(raw.duplicate(true))
+	if not normalized_raw is Dictionary:
+		return {}
+	var record: Dictionary = normalized_raw
+	if str(record.get("type", "")).is_empty():
+		record["type"] = MEMORY_ANCHOR_TYPE
+	return record
+
+
+## 补齐 `id` / `created_at`、规整数字并深拷贝（不改调用方传入的字典），返回与 `load()` 读回一致的形状。
+static func _prepare_record(record: Dictionary) -> Dictionary:
+	var entry := _normalize_record(record)
+	if str(entry.get("id", "")).is_empty():
+		entry["id"] = _generate_record_id()
+	if str(entry.get("created_at", "")).is_empty():
+		entry["created_at"] = _now_iso8601_utc()
+	return entry
 
 
 func _save_records(records: Array, needs_backup: bool) -> bool:
