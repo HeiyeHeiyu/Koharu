@@ -14,8 +14,11 @@ extends EditorPlugin
 ##   图示里「✎ 记下这个疑惑」把当前锚点/主题/节拍写成一条记忆锚点，落盘到用户编辑器
 ##   数据目录的 `koharu/notes.json`（[KoharuNotesStore]，不写项目目录），成功后视图切「✓ 已记下」，
 ##   收起时角落文案显示「已记下 N 条」。
-## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示与角落控件、断开设置监听，不留残留
-## （设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
+## 疑问模式（默认 Ctrl+Alt+Q，可在小春设置里改）：在 base control 最上层临时挂全窗口透明覆盖层，
+## 框选或点选一处后隐藏覆盖层并弹出非模态问句卡（自动聚焦手写风输入框 + 常用问句快捷条，Enter 保存、
+## Esc 取消）；保存时把 `region` 近似锚点与问句写入 `notes.json`（v2），底部轻提示后自动淡出。
+## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示与角落控件、疑问模式覆盖层 / 问句卡 / 轻提示、
+## 断开设置监听，不留残留（设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -35,6 +38,12 @@ var _diagram_base: Control
 var _diagram_loaded_key: String = ""
 var _last_anchor: Dictionary = {}
 var _settings_panel: KoharuSettingsPanel
+var _question_copy: KoharuQuestionCopy
+var _question_overlay: KoharuQuestionOverlay
+var _question_card: KoharuQuestionCard
+var _question_toast: KoharuQuestionToast
+var _pending_question_anchor: Dictionary = {}
+var _question_previous_focus: Control
 
 
 func _enter_tree() -> void:
@@ -45,6 +54,7 @@ func _enter_tree() -> void:
 	_diagram_builder = KoharuDiagramBuilder.new()
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
 	_config = KoharuSettings.new(_editor_data_dir())
+	_question_copy = KoharuQuestionCopy.new()
 	_config.migrate_from_editor_settings(_settings)
 	_start_error_capture()
 	_mount_corner()
@@ -60,12 +70,14 @@ func _exit_tree() -> void:
 	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.disconnect(_on_settings_changed)
 	_free_settings_panel()
+	_free_question_ui()
 	_settings = null
 	_unmount_diagram()
 	_unmount_corner()
 	_diagram_builder = null
 	_notes_store = null
 	_config = null
+	_question_copy = null
 	_last_anchor = {}
 
 
@@ -220,6 +232,9 @@ func _input(event: InputEvent) -> void:
 	# 小春设置窗口正在录制快捷键时让出按键，避免同一次按键既被录制又触发图示动作。
 	if _settings_panel != null and is_instance_valid(_settings_panel) and _settings_panel.is_recording():
 		return
+	# 疑问模式激活期间（覆盖层 / 问句卡）只让覆盖层或问句卡自己处理按键，不触发图示动作。
+	if _is_question_mode_active():
+		return
 	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
 	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
 	match action:
@@ -239,6 +254,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_COLLAPSE:
 			_collapse_diagram()
+			get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_QUESTION:
+			_begin_question_mode()
 			get_viewport().set_input_as_handled()
 
 
@@ -486,6 +504,175 @@ func _apply_settings_live(theme: Variant) -> void:
 			_collapse_diagram()
 		elif _diagram.visible:
 			_refresh_open_diagram()
+	if _question_overlay != null and is_instance_valid(_question_overlay):
+		if theme is KoharuTheme:
+			_question_overlay.apply_theme(theme)
+		_question_overlay.set_ui_scale(ui_scale)
+	if _question_card != null and is_instance_valid(_question_card):
+		if theme is KoharuTheme:
+			_question_card.apply_theme(theme)
+		_question_card.set_ui_scale(ui_scale)
+	if _question_toast != null and is_instance_valid(_question_toast):
+		if theme is KoharuTheme:
+			_question_toast.apply_theme(theme)
+		_question_toast.set_ui_scale(ui_scale)
+
+
+# ---------------------------------------------------------------- question mode
+
+func _is_question_mode_active() -> bool:
+	if _question_overlay != null and is_instance_valid(_question_overlay):
+		return true
+	return _question_card != null and is_instance_valid(_question_card)
+
+
+## 进入疑问模式：在 base control 最上层临时挂全窗口透明覆盖层（只在此时监听选区输入）。
+func _begin_question_mode() -> void:
+	if _config == null or _question_copy == null:
+		return
+	if _question_card != null and is_instance_valid(_question_card):
+		_question_card.focus_input()
+		return
+	if _question_overlay != null and is_instance_valid(_question_overlay):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	_free_question_toast()
+	_question_overlay = KoharuQuestionOverlay.new()
+	base_control.add_child(_question_overlay)
+	_question_overlay.setup(
+		base_control,
+		derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {}),
+		_question_copy.copy("overlay_hint"),
+		_overlay_ui_scale())
+	base_control.move_child(_question_overlay, base_control.get_child_count() - 1)
+	_question_overlay.region_selected.connect(_on_question_region_selected)
+	_question_overlay.cancelled.connect(_on_question_overlay_cancelled)
+
+
+func _on_question_overlay_cancelled() -> void:
+	_free_question_overlay()
+
+
+## 松手后覆盖层立即撤掉，按选区落一条只含 `region` 的近似锚点，并贴着选区弹出问句卡。
+func _on_question_region_selected(region: Dictionary, rect: Rect2) -> void:
+	_free_question_overlay()
+	if _question_copy == null or _config == null:
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var viewport := base_control.get_viewport()
+	_question_previous_focus = viewport.gui_get_focus_owner() if viewport != null else null
+	_pending_question_anchor = KoharuQuestionAnchor.build_anchor(
+		str(region.get("name", "")),
+		str(region.get("control_class", "")),
+		str(region.get("control_path", "")),
+		rect)
+	_question_card = KoharuQuestionCard.new()
+	base_control.add_child(_question_card)
+	_question_card.setup(
+		_question_copy,
+		derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {}),
+		_font_names(),
+		_overlay_ui_scale())
+	_question_card.submitted.connect(_on_question_submitted)
+	_question_card.cancelled.connect(_on_question_cancelled)
+	base_control.move_child(_question_card, base_control.get_child_count() - 1)
+	_question_card.place_near(rect, Rect2(Vector2.ZERO, base_control.size))
+	_question_card.focus_input()
+
+
+func _on_question_cancelled() -> void:
+	_free_question_card()
+	_pending_question_anchor = {}
+	_restore_question_focus()
+
+
+## 保存问句：写入 notes.json v2（type: question）；失败时卡片留着并提示，不留下半条记录。
+func _on_question_submitted(question: String) -> void:
+	if _question_card == null or not is_instance_valid(_question_card) or _notes_store == null or _question_copy == null:
+		return
+	var region: Variant = _pending_question_anchor.get("region", {})
+	var region_name := str((region as Dictionary).get("name", "")) if region is Dictionary else ""
+	var record := _notes_store.add({
+		"type": KoharuNotesStore.QUESTION_TYPE,
+		"question": question,
+		"anchor_type": KoharuQuestionAnchor.anchor_type_for_region(region_name),
+		"anchor": _pending_question_anchor,
+		"project": KoharuNotesStore.project_context(),
+	})
+	if record.is_empty():
+		_question_card.show_error(_question_copy.copy("save_failed"))
+		return
+	_free_question_card()
+	_pending_question_anchor = {}
+	_restore_question_focus()
+	_show_question_toast(_question_copy.copy(KoharuQuestionCopy.SAVED_TOAST))
+
+
+func _show_question_toast(text: String) -> void:
+	if text.is_empty() or _config == null:
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	_free_question_toast()
+	_question_toast = KoharuQuestionToast.new()
+	base_control.add_child(_question_toast)
+	_question_toast.setup(
+		derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {}),
+		text,
+		_overlay_ui_scale())
+	base_control.move_child(_question_toast, base_control.get_child_count() - 1)
+	_question_toast.place_in(Rect2(Vector2.ZERO, base_control.size))
+
+
+## 问句卡关掉后把键盘焦点还给打开疑问模式前的控件（没有或已失效就不抢）。
+func _restore_question_focus() -> void:
+	var previous := _question_previous_focus
+	_question_previous_focus = null
+	if previous != null and is_instance_valid(previous) and previous.is_inside_tree():
+		previous.grab_focus.call_deferred()
+
+
+func _free_question_overlay() -> void:
+	if _question_overlay != null:
+		if is_instance_valid(_question_overlay):
+			var parent := _question_overlay.get_parent()
+			if parent != null:
+				parent.remove_child(_question_overlay)
+			_question_overlay.queue_free()
+		_question_overlay = null
+
+
+func _free_question_card() -> void:
+	if _question_card != null:
+		if is_instance_valid(_question_card):
+			var parent := _question_card.get_parent()
+			if parent != null:
+				parent.remove_child(_question_card)
+			_question_card.queue_free()
+		_question_card = null
+
+
+func _free_question_toast() -> void:
+	if _question_toast != null:
+		if is_instance_valid(_question_toast):
+			var parent := _question_toast.get_parent()
+			if parent != null:
+				parent.remove_child(_question_toast)
+			_question_toast.queue_free()
+		_question_toast = null
+
+
+func _free_question_ui() -> void:
+	_free_question_overlay()
+	_free_question_card()
+	_free_question_toast()
+	_pending_question_anchor = {}
+	_question_previous_focus = null
 
 
 func _open_settings_panel() -> void:

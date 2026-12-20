@@ -5,6 +5,7 @@ extends RefCounted
 ## 图示键盘路由（纯逻辑）：把输入事件映射成图示动作，插件只负责执行。
 ## 默认键位（在「小春设置」窗口里录制修改；[constant SHORTCUT_PATHS] 是旧版编辑器设置注册路径，仅用于迁移）：
 ## - 展开/收起切换：Ctrl+Alt+K（不开图时也不抢普通打字键）
+## - 疑问模式：Ctrl+Alt+Q（带修饰键组合，不开图也生效）
 ## - 自动播放/暂停：Ctrl+Alt+P（带修饰键组合，不抢普通打字键）
 ## - 图示展开时：空格 = 下一拍，R = 重播，Esc = 收起
 
@@ -13,10 +14,11 @@ const ACTION_NEXT := "next"
 const ACTION_REPLAY := "replay"
 const ACTION_COLLAPSE := "collapse"
 const ACTION_AUTO := "auto"
+const ACTION_QUESTION := "question"
 const ACTION_NONE := ""
 
-## 判定顺序：toggle 开图与否都先判；其余动作只在图示展开时生效。
-const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO]
+## 判定顺序：toggle / question 开图与否都先判；其余动作只在图示展开时生效。
+const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO, ACTION_QUESTION]
 
 ## 旧版在编辑器设置（快捷键页）里注册的路径；现在只用于从旧版迁移快捷键绑定并清理旧注册。
 const SHORTCUT_PATHS := {
@@ -25,6 +27,7 @@ const SHORTCUT_PATHS := {
 	ACTION_REPLAY: "koharu/replay",
 	ACTION_COLLAPSE: "koharu/collapse",
 	ACTION_AUTO: "koharu/toggle_auto",
+	ACTION_QUESTION: "koharu/question_mode",
 }
 
 ## 默认键位（按键 + 修饰键）。
@@ -34,6 +37,7 @@ const DEFAULT_KEY_BINDINGS := {
 	ACTION_REPLAY: {"keycode": KEY_R, "ctrl": false, "alt": false, "shift": false},
 	ACTION_COLLAPSE: {"keycode": KEY_ESCAPE, "ctrl": false, "alt": false, "shift": false},
 	ACTION_AUTO: {"keycode": KEY_P, "ctrl": true, "alt": true, "shift": false},
+	ACTION_QUESTION: {"keycode": KEY_Q, "ctrl": true, "alt": true, "shift": false},
 }
 
 
@@ -108,7 +112,7 @@ static func action_for_bindings(event: InputEvent, diagram_open: bool, bindings:
 		return ACTION_NONE
 	var key := _event_key(key_event)
 	for action: String in ACTIONS:
-		if action != ACTION_TOGGLE and not diagram_open:
+		if action != ACTION_TOGGLE and action != ACTION_QUESTION and not diagram_open:
 			continue
 		if _matches_any(key_event, key, _binding_events(bindings, action)):
 			return action

@@ -270,3 +270,222 @@ func test_optional_theme_and_beats_are_omitted_when_empty() -> void:
 	assert_false(saved.has("theme"))
 	assert_false(saved.has("beats"))
 	assert_eq(saved["anchor"], _anchor())
+
+
+func _region_anchor(region_name: String = "inspector") -> Dictionary:
+	return {
+		"editor": "godot",
+		"region": {
+			"name": region_name,
+			"control_class": "EditorInspector",
+			"control_path": "Editor/Inspector",
+			"rect": [10, 20, 120, 40],
+		},
+		"confidence": "approximate",
+		"captured_at": "2026-12-21T01:00:00Z",
+	}
+
+
+func _question_record(question: String = "这里为什么是灰的？", region_name: String = "inspector") -> Dictionary:
+	return {
+		"type": "question",
+		"question": question,
+		"anchor_type": KoharuNotesStore.ANCHOR_TYPES[0] if region_name == "inspector" else "viewport",
+		"anchor": _region_anchor(region_name),
+		"project": _project_a(),
+	}
+
+
+func test_add_question_writes_schema_valid_v2_record_and_load_roundtrips() -> void:
+	var record := _store.add({
+		"type": "question",
+		"question": "  这里为什么是灰的？  ",
+		"anchor_type": "inspector",
+		"anchor": _region_anchor(),
+		"project": _project_a(),
+	})
+	assert_false(record.is_empty(), "valid question is saved")
+	assert_true(FileAccess.file_exists(_notes_path()))
+	assert_false(str(record.get("id", "")).is_empty())
+	assert_eq(record["type"], "question")
+	assert_eq(record["question"], "这里为什么是灰的？", "question is trimmed before saving")
+	assert_eq(record["anchor_type"], "inspector")
+	assert_eq(record["anchor"], _region_anchor())
+	assert_eq(record["project"], _project_a())
+	assert_true(record.has("created_at"))
+	assert_false(record.has("theme"), "question record omits empty optional theme")
+	assert_false(record.has("beats"), "question record omits empty optional beats")
+
+	var document := _read_file()
+	assert_eq(int(document.get("version", 0)), 2)
+	var saved: Dictionary = (document.get("records") as Array)[0]
+	assert_eq(str(saved["id"]), str(record["id"]))
+	assert_eq(str(saved["question"]), str(record["question"]))
+	assert_eq(str(saved["anchor_type"]), str(record["anchor_type"]))
+	var record_def: Dictionary = _schema["$defs"]["record"]
+	for key: String in saved.keys():
+		assert_true(record_def["properties"].has(key), "question record key not declared in schema: %s" % key)
+	for required: String in ["id", "type", "question", "anchor_type", "anchor", "created_at", "project"]:
+		assert_true(saved.has(required), "question record missing required key: %s" % required)
+	assert_true(record_def["properties"]["type"]["enum"].has(saved["type"]))
+	assert_true(record_def["properties"]["anchor_type"]["enum"].has(saved["anchor_type"]))
+	var region_def: Dictionary = _schema["$defs"]["region"]
+	for key: String in (saved["anchor"]["region"] as Dictionary).keys():
+		assert_true(region_def["properties"].has(key), "region key not declared in schema: %s" % key)
+	for required: String in region_def["required"]:
+		assert_true((saved["anchor"]["region"] as Dictionary).has(required))
+	assert_eq((saved["anchor"]["region"]["rect"] as Array).size(), 4)
+	assert_true(_schema["$defs"]["confidence"]["enum"].has(saved["anchor"]["confidence"]))
+
+	var loaded := _store.load()
+	assert_eq(int(loaded.get("version", 0)), 2)
+	assert_eq(loaded.get("records", []), [record], "load() round-trips the saved question record")
+	assert_eq(_store.records(), [record], "legacy records() accessor sees the same data")
+	assert_eq(_store.count_for_project(_project_a()), 1)
+	assert_eq(_store.list_for_project(_project_a()), [record])
+	assert_false(FileAccess.file_exists(_data_dir.path_join("koharu").path_join("notes.json.tmp")), "temp file is renamed away")
+
+
+func test_add_rejects_invalid_records_without_writing_half_records() -> void:
+	var invalid_cases: Array[Dictionary] = [
+		{},
+		{"type": "unknown", "anchor": _region_anchor(), "project": _project_a()},
+		{"type": "question", "question": "   ", "anchor_type": "inspector", "anchor": _region_anchor(), "project": _project_a()},
+		{"type": "question", "question": "问", "anchor_type": "bogus", "anchor": _region_anchor(), "project": _project_a()},
+		{"type": "question", "question": "问", "anchor_type": "inspector", "anchor": {}, "project": _project_a()},
+		{"type": "question", "question": "问", "anchor_type": "inspector", "anchor": _region_anchor()},
+		{"type": "question", "question": "问", "anchor_type": "inspector", "anchor": _region_anchor(), "project": {"path": "D:/work/Demo"}},
+		{"type": "memory_anchor", "anchor": {"editor": "godot"}, "project": _project_a(), "theme": "bogus"},
+	]
+	for case: Dictionary in invalid_cases:
+		assert_true(_store.add(case).is_empty(), "invalid record is rejected: %s" % [case])
+	assert_false(FileAccess.file_exists(_notes_path()), "no notes.json is created for rejected records")
+	assert_eq(_store.records(), [])
+
+	var first := _store.add(_question_record("第一条"))
+	assert_false(first.is_empty())
+	var before := FileAccess.get_file_as_string(_notes_path())
+	for case: Dictionary in invalid_cases:
+		assert_true(_store.add(case).is_empty())
+	assert_eq(FileAccess.get_file_as_string(_notes_path()), before, "rejected writes leave the existing file untouched")
+	assert_eq(_store.records().size(), 1)
+	assert_eq(_store.load().get("records", []), [first])
+
+
+func test_add_question_upgrades_v1_file_with_backup_and_keeps_old_records() -> void:
+	var notes_dir := _data_dir.path_join("koharu")
+	DirAccess.make_dir_recursive_absolute(notes_dir)
+	var legacy_text := JSON.stringify({
+		"records": [
+			{
+				"id": "legacy-1",
+				"anchor": _anchor(7),
+				"theme": "note",
+				"beats": _beats(),
+				"created_at": "2026-12-20T10:00:00Z",
+				"project": _project_a(),
+			},
+		],
+	}, "  ")
+	var file := FileAccess.open(_notes_path(), FileAccess.WRITE)
+	file.store_string(legacy_text)
+	file.close()
+
+	var question := _store.add(_question_record("这里为什么是灰的？"))
+	assert_false(question.is_empty())
+	var backup_path := notes_dir.path_join("notes.json.bak")
+	assert_true(FileAccess.file_exists(backup_path))
+	assert_eq(FileAccess.get_file_as_string(backup_path), legacy_text)
+	var document := _read_file()
+	assert_eq(int(document.get("version", 0)), 2)
+	var records: Array = document.get("records", [])
+	assert_eq(records.size(), 2)
+	assert_eq(records[0]["type"], "memory_anchor", "v1 record is upgraded with type")
+	assert_eq(records[0]["id"], "legacy-1")
+	assert_eq(str(records[1]["id"]), str(question["id"]))
+	assert_eq(str(records[1]["question"]), str(question["question"]))
+	var loaded := _store.load()
+	assert_eq(loaded["records"][1], question)
+	assert_eq((loaded["records"] as Array).size(), 2)
+	assert_eq(loaded["records"][0]["type"], "memory_anchor")
+
+
+func test_list_for_project_filters_and_sorts_newest_first() -> void:
+	var a1 := _store.add(_question_record_at("A 最早", _project_a(), "2026-12-20T09:00:00Z"))
+	var b1 := _store.add(_question_record_at("B 最新", {"name": "Other", "path": "D:/work/Other"}, "2026-12-20T12:00:00Z"))
+	var a2 := _store.add(_question_record_at("A 中间", _project_a(), "2026-12-20T10:00:00Z"))
+	var a3 := _store.add(_question_record_at("A 最新", _project_a(), "2026-12-20T11:00:00Z"))
+	var a4 := _store.add(_question_record_at("A 同刻后写", _project_a(), "2026-12-20T11:00:00Z"))
+	assert_false(a1.is_empty() or b1.is_empty() or a2.is_empty() or a3.is_empty() or a4.is_empty())
+	var listed := _store.list_for_project(_project_a())
+	assert_eq(listed.map(func(item: Dictionary) -> String: return str(item["question"])), ["A 同刻后写", "A 最新", "A 中间", "A 最早"])
+	assert_eq(_store.list_for_project({"name": "Other", "path": "D:/work/Other"}).map(func(item: Dictionary) -> String: return str(item["question"])), ["B 最新"])
+	assert_eq(_store.list_for_project({"name": "Missing", "path": "D:/work/Missing"}), [])
+	assert_eq(_store.list_for_project(_project_a()).size(), 4, "listing does not mutate the stored document")
+	assert_eq(_store.records().size(), 5)
+
+
+func test_list_for_project_keeps_path_matching_rules_of_count() -> void:
+	_store.add(_question_record_at("同名同路径", {"name": "Demo", "path": "D:/work/Demo"}, "2026-12-20T10:00:00Z"))
+	_store.add(_question_record_at("同名异路径", {"name": "Demo", "path": "D:/work/Demo2"}, "2026-12-20T11:00:00Z"))
+	_store.add(_question_record_at("缺路径只比名字", {"name": "Demo"}, "2026-12-20T12:00:00Z"))
+	assert_eq(_store.list_for_project({"name": "Demo", "path": "D:/work/Demo"}).size(), 2)
+	assert_eq(_store.list_for_project({"name": "Demo", "path": "D:/work/Demo2"}).size(), 2)
+	assert_eq(_store.list_for_project({"name": "Demo"}).size(), 3)
+
+
+func test_save_writes_normalized_v2_and_upgrades_legacy_with_backup() -> void:
+	var notes_dir := _data_dir.path_join("koharu")
+	DirAccess.make_dir_recursive_absolute(notes_dir)
+	var legacy_text := JSON.stringify({"records": [{
+		"id": "legacy-only",
+		"anchor": _anchor(5),
+		"created_at": "2026-12-20T08:00:00Z",
+		"project": _project_a(),
+	}]}, "  ")
+	var file := FileAccess.open(_notes_path(), FileAccess.WRITE)
+	file.store_string(legacy_text)
+	file.close()
+
+	var loaded := _store.load()
+	assert_eq(int(loaded["version"]), 2)
+	assert_eq(loaded["records"][0]["type"], "memory_anchor")
+	var records: Array = loaded["records"]
+	records.append(_question_record("批量保存的问句"))
+	assert_true(_store.save(records))
+	var backup_path := notes_dir.path_join("notes.json.bak")
+	assert_eq(FileAccess.get_file_as_string(backup_path), legacy_text)
+	var document := _read_file()
+	assert_eq(int(document["version"]), 2)
+	assert_eq((document["records"] as Array).size(), 2)
+	assert_eq(_store.load()["records"][1]["question"], "批量保存的问句")
+	assert_eq(DirAccess.get_files_at(notes_dir).size(), 2, "only notes.json and its backup remain")
+
+	var before := FileAccess.get_file_as_string(_notes_path())
+	records.append({"type": "question", "question": "", "anchor_type": "inspector", "anchor": _region_anchor(), "project": _project_a()})
+	assert_false(_store.save(records), "save refuses invalid records as a whole")
+	assert_eq(FileAccess.get_file_as_string(_notes_path()), before, "failed save leaves notes.json untouched")
+	assert_false(FileAccess.file_exists(notes_dir.path_join("notes.json.tmp")))
+
+
+func test_save_accepts_question_records_and_preserves_supplied_id_and_timestamp() -> void:
+	var record := _question_record_at("保留时间", _project_a(), "2026-12-01T00:00:00Z")
+	record["id"] = "fixed-id-1"
+	var saved := _store.add(record)
+	assert_eq(saved["id"], "fixed-id-1")
+	assert_eq(saved["created_at"], "2026-12-01T00:00:00Z")
+	assert_eq(_store.load()["records"], [saved])
+	assert_true(_store.save(_store.load()["records"]), "load() output can be passed straight back to save()")
+	assert_eq(_store.load()["records"], [saved], "save() is idempotent for valid v2 records")
+	assert_false(FileAccess.file_exists(_data_dir.path_join("koharu").path_join("notes.json.bak")), "valid v2 saves do not create backups")
+
+
+func _question_record_at(question: String, project: Dictionary, created_at: String) -> Dictionary:
+	return {
+		"type": "question",
+		"question": question,
+		"anchor_type": "viewport",
+		"anchor": _region_anchor("viewport_2d"),
+		"project": project,
+		"created_at": created_at,
+	}

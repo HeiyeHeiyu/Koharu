@@ -9,6 +9,8 @@ extends RefCounted
 ## 读取时兼容 v1 旧记录（无 `version` / `type`，按 `memory_anchor` 补 `type`），写回时升级为 v2 并
 ## 先把旧文件备份成 `notes.json.bak`。写入走同目录临时文件 → `rename_absolute` 原子替换；
 ## 写失败只 `push_warning`，不打断编辑器。同一项目里同一条记忆（锚点 + 主题 + 节拍全等）不重复写入。
+## 对外接口：`load` / `save` / `add`（疑问与记忆锚点通用）/ `list_for_project`（当前项目、时间倒序），
+## 以及 v1 沿用的 `records` / `count_for_project` / `add_memory_anchor`。
 
 const NOTES_DIR := "koharu"
 const NOTES_FILENAME := "notes.json"
@@ -16,7 +18,13 @@ const BACKUP_FILENAME := "notes.json.bak"
 const TEMP_FILENAME := "notes.json.tmp"
 const SCHEMA_VERSION := 2
 const MEMORY_ANCHOR_TYPE := "memory_anchor"
+const QUESTION_TYPE := "question"
+const RECORD_TYPES := [MEMORY_ANCHOR_TYPE, QUESTION_TYPE]
+const ANCHOR_TYPES := ["inspector", "script", "scene_tree", "resource", "error", "viewport", "other"]
+const THEME_IDS := ["note", "comic", "contrast"]
 const JSON_INDENT := "  "
+
+static var _write_mutex: Mutex = Mutex.new()
 
 var _notes_dir: String
 var _notes_path: String
@@ -63,6 +71,71 @@ func count_for_project(project: Dictionary) -> int:
 	return count
 
 
+## 读出 v2 文档（`{version: 2, records: [...]}`）：v1 旧记录读时补 `type: "memory_anchor"`；缺文件返回空记录。
+func load() -> Dictionary:
+	var loaded := _load_document()
+	var records: Array[Dictionary] = []
+	for record: Dictionary in loaded["records"]:
+		records.append(record.duplicate(true))
+	return {"version": SCHEMA_VERSION, "records": records}
+
+
+## 整份覆盖写入（v2、原子写；首写前若原文件是旧版 / 损坏则先备份 `notes.json.bak`）。
+## 任何记录不合法或写失败返回 false，原文件保持不动。
+func save(records: Array) -> bool:
+	var prepared_records: Array[Dictionary] = []
+	for raw: Variant in records:
+		if not raw is Dictionary:
+			return false
+		var prepared := _prepare_record(raw as Dictionary)
+		if prepared.is_empty():
+			return false
+		prepared_records.append(prepared)
+	_write_mutex.lock()
+	var loaded := _load_document()
+	var ok := _save_records(prepared_records, bool(loaded["needs_backup"]))
+	_write_mutex.unlock()
+	return ok
+
+
+## 追加一条记录（疑问 `type: "question"` 或记忆锚点 `type: "memory_anchor"`）并原子落盘。
+## 自动补 `id` / `created_at`；缺省可选字段不写。校验失败或写失败返回空字典，不留半条记录。
+func add(record: Dictionary) -> Dictionary:
+	var prepared := _prepare_record(record)
+	if prepared.is_empty():
+		return {}
+	_write_mutex.lock()
+	var loaded := _load_document()
+	var stored: Array[Dictionary] = loaded["records"]
+	stored.append(prepared)
+	var ok := _save_records(stored, bool(loaded["needs_backup"]))
+	_write_mutex.unlock()
+	if not ok:
+		return {}
+	return prepared.duplicate(true)
+
+
+## 属于 `project` 的记录（按项目名 + 路径标识过滤），按 `created_at` 时间倒序（同刻后写入的在前）。
+func list_for_project(project: Dictionary) -> Array[Dictionary]:
+	var loaded := _load_document()
+	var indexed: Array[Dictionary] = []
+	for index: int in (loaded["records"] as Array).size():
+		var record: Dictionary = (loaded["records"] as Array)[index]
+		if _same_project(record.get("project", {}), project):
+			indexed.append({"record": record.duplicate(true), "index": index})
+	indexed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var left := str(a["record"].get("created_at", ""))
+		var right := str(b["record"].get("created_at", ""))
+		if left != right:
+			return left > right
+		return int(a["index"]) > int(b["index"])
+	)
+	var listed: Array[Dictionary] = []
+	for item: Dictionary in indexed:
+		listed.append(item["record"])
+	return listed
+
+
 ## 追加一条记忆锚点并原子落盘；同一项目里同一条（锚点 + 主题 + 节拍全等）已存在时直接返回原记录、不重复写。
 ## 写失败返回空字典（调用方据此不切到「已记下」）。
 func add_memory_anchor(
@@ -75,11 +148,13 @@ func add_memory_anchor(
 	for beat: Variant in beats:
 		if beat is Dictionary:
 			beats_snapshot.append((beat as Dictionary).duplicate(true))
+	_write_mutex.lock()
 	var loaded := _load_document()
-	var stored: Array = loaded["records"]
-	for existing: Variant in stored:
-		if existing is Dictionary and _is_same_memory_anchor(existing, anchor_snapshot, theme_id, beats_snapshot, project):
-			return (existing as Dictionary).duplicate(true)
+	var stored: Array[Dictionary] = loaded["records"]
+	for existing: Dictionary in stored:
+		if _is_same_memory_anchor(existing, anchor_snapshot, theme_id, beats_snapshot, project):
+			_write_mutex.unlock()
+			return existing.duplicate(true)
 
 	var record := {
 		"id": _generate_record_id(),
@@ -93,7 +168,9 @@ func add_memory_anchor(
 	if not beats_snapshot.is_empty():
 		record["beats"] = beats_snapshot
 	stored.append(record)
-	if not _save_records(stored, bool(loaded["needs_backup"])):
+	var ok := _save_records(stored, bool(loaded["needs_backup"]))
+	_write_mutex.unlock()
+	if not ok:
 		return {}
 	return record.duplicate(true)
 
@@ -161,6 +238,46 @@ func _save_records(records: Array, needs_backup: bool) -> bool:
 		push_warning("KoharuNotesStore: 无法替换 notes.json（%s）" % error_string(rename_error))
 		return false
 	return true
+
+
+## 规范化待写入记录：只保留 schema 声明的字段；补 id / created_at；不合法返回空字典。
+static func _prepare_record(record: Dictionary) -> Dictionary:
+	var record_type := str(record.get("type", ""))
+	if not RECORD_TYPES.has(record_type):
+		return {}
+	var project: Variant = record.get("project")
+	if not project is Dictionary or str((project as Dictionary).get("name", "")).is_empty():
+		return {}
+	var anchor: Variant = record.get("anchor")
+	if not anchor is Dictionary or str((anchor as Dictionary).get("editor", "")).is_empty():
+		return {}
+	var prepared := {
+		"id": str(record.get("id", "")),
+		"type": record_type,
+	}
+	if prepared["id"].is_empty():
+		prepared["id"] = _generate_record_id()
+	if record_type == QUESTION_TYPE:
+		var question := str(record.get("question", "")).strip_edges()
+		var anchor_type := str(record.get("anchor_type", ""))
+		if question.is_empty() or not ANCHOR_TYPES.has(anchor_type):
+			return {}
+		prepared["question"] = question
+		prepared["anchor_type"] = anchor_type
+	prepared["anchor"] = (anchor as Dictionary).duplicate(true)
+	if record.has("beats") and record["beats"] is Array and not (record["beats"] as Array).is_empty():
+		prepared["beats"] = (record["beats"] as Array).duplicate(true)
+	var theme_id := str(record.get("theme", ""))
+	if not theme_id.is_empty():
+		if not THEME_IDS.has(theme_id):
+			return {}
+		prepared["theme"] = theme_id
+	prepared["created_at"] = str(record.get("created_at", ""))
+	if prepared["created_at"].is_empty():
+		prepared["created_at"] = _now_iso8601_utc()
+	prepared["project"] = (project as Dictionary).duplicate(true)
+	var normalized: Variant = _normalize_numbers(prepared)
+	return normalized if normalized is Dictionary else {}
 
 
 # ---------------------------------------------------------------- helpers

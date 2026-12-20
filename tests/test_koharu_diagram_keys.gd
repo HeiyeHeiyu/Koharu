@@ -58,14 +58,27 @@ func test_toggle_ignores_echo_and_key_release() -> void:
 	assert_eq(_action(_key(KEY_K, true, true, false, false), true), "")
 
 
-func test_default_bindings_cover_all_five_actions_and_paths_are_koharu_prefixed() -> void:
-	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto"])
+func test_default_bindings_cover_all_six_actions_and_paths_are_koharu_prefixed() -> void:
+	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto", "question"])
 	for action: String in KoharuDiagramKeys.ACTIONS:
 		var events := KoharuDiagramKeys.default_events(action)
 		assert_eq(events.size(), 1, "%s has a default key" % action)
 		assert_true(events[0] is InputEventKey)
 		assert_true(str(KoharuDiagramKeys.SHORTCUT_PATHS.get(action, "")).begins_with("koharu/"), "%s shortcut path uses koharu prefix" % action)
 	assert_eq(KoharuDiagramKeys.SHORTCUT_PATHS.size(), KoharuDiagramKeys.ACTIONS.size(), "each action registers one shortcut")
+
+
+func test_question_mode_shortcut_is_ctrl_alt_q_whether_diagram_is_open_or_closed() -> void:
+	var question := _key(KEY_Q, true, true)
+	assert_eq(_action(question, false), "question", "question mode works while diagram is closed")
+	assert_eq(_action(question, true), "question", "question mode works while diagram is open")
+	assert_eq(_action(_key(KEY_Q), false), "", "plain Q is never hijacked while typing")
+	assert_eq(_action(_key(KEY_Q, false, true), false), "", "Alt+Q alone does not match the question shortcut")
+	var default_question := KoharuDiagramKeys.default_events(KoharuDiagramKeys.ACTION_QUESTION)[0] as InputEventKey
+	assert_eq(default_question.keycode, KEY_Q)
+	assert_true(default_question.ctrl_pressed)
+	assert_true(default_question.alt_pressed)
+	assert_false(default_question.shift_pressed)
 
 
 func test_auto_play_shortcut_is_a_modified_combo_only_while_diagram_is_open() -> void:
