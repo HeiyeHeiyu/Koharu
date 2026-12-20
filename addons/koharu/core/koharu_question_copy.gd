@@ -14,17 +14,17 @@ var _saved_toast: String = ""
 var _save_failed: String = ""
 
 
-func _init(content_path: String = CONTENT_PATH) -> void:
-	_load(content_path)
+func _init() -> void:
+	_load()
 
 
-func _load(content_path: String) -> void:
-	if not FileAccess.file_exists(content_path):
-		push_warning("KoharuQuestionCopy: 文案文件缺失：%s" % content_path)
+func _load() -> void:
+	if not FileAccess.file_exists(CONTENT_PATH):
+		push_warning("KoharuQuestionCopy: 文案文件缺失：%s" % CONTENT_PATH)
 		return
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(content_path))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(CONTENT_PATH))
 	if not parsed is Dictionary:
-		push_warning("KoharuQuestionCopy: 文案文件不是合法 JSON 对象：%s" % content_path)
+		push_warning("KoharuQuestionCopy: 文案文件不是合法 JSON 对象：%s" % CONTENT_PATH)
 		return
 	var content: Dictionary = parsed
 	var raw_questions: Variant = content.get("quick_questions", [])

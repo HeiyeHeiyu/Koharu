@@ -105,8 +105,8 @@ func _draw() -> void:
 		return
 	var accent := _theme.color(KoharuTheme.TOKEN_ACCENT)
 	var line := _theme.color(KoharuTheme.TOKEN_LINE)
-	draw_rect(rect, _with_alpha(accent, FILL_ALPHA), true)
-	draw_rect(rect, _with_alpha(line, WIREFRAME_ALPHA), false, BASE_LINE_WIDTH * _ui_scale)
+	draw_rect(rect, KoharuUiKit.with_alpha(accent, FILL_ALPHA), true)
+	draw_rect(rect, KoharuUiKit.with_alpha(line, WIREFRAME_ALPHA), false, BASE_LINE_WIDTH * _ui_scale)
 	_draw_focus_corners(rect, accent, BASE_FOCUS_CORNER * _ui_scale, BASE_FOCUS_WIDTH * _ui_scale)
 
 
@@ -127,7 +127,3 @@ func _draw_focus_corners(rect: Rect2, color: Color, length: float, width: float)
 	]
 	for stroke: Array in strokes:
 		draw_polyline(PackedVector2Array(stroke), color, width, true)
-
-
-static func _with_alpha(color: Color, alpha: float) -> Color:
-	return Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))

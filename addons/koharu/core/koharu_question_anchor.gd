@@ -96,13 +96,13 @@ static func region_name_for_hints(hints: PackedStringArray) -> String:
 
 
 ## 构造近似区域锚点：`{editor, region, confidence: approximate, captured_at}`。
-## `control_class` / `control_path` 为空时不写；`rect` 为选区矩形 `[x, y, w, h]`。
+## `control_class` / `control_path` 为空时不写；`rect` 为选区矩形 `[x, y, w, h]`；
+## `captured_at` 取当前 UTC 时间。
 static func build_region_anchor(
 		region_name: String,
 		control_class: String,
 		control_path: String,
-		selection_rect: Rect2,
-		captured_at: String = "") -> Dictionary:
+		selection_rect: Rect2) -> Dictionary:
 	var region := {"name": normalize_region_name(region_name)}
 	if not control_class.is_empty():
 		region["control_class"] = control_class
@@ -113,7 +113,7 @@ static func build_region_anchor(
 		"editor": EDITOR_ID,
 		"region": region,
 		"confidence": CONFIDENCE_APPROXIMATE,
-		"captured_at": captured_at if not captured_at.is_empty() else _now_iso8601_utc(),
+		"captured_at": _now_iso8601_utc(),
 	}
 
 

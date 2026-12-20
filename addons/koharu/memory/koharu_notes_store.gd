@@ -2,9 +2,9 @@
 class_name KoharuNotesStore
 extends KoharuMemoryStore
 
-## 记忆存储的本地 JSON 实现（纯逻辑，不依赖 EditorPlugin / 场景树）：实现
-## [KoharuMemoryStore] 的 `load` / `save` / `add` / `list_by_project`，并额外提供
-## 记忆锚点（去重）与疑问（`type: question`）两种记录的写入。
+## 记忆存储的本地 JSON 实现（纯逻辑，不依赖 EditorPlugin / 场景树）：实现 #22 契约
+## [KoharuMemoryStore] 的 `load` / `save` / `add` / `list_by_project` 与记忆锚点写入；
+## 疑问写入走接口的 `add_question`（默认实现在 `add` 之上）。
 ##
 ## 路径固定为 `EditorPaths.get_data_dir()/koharu/notes.json`（用户数据目录，不写项目目录、
 ## 不上传）。文件结构按 `protocol/koharu.schema.json` 的 `notes_file`（v2，`{version: 2, records}`）；
@@ -19,7 +19,6 @@ const BACKUP_FILENAME := "notes.json.bak"
 const TEMP_FILENAME := "notes.json.tmp"
 const SCHEMA_VERSION := 2
 const MEMORY_ANCHOR_TYPE := "memory_anchor"
-const QUESTION_TYPE := "question"
 const JSON_INDENT := "  "
 
 ## 进程内串行：同一时刻只允许一个读改写走完（临时文件 → rename），不交叉覆盖。
@@ -118,24 +117,6 @@ static func _newest_first(a: Dictionary, b: Dictionary) -> bool:
 
 
 # ---------------------------------------------------------------- record writers
-
-## 写一条疑问记录（`type: question`）：空白问句直接拒绝、不落盘；`anchor_type` 收进 schema 枚举。
-## 返回落盘后的记录，失败返回 `{}`（不留半条记录）。
-func add_question(question: String, anchor: Dictionary, anchor_type: String, project: Dictionary) -> Dictionary:
-	var text := question.strip_edges()
-	if text.is_empty():
-		return {}
-	var record := {
-		"id": _generate_record_id(),
-		"type": QUESTION_TYPE,
-		"question": text,
-		"anchor_type": KoharuQuestionAnchor.normalize_anchor_type(anchor_type),
-		"anchor": anchor.duplicate(true),
-		"created_at": _now_iso8601_utc(),
-		"project": project.duplicate(true),
-	}
-	return add(record)
-
 
 ## 追加一条记忆锚点并原子落盘；同一项目里同一条（锚点 + 主题 + 节拍全等）已存在时直接返回原记录、不重复写。
 ## 写失败返回空字典（调用方据此不切到「已记下」）。

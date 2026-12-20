@@ -260,22 +260,22 @@ func _apply_colors() -> void:
 	_panel_style.bg_color = surface
 	_panel_style.border_color = line
 
-	_input_normal_style.bg_color = _with_alpha(ink, INPUT_BG_ALPHA)
+	_input_normal_style.bg_color = KoharuUiKit.with_alpha(ink, INPUT_BG_ALPHA)
 	_input_normal_style.border_color = line
-	_input_focus_style.bg_color = _with_alpha(accent, 0.0)
+	_input_focus_style.bg_color = KoharuUiKit.with_alpha(accent, 0.0)
 	_input_focus_style.border_color = accent
-	_input_edit.add_theme_font_override("font", _make_handwriting_font(_font_names))
+	_input_edit.add_theme_font_override("font", KoharuUiKit.handwriting_font(_font_names))
 	_input_edit.add_theme_color_override("font_color", ink)
-	_input_edit.add_theme_color_override("font_placeholder_color", _with_alpha(ink, PLACEHOLDER_ALPHA))
+	_input_edit.add_theme_color_override("font_placeholder_color", KoharuUiKit.with_alpha(ink, PLACEHOLDER_ALPHA))
 	_input_edit.add_theme_color_override("caret_color", accent)
-	_input_edit.add_theme_color_override("selection_color", _with_alpha(accent, SELECTION_ALPHA))
+	_input_edit.add_theme_color_override("selection_color", KoharuUiKit.with_alpha(accent, SELECTION_ALPHA))
 	_input_edit.add_theme_color_override("font_selected_color", ink)
 
-	_chip_normal_style.bg_color = _with_alpha(ink, CHIP_BG_ALPHA)
+	_chip_normal_style.bg_color = KoharuUiKit.with_alpha(ink, CHIP_BG_ALPHA)
 	_chip_normal_style.border_color = line
-	_chip_hover_style.bg_color = _with_alpha(accent, CHIP_HOVER_BG_ALPHA)
+	_chip_hover_style.bg_color = KoharuUiKit.with_alpha(accent, CHIP_HOVER_BG_ALPHA)
 	_chip_hover_style.border_color = accent
-	_chip_pressed_style.bg_color = _with_alpha(accent, CHIP_PRESSED_BG_ALPHA)
+	_chip_pressed_style.bg_color = KoharuUiKit.with_alpha(accent, CHIP_PRESSED_BG_ALPHA)
 	_chip_pressed_style.border_color = accent
 	for chip: Button in _quick_chips:
 		for color_name: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
@@ -288,7 +288,7 @@ func _apply_feedback_color() -> void:
 	if _feedback == null or _theme == null:
 		return
 	var color := _theme.color(KoharuTheme.TOKEN_ERROR) if _error_shown \
-		else _with_alpha(_theme.color(KoharuTheme.TOKEN_INK), HINT_ALPHA)
+		else KoharuUiKit.with_alpha(_theme.color(KoharuTheme.TOKEN_INK), HINT_ALPHA)
 	_feedback.add_theme_color_override("font_color", color)
 
 
@@ -332,14 +332,3 @@ func _current_focus_owner() -> Control:
 		return null
 	var viewport := get_viewport()
 	return viewport.gui_get_focus_owner() if viewport != null else null
-
-
-static func _make_handwriting_font(font_names: PackedStringArray) -> SystemFont:
-	var font := SystemFont.new()
-	font.font_names = font_names
-	font.allow_system_fallback = true
-	return font
-
-
-static func _with_alpha(color: Color, alpha: float) -> Color:
-	return Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))

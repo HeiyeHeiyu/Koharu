@@ -47,7 +47,7 @@ func setup(
 		font_names: PackedStringArray = PackedStringArray(),
 		ui_scale: float = 1.0) -> void:
 	_theme = theme
-	_font = _make_font(font_names)
+	_font = KoharuUiKit.handwriting_font(font_names)
 	_ui_scale = maxf(ui_scale, 0.1)
 	_apply_scale()
 
@@ -101,7 +101,7 @@ func tick(delta: float) -> void:
 	var alpha := 1.0
 	if _remaining < BASE_FADE:
 		alpha = clampf(_remaining / BASE_FADE, 0.0, 1.0)
-	modulate = _with_alpha(Color.WHITE, alpha)
+	modulate = KoharuUiKit.with_alpha(Color.WHITE, alpha)
 
 
 func _process(delta: float) -> void:
@@ -158,16 +158,3 @@ func _draw() -> void:
 	var text_pos := Vector2(_pad_x + _dot_radius * 2.0 + _dot_gap, baseline)
 	draw_string_outline(_font, text_pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size, _outline_size, surface)
 	draw_string(_font, text_pos, _message, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size, ink)
-
-
-static func _make_font(font_names: PackedStringArray) -> Font:
-	if font_names.is_empty():
-		return ThemeDB.fallback_font
-	var font := SystemFont.new()
-	font.font_names = font_names
-	font.allow_system_fallback = true
-	return font
-
-
-static func _with_alpha(color: Color, alpha: float) -> Color:
-	return Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))

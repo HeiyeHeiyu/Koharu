@@ -46,19 +46,19 @@ func test_build_region_anchor_is_approximate_and_stays_within_schema() -> void:
 		"inspector",
 		"EditorInspector",
 		"Editor/Inspector",
-		Rect2(10, 20, 300, 140),
-		"2026-12-21T08:00:00Z")
-	assert_eq(anchor, {
-		"editor": "godot",
-		"region": {
-			"name": "inspector",
-			"control_class": "EditorInspector",
-			"control_path": "Editor/Inspector",
-			"rect": [10.0, 20.0, 300.0, 140.0],
-		},
-		"confidence": "approximate",
-		"captured_at": "2026-12-21T08:00:00Z",
+		Rect2(10, 20, 300, 140))
+	assert_eq(anchor["editor"], "godot")
+	assert_eq(anchor["confidence"], "approximate")
+	assert_eq(anchor["region"], {
+		"name": "inspector",
+		"control_class": "EditorInspector",
+		"control_path": "Editor/Inspector",
+		"rect": [10.0, 20.0, 300.0, 140.0],
 	})
+	assert_eq(anchor.keys().size(), 4, "only editor / region / confidence / captured_at are written")
+	var regex := RegEx.new()
+	assert_eq(regex.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"), OK)
+	assert_not_null(regex.search(str(anchor["captured_at"])), "captured_at is a UTC ISO-8601 timestamp")
 	for key: Variant in anchor:
 		assert_true(_anchor_def["properties"].has(key), "anchor key not declared in schema: %s" % key)
 	for required: String in _anchor_def["required"]:
@@ -72,13 +72,10 @@ func test_build_region_anchor_is_approximate_and_stays_within_schema() -> void:
 	assert_eq((anchor["region"]["rect"] as Array).size(), 4, "rect is [x, y, w, h]")
 
 
-func test_build_region_anchor_omits_missing_control_fields_and_defaults_region_and_time() -> void:
+func test_build_region_anchor_omits_missing_control_fields_and_normalizes_region() -> void:
 	var anchor := KoharuQuestionAnchor.build_region_anchor("bogus", "", "", Rect2(5, 6, 0, 0))
 	assert_eq(anchor["region"], {"name": "unknown", "rect": [5.0, 6.0, 0.0, 0.0]}, "unknown control class / path are omitted; click rect stays honest")
 	assert_false(anchor.has("error"))
-	var regex := RegEx.new()
-	assert_eq(regex.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"), OK)
-	assert_not_null(regex.search(str(anchor["captured_at"])), "captured_at defaults to a UTC ISO-8601 timestamp")
 
 
 func test_region_name_for_hints_maps_editor_controls_nearest_first() -> void:

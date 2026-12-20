@@ -344,6 +344,11 @@ func test_memory_store_interface_exposes_load_save_add_and_list_by_project() -> 
 	assert_true(_store.save(_store.load() + [second]))
 	assert_eq(_store.load(), [added, second], "save round-trips every record")
 	assert_eq(int(_read_file().get("version", 0)), 2)
+	var via_interface: KoharuMemoryStore = _store
+	var interface_question := via_interface.add_question("接口写入？", _region_anchor(), "inspector", _project_a())
+	assert_false(interface_question.is_empty(), "add_question is reachable through the MemoryStore interface")
+	assert_eq(str(interface_question.get("type", "")), "question")
+	assert_eq(_store.load().size(), 3)
 
 
 func test_add_question_writes_schema_valid_v2_question_record_and_roundtrips() -> void:
