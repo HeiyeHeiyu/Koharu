@@ -6,19 +6,24 @@ extends EditorPlugin
 ## 启用后：读取编辑器主题 token 与角色资源包（本机用户数据目录优先，其次内置
 ## 占位包），在 `EditorInterface.get_base_control()` 的右下角挂上 [KoharuCorner]，
 ## 并通过 [KoharuErrorBridge]（Logger）捕获编辑器进程内 error 级错误：
-## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；
-## - 按快捷键（默认 Ctrl+Alt+K）在报错行旁展开 4 拍图示（主题由编辑器设置
-##   `koharu/diagram_theme` 选择：便签 / 漫画 / 对照，默认便签并记住选择），空格/点击下一拍，
-##   自动播放、重播、收起（Esc 或再按快捷键）；定位不到报错行时退到角落小春旁；
+## - 命中出场预算时小春轻动一下并在角落露出第一拍短句（不自动展开图示）；图示展开期间
+##   来了新报错不打断当前节拍，只在角落标「有新报错」，收起后按冷却重新评估；
+## - 按快捷键（默认 Ctrl+Alt+K，可在编辑器设置 → 快捷键 → koharu 改）在报错行旁展开 4 拍图示
+##   （主题由编辑器设置 `koharu/diagram_theme` 选择：便签 / 漫画 / 对照，默认便签并记住选择；
+##   冷却 `koharu/cooldown_seconds` 默认 60 秒；`koharu/character_visible` 显示/隐藏小春），
+##   空格/点击下一拍，A 自动播放或暂停，R 重播，Esc 收起；定位不到报错行时退到角落小春旁；
 ##   图示里「✎ 记下这个疑惑」把当前锚点/主题/节拍写成一条记忆锚点，落盘到用户编辑器
 ##   数据目录的 `koharu/notes.json`（[KoharuNotesStore]，不写项目目录），成功后视图切「✓ 已记下」，
 ##   收起时角落文案显示「已记下 N 条」。
-## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留。
+## 停用时：移除 Logger 钩子、移除图示与角落控件、断开设置监听，不留残留（设置与快捷键保留）。
 
 const SETTING_VISIBLE := "koharu/character_visible"
 const DEFAULT_VISIBLE := true
 const SETTING_DIAGRAM_THEME := "koharu/diagram_theme"
 const DEFAULT_DIAGRAM_THEME := KoharuDiagramBuilder.DEFAULT_THEME
+const SETTING_COOLDOWN := "koharu/cooldown_seconds"
+const DEFAULT_COOLDOWN_SECONDS := KoharuPresenceBudget.DEFAULT_COOLDOWN_SECONDS
+const COOLDOWN_HINT := "0,600,1,or_greater"
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -47,6 +52,8 @@ func _enter_tree() -> void:
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
 	_ensure_visible_setting()
 	_ensure_diagram_theme_setting()
+	_ensure_cooldown_setting()
+	_ensure_shortcut_settings()
 	_start_error_capture()
 	_mount_corner()
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
@@ -107,6 +114,19 @@ static func diagram_theme(settings: Object, available: PackedStringArray) -> Str
 	return DEFAULT_DIAGRAM_THEME
 
 
+## 出场冷却时长（秒）：`koharu/cooldown_seconds`，缺省/非法/非有限值回退默认 60 秒，负数按 0。
+static func cooldown_seconds(settings: Object) -> float:
+	if settings == null:
+		return DEFAULT_COOLDOWN_SECONDS
+	var value: Variant = _read_setting(settings, SETTING_COOLDOWN)
+	if not (value is int or value is float):
+		return DEFAULT_COOLDOWN_SECONDS
+	var seconds := float(value)
+	if not is_finite(seconds):
+		return DEFAULT_COOLDOWN_SECONDS
+	return maxf(seconds, 0.0)
+
+
 static func _read_setting(settings: Object, setting_name: String) -> Variant:
 	if not settings.has_setting(setting_name):
 		return null
@@ -148,6 +168,62 @@ func _diagram_theme_id() -> String:
 	if _diagram_builder == null:
 		return DEFAULT_DIAGRAM_THEME
 	return diagram_theme(_settings, _diagram_builder.theme_ids())
+
+
+## 出场冷却设置：`koharu/cooldown_seconds`（秒，0–600 滑条，可输入更大值）。
+func _ensure_cooldown_setting() -> void:
+	if _settings == null:
+		return
+	if not _settings.has_setting(SETTING_COOLDOWN):
+		_settings.set_initial_value(SETTING_COOLDOWN, DEFAULT_COOLDOWN_SECONDS, true)
+		_settings.set_setting(SETTING_COOLDOWN, DEFAULT_COOLDOWN_SECONDS)
+	else:
+		_settings.set_initial_value(SETTING_COOLDOWN, DEFAULT_COOLDOWN_SECONDS, false)
+	_settings.add_property_info({
+		"name": SETTING_COOLDOWN,
+		"type": TYPE_FLOAT,
+		"hint": PROPERTY_HINT_RANGE,
+		"hint_string": COOLDOWN_HINT,
+	})
+
+
+## 把图示快捷键注册进编辑器设置（设置 → 快捷键 → koharu 分组，显示名来自内容数据），
+## 用户可改并持久化；已存在的注册不覆盖（保留用户改过的键位），只补上显示名。
+func _ensure_shortcut_settings() -> void:
+	if _settings == null:
+		return
+	var labels: Dictionary = _diagram_builder.shortcut_labels() if _diagram_builder != null else {}
+	for action: String in KoharuDiagramKeys.SHORTCUT_PATHS:
+		var path: String = KoharuDiagramKeys.SHORTCUT_PATHS[action]
+		var shortcut: Shortcut = null
+		if _settings.has_shortcut(path):
+			var existing: Variant = _settings.get_shortcut(path)
+			if existing is Shortcut:
+				shortcut = existing
+		else:
+			shortcut = Shortcut.new()
+			shortcut.events = KoharuDiagramKeys.default_events(action)
+			_settings.add_shortcut(path, shortcut)
+		if shortcut != null:
+			shortcut.resource_name = str(labels.get(action, action))
+
+
+## 当前生效的图示快捷键绑定（动作 → InputEventKey 数组）；每次按键实时读编辑器设置，
+## 用户在快捷键页改完立刻生效。已注册但被清空的事件数组会原样带出（该动作停用，不回退默认）。
+func _diagram_bindings() -> Dictionary:
+	var bindings := {}
+	if _settings == null:
+		return bindings
+	for action: String in KoharuDiagramKeys.SHORTCUT_PATHS:
+		var shortcut: Variant = _settings.get_shortcut(KoharuDiagramKeys.SHORTCUT_PATHS[action])
+		if not shortcut is Shortcut:
+			continue
+		var events: Array = []
+		for binding: Variant in (shortcut as Shortcut).events:
+			if binding is InputEventKey:
+				events.append(binding)
+		bindings[action] = events
+	return bindings
 
 
 static func _editor_data_dir() -> String:
@@ -192,8 +268,9 @@ func _font_names() -> PackedStringArray:
 func _start_error_capture() -> void:
 	if _bridge != null:
 		return
-	_responder = KoharuErrorResponder.new(KoharuErrorClassifier.new(), KoharuPresenceBudget.new())
+	_responder = KoharuErrorResponder.new(KoharuErrorClassifier.new(), KoharuPresenceBudget.new(cooldown_seconds(_settings)))
 	_responder.first_beat_triggered.connect(_on_first_beat_triggered)
+	_responder.new_error_marked.connect(_on_new_error_marked)
 	_bridge = KoharuErrorBridge.new()
 	OS.add_logger(_bridge)
 	set_process(true)
@@ -204,6 +281,8 @@ func _stop_error_capture() -> void:
 	if _responder != null:
 		if _responder.first_beat_triggered.is_connected(_on_first_beat_triggered):
 			_responder.first_beat_triggered.disconnect(_on_first_beat_triggered)
+		if _responder.new_error_marked.is_connected(_on_new_error_marked):
+			_responder.new_error_marked.disconnect(_on_new_error_marked)
 		_responder = null
 	if _bridge != null:
 		OS.remove_logger(_bridge)
@@ -219,16 +298,21 @@ func _process(_delta: float) -> void:
 	# 隐藏小春时保持彻底安静：事件直接丢弃，也不占用出场预算。
 	if not _can_present_first_beat():
 		return
+	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
 	var now := _now_seconds()
 	for raw_event: Dictionary in events:
-		_responder.handle_raw_event(raw_event, now)
+		if diagram_open:
+			# 图示展开期间不打断当前节拍：新报错记为待定，收起后再按冷却重新评估。
+			_responder.defer_raw_event(raw_event)
+		else:
+			_responder.handle_raw_event(raw_event, now)
 
 
 func _on_first_beat_triggered(anchor: Dictionary) -> void:
 	if not _can_present_first_beat() or _responder == null:
 		return
 	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
-		# 图示展开时不打断当前节拍，也不动它的锚点/落点（「有新报错」标记由 #8 补）。
+		# 图示展开时新报错先走 defer_raw_event，不打断当前节拍；这里只兜底不覆盖当前图示。
 		return
 	_last_anchor = anchor.duplicate(true)
 	# 新报错命中第一拍：旧图示缓存作废，下次展开从第 1 拍重新讲这条报错。
@@ -236,13 +320,22 @@ func _on_first_beat_triggered(anchor: Dictionary) -> void:
 	_corner.present_first_beat(_responder.first_beat_text(), _responder.first_beat_duration())
 
 
+## 图示展开期间来了新报错：只在角落标「有新报错」，不动当前图示与节拍。
+func _on_new_error_marked() -> void:
+	if not _can_present_first_beat() or _responder == null:
+		return
+	_corner.show_new_error_marker(_responder.classifier.new_error_marker_text())
+
+
 func _can_present_first_beat() -> bool:
 	return _corner != null and is_instance_valid(_corner) and not _corner.is_hidden()
 
 
 func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or _settings == null:
+		return
 	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
-	var action := KoharuDiagramKeys.action_for(event, diagram_open)
+	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
 	match action:
 		KoharuDiagramKeys.ACTION_TOGGLE:
 			if _last_anchor.is_empty():
@@ -254,6 +347,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_REPLAY:
 			_diagram.replay()
+			get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_AUTO:
+			_diagram.toggle_auto()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_COLLAPSE:
 			_collapse_diagram()
@@ -368,6 +464,19 @@ func _refresh_open_diagram() -> void:
 func _collapse_diagram() -> void:
 	if _diagram != null and is_instance_valid(_diagram):
 		_diagram.close()
+	if _corner != null and is_instance_valid(_corner):
+		_corner.clear_new_error_marker()
+	# 收起后按当前冷却重新评估展开期间攒下的新报错；被冷却压下的不触发。
+	# 小春被隐藏时直接丢弃待定报错（不补放旧内容、不占预算）。
+	var admitted := 0
+	if _responder != null:
+		if _can_present_first_beat():
+			admitted = _responder.reconsider_pending(_now_seconds())
+		else:
+			_responder.discard_pending()
+	if admitted > 0:
+		# 新报错通过冷却并触发了第一拍，角落已换成第一拍短句，不再覆盖成收起句。
+		return
 	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden() and _responder != null:
 		# 条数只问存档层（状态单一主人），插件不另存计数。
 		var count := _notes_store.count_for_project(KoharuNotesStore.project_context()) if _notes_store != null else 0
@@ -448,7 +557,11 @@ static func _now_seconds() -> float:
 
 
 func _on_settings_changed() -> void:
-	if _settings == null or _pack == null or _corner == null or not is_instance_valid(_corner):
+	if _settings == null:
+		return
+	if _responder != null:
+		_responder.budget.cooldown_seconds = cooldown_seconds(_settings)
+	if _pack == null or _corner == null or not is_instance_valid(_corner):
 		return
 	var theme := derive_theme(_settings, _pack.theme_token_overrides)
 	var character_visible := is_character_visible(_settings)

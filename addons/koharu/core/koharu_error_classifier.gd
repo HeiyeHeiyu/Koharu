@@ -27,6 +27,7 @@ var _first_beat_duration: float = _DEFAULT_FIRST_BEAT_DURATION
 var _first_beat_font_names: PackedStringArray = PackedStringArray()
 var _collapsed_message: String = ""
 var _collapsed_noted_format: String = ""
+var _new_error_marker: String = ""
 
 
 func _init(content_path: String = CONTENT_PATH) -> void:
@@ -44,6 +45,7 @@ func _load(content_path: String) -> void:
 	var content: Dictionary = parsed
 	_collapsed_message = str(content.get("collapsed_message", ""))
 	_collapsed_noted_format = str(content.get("collapsed_noted_format", ""))
+	_new_error_marker = str(content.get("new_error_marker", ""))
 	var first_beat: Variant = content.get("first_beat")
 	if first_beat is Dictionary:
 		_first_beat_text = str((first_beat as Dictionary).get("text", ""))
@@ -115,6 +117,11 @@ func collapsed_noted_message(count: int) -> String:
 	if _collapsed_noted_format.is_empty():
 		return _collapsed_message
 	return _collapsed_noted_format.replace("{message}", _collapsed_message).replace("{count}", str(count))
+
+
+## 图示展开期间来了新报错时角落小标记的文案（来自内容数据 `new_error_marker`）。
+func new_error_marker_text() -> String:
+	return _new_error_marker
 
 
 ## 分类纯文本（不区分大小写）。未命中任何规则返回 fallback。

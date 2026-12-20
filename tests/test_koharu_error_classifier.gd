@@ -57,6 +57,15 @@ func test_collapsed_noted_message_appends_record_count_from_content() -> void:
 	assert_false(message.contains("{"), "placeholders are filled")
 
 
+func test_new_error_marker_copy_is_configured_in_content_and_follows_copy_tone() -> void:
+	var marker := _classifier.new_error_marker_text()
+	assert_eq(marker, "有新报错")
+	assert_false(marker.contains("！"))
+	assert_false(marker.contains("!"))
+	for banned: String in ["主人", "您", "让我来帮你"]:
+		assert_false(marker.contains(banned))
+
+
 func test_first_beat_font_names_are_configured_in_content() -> void:
 	var fonts := _classifier.first_beat_font_names()
 	assert_true(fonts.has("LXGW WenKai"), "prefers LXGW WenKai")

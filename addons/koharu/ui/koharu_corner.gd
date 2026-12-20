@@ -47,6 +47,7 @@ var _first_beat_label: Label
 var _first_beat_dot: Panel
 var _first_beat_dot_style: StyleBoxFlat
 var _first_beat_shown: bool = false
+var _new_error_marker_shown: bool = false
 var _handwriting_font_names: PackedStringArray = PackedStringArray(HANDWRITING_FONT_NAMES)
 
 
@@ -137,14 +138,40 @@ func present_first_beat(text: String, duration: float = KoharuUpdateStateMachine
 func set_corner_message(text: String) -> void:
 	if _first_beat_label == null:
 		return
+	_new_error_marker_shown = false
+	_show_note(text)
+
+
+## 图示展开期间来了新报错：在角落露出「有新报错」小标记（不触发轻动，隐藏时直接丢弃）。
+func show_new_error_marker(text: String) -> void:
+	if _first_beat_label == null or is_hidden():
+		return
+	_new_error_marker_shown = true
+	_show_note(text)
+
+
+func _show_note(text: String) -> void:
 	_first_beat_shown = true
 	_first_beat_label.text = text
 	_layout_first_beat_note()
 	_apply_first_beat_visibility()
 
 
+func clear_new_error_marker() -> void:
+	if not _new_error_marker_shown:
+		return
+	_new_error_marker_shown = false
+	_first_beat_shown = false
+	_apply_first_beat_visibility()
+
+
+func is_new_error_marker_visible() -> bool:
+	return _new_error_marker_shown and _first_beat_note != null and _first_beat_note.is_visible_in_tree()
+
+
 ## 清掉角落当前短句（展开图示时把位置让给图示）。
 func clear_corner_message() -> void:
+	_new_error_marker_shown = false
 	_first_beat_shown = false
 	_apply_first_beat_visibility()
 

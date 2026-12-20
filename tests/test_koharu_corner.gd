@@ -386,3 +386,36 @@ func test_hiding_mid_react_clears_nudge_pose_and_stops_rendering() -> void:
 	assert_eq(player.current_animation, "idle")
 	assert_almost_eq(body_group.position.y, 0.0, 0.001, "hiding mid-nudge returns to neutral pose")
 	assert_eq(corner.get_stage().render_target_update_mode, SubViewport.UPDATE_DISABLED)
+
+
+func test_new_error_marker_shows_without_reacting_and_clears_cleanly() -> void:
+	var corner := _mount()
+	corner.show_new_error_marker("有新报错")
+	assert_true(corner.is_new_error_marker_visible())
+	assert_true(corner.is_first_beat_visible())
+	assert_eq(corner.first_beat_text(), "有新报错")
+	assert_eq(corner.get_state(), KoharuUpdateStateMachine.STATE_IDLE, "marker must not nudge")
+	corner.clear_new_error_marker()
+	assert_false(corner.is_new_error_marker_visible())
+	assert_false(corner.is_first_beat_visible())
+	corner.show_new_error_marker("有新报错")
+	corner.set_corner_message("我在这儿，需要再叫我。")
+	assert_false(corner.is_new_error_marker_visible(), "a normal corner message replaces the marker")
+	assert_eq(corner.first_beat_text(), "我在这儿，需要再叫我。")
+	corner.show_new_error_marker("有新报错")
+	corner.present_first_beat("别急，这个我见过。")
+	assert_false(corner.is_new_error_marker_visible(), "first beat replaces the marker")
+	assert_eq(corner.first_beat_text(), "别急，这个我见过。")
+	corner.show_new_error_marker("有新报错")
+	corner.clear_corner_message()
+	assert_false(corner.is_new_error_marker_visible(), "clearing the corner message also clears the marker")
+	assert_false(corner.is_first_beat_visible())
+
+
+func test_new_error_marker_is_dropped_while_hidden_and_never_replayed_later() -> void:
+	var corner := _mount()
+	corner.set_hidden(true)
+	corner.show_new_error_marker("有新报错")
+	assert_false(corner.is_new_error_marker_visible(), "hidden corner shows no marker")
+	corner.set_hidden(false)
+	assert_false(corner.is_new_error_marker_visible(), "marker presented while hidden is dropped, not replayed later")

@@ -1,5 +1,12 @@
 {
   "version": 1,
+  "shortcuts": {
+    "toggle": "展开/收起图示",
+    "next": "下一拍",
+    "replay": "重播",
+    "collapse": "收起",
+    "auto": "自动播放"
+  },
   "themes": {
     "note": {
       "id": "note",

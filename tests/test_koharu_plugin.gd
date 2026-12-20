@@ -130,3 +130,21 @@ func test_theme_option_labels_cover_all_three_themes_in_dropdown_order() -> void
 	assert_eq(ids, PackedStringArray(["note", "comic", "contrast"]), "new themes append after existing ones so saved indices stay stable")
 	assert_eq(",".join(labels), "便签,漫画,对照", "dropdown hint string lists all three theme labels")
 	assert_eq(KoharuPlugin.diagram_theme(FakeSettings.new(), ids), "note", "default stays note with three themes available")
+
+
+func test_cooldown_setting_defaults_to_60_seconds_and_accepts_float_or_int() -> void:
+	assert_eq(KoharuPlugin.SETTING_COOLDOWN, "koharu/cooldown_seconds")
+	assert_true(KoharuPlugin.SETTING_COOLDOWN.begins_with("koharu/"))
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(FakeSettings.new()), 60.0, 0.001)
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(null), 60.0, 0.001)
+	var settings := FakeSettings.new()
+	settings.values = {KoharuPlugin.SETTING_COOLDOWN: 12.5}
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 12.5, 0.001)
+	settings.values = {KoharuPlugin.SETTING_COOLDOWN: 0}
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 0.0, 0.001)
+	settings.values = {KoharuPlugin.SETTING_COOLDOWN: -5.0}
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 0.0, 0.001, "negative cooldown clamps to 0")
+	settings.values = {KoharuPlugin.SETTING_COOLDOWN: "soon"}
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 60.0, 0.001, "invalid type falls back to default")
+	settings.values = {KoharuPlugin.SETTING_COOLDOWN: NAN}
+	assert_almost_eq(KoharuPlugin.cooldown_seconds(settings), 60.0, 0.001, "non-finite value falls back to default")

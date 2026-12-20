@@ -26,6 +26,7 @@ const _TYPE_PATTERNS := [
 ]
 
 var _themes: Dictionary = {}
+var _shortcut_labels: Dictionary = {}
 var _default_theme: String = DEFAULT_THEME
 
 
@@ -46,6 +47,10 @@ func _load(content_path: String) -> void:
 		push_error("KoharuDiagramBuilder: 模板文件缺少 themes：%s" % content_path)
 		return
 	_themes = raw_themes
+	var raw_shortcuts: Variant = (parsed as Dictionary).get("shortcuts")
+	if raw_shortcuts is Dictionary:
+		for key: Variant in raw_shortcuts:
+			_shortcut_labels[str(key)] = str((raw_shortcuts as Dictionary)[key])
 	if _themes.has(DEFAULT_THEME):
 		_default_theme = DEFAULT_THEME
 	elif not _themes.is_empty():
@@ -65,6 +70,11 @@ func theme_ids() -> PackedStringArray:
 
 func theme_label(theme_id: String) -> String:
 	return str(_theme(theme_id).get("label", theme_id))
+
+
+## 快捷键在编辑器设置里的显示名（动作 → 中文名，来自内容数据 `shortcuts`）。
+func shortcut_labels() -> Dictionary:
+	return _shortcut_labels.duplicate()
 
 
 func beat_count(theme_id: String) -> int:

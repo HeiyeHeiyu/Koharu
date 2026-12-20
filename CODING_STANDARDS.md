@@ -26,7 +26,7 @@
    v1 锚点/输出字段必须是 `protocol/koharu.schema.json` 已声明的子集；缺省可选字段不写；reserved 字段（`undoable_actions`、`hint`、`steps`、`explain`，以及未实现的锚点对象）只在 schema 里声明，**不写入 v1 输出**；`error.category` 只取分类器定义的 5 类 + `fallback`；占位符 `{name}` / `{expected}` / `{actual}` 必须被填掉（拿不到填「这个」）。
 
 6. **浮层要有礼貌（非模态、不抢焦点、不阻塞无关输入）。**
-   自绘控件（`KoharuCorner` / `KoharuDiagramView`）不允许 `AcceptDialog` / `Popup` / `Window` / 可聚焦子控件；`focus_mode = NONE`；鼠标只在自身可见矩形内 `STOP`，其余 `IGNORE`；键盘快捷键只在图示展开时拦截 `Space` / `R` / `Esc`，展开/收起切换用带修饰键的组合（默认 `Ctrl+Alt+K`）避免抢普通打字键；图示贴着报错行展开且不遮住那一行，定位不可得才退到角落小春旁。
+   自绘控件（`KoharuCorner` / `KoharuDiagramView`）不允许 `AcceptDialog` / `Popup` / `Window` / 可聚焦子控件；`focus_mode = NONE`；鼠标只在自身可见矩形内 `STOP`，其余 `IGNORE`；键盘快捷键只在图示展开时拦截下一拍 / 重播 / 收起（默认 `Space` / `R` / `Esc`），展开/收起切换与自动播放默认用带修饰键的组合（`Ctrl+Alt+K` / `Ctrl+Alt+P`）避免抢普通打字键，键位均可在编辑器设置里改（清空即停用该键）；图示贴着报错行展开且不遮住那一行，定位不可得才退到角落小春旁。
 
 7. **只加被用到的 API（不要投机抽象）。**
    公开方法/信号/常量以生产路径或同票验收契约为由存在；仅测试使用的访问器必须是真的布局/状态查询（例如 `get_control_rect`、`beat_state`），不是内部细节镜像。审查时直接指出：没有调用方的 getter、没人连的信号、未用常量、为未来主题预埋的通用参数——删掉，等真正需要时再加。

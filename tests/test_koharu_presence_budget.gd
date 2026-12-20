@@ -82,3 +82,15 @@ func test_malformed_anchor_never_triggers() -> void:
 	var budget := KoharuPresenceBudget.new()
 	assert_false(budget.try_acquire({}, 0.0))
 	assert_false(budget.try_acquire({"error": "nope"}, 0.0))
+
+
+func test_changing_cooldown_at_runtime_takes_effect_immediately() -> void:
+	var budget := KoharuPresenceBudget.new(60.0)
+	var anchor := _anchor()
+	assert_true(budget.try_acquire(anchor, 10.0))
+	assert_false(budget.try_acquire(anchor, 20.0), "still inside the 60s default window")
+	budget.cooldown_seconds = 5.0
+	assert_true(budget.try_acquire(anchor, 20.0), "lowering the cooldown lets the same error through immediately")
+	budget.cooldown_seconds = 120.0
+	assert_false(budget.try_acquire(anchor, 30.0), "raising the cooldown extends the window immediately")
+	assert_almost_eq(budget.cooldown_remaining(anchor, 30.0), 110.0, 0.001)

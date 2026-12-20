@@ -117,3 +117,61 @@ func test_bridge_to_responder_end_to_end() -> void:
 	assert_eq(accepted.size(), 2)
 	assert_eq(accepted[0]["error"]["category"], "parse_syntax")
 	assert_eq(accepted[1]["error"]["category"], "undeclared_missing_member")
+
+
+func test_new_error_while_diagram_open_is_marked_and_deferred_without_touching_budget() -> void:
+	watch_signals(_responder)
+	var anchor := _responder.defer_raw_event(_raw("res://new.gd", 7))
+	assert_false(anchor.is_empty(), "valid error is deferred while diagram is open")
+	assert_eq(anchor["error"]["category"], "parse_syntax")
+	assert_signal_emitted(_responder, "new_error_marked")
+	assert_signal_emit_count(_responder, "new_error_marked", 1)
+	assert_signal_not_emitted(_responder, "first_beat_triggered")
+	var duplicate := _responder.defer_raw_event(_raw("res://new.gd", 7))
+	assert_true(duplicate.is_empty(), "same error is queued once")
+	assert_signal_emit_count(_responder, "new_error_marked", 1)
+	assert_true(_responder.defer_raw_event(_raw("res://new.gd", 7, 1)).is_empty(), "warning is ignored even while open")
+	assert_signal_emit_count(_responder, "new_error_marked", 1)
+
+
+func test_reconsider_after_collapse_admits_pending_error_and_emits_first_beat() -> void:
+	watch_signals(_responder)
+	var anchor := _responder.defer_raw_event(_raw("res://new.gd", 7))
+	assert_eq(_responder.reconsider_pending(50.0), 1)
+	assert_signal_emitted_with_parameters(_responder, "first_beat_triggered", [anchor])
+	assert_signal_emit_count(_responder, "first_beat_triggered", 1)
+	assert_eq(_responder.reconsider_pending(50.1), 0, "pending queue is cleared after re-evaluation")
+	assert_signal_emit_count(_responder, "first_beat_triggered", 1)
+
+
+func test_reconsider_respects_cooldown_for_error_already_shown() -> void:
+	watch_signals(_responder)
+	assert_false(_responder.handle_raw_event(_raw("res://same.gd", 3), 100.0).is_empty())
+	_responder.defer_raw_event(_raw("res://same.gd", 3))
+	assert_eq(_responder.reconsider_pending(120.0), 0, "still inside 60s cooldown: suppressed, no first beat")
+	assert_signal_emit_count(_responder, "first_beat_triggered", 1)
+	_responder.defer_raw_event(_raw("res://same.gd", 3))
+	assert_eq(_responder.reconsider_pending(160.0), 1, "after cooldown the new error triggers again")
+	assert_signal_emit_count(_responder, "first_beat_triggered", 2)
+
+
+func test_reconsider_evaluates_each_pending_error_independently() -> void:
+	watch_signals(_responder)
+	_responder.defer_raw_event(_raw("res://a.gd", 1))
+	_responder.defer_raw_event(_raw("res://b.gd", 1))
+	var emitted: Array = []
+	_responder.first_beat_triggered.connect(func(anchor: Dictionary) -> void: emitted.append(anchor))
+	assert_eq(_responder.reconsider_pending(10.0), 2, "distinct errors are independent")
+	assert_signal_emit_count(_responder, "first_beat_triggered", 2)
+	assert_eq(emitted.size(), 2)
+	assert_eq(emitted[0]["error"]["file"], "res://a.gd")
+	assert_eq(emitted[1]["error"]["file"], "res://b.gd")
+
+
+func test_discard_pending_drops_errors_without_consuming_budget() -> void:
+	watch_signals(_responder)
+	_responder.defer_raw_event(_raw("res://new.gd", 7))
+	_responder.discard_pending()
+	assert_eq(_responder.reconsider_pending(10.0), 0)
+	assert_signal_not_emitted(_responder, "first_beat_triggered")
+	assert_false(_responder.handle_raw_event(_raw("res://new.gd", 7), 10.5).is_empty(), "discarded error did not consume the cooldown")

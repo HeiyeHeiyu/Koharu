@@ -15,36 +15,85 @@ func _key(keycode: int, ctrl: bool = false, alt: bool = false, shift: bool = fal
 	return event
 
 
-func test_toggle_shortcut_is_ctrl_alt_k_and_works_whether_open_or_closed() -> void:
+func _action(event: InputEvent, diagram_open: bool) -> String:
+	return KoharuDiagramKeys.action_for_bindings(event, diagram_open, {})
+
+
+func test_default_toggle_is_ctrl_alt_k_and_works_whether_open_or_closed() -> void:
 	var toggle := _key(KEY_K, true, true)
-	assert_eq(KoharuDiagramKeys.action_for(toggle, false), "toggle")
-	assert_eq(KoharuDiagramKeys.action_for(toggle, true), "toggle")
-	assert_eq(KoharuDiagramKeys.toggle_shortcut_label(), "Ctrl+Alt+K")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K), false), "", "plain K must not be hijacked while typing")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K, true, false), false), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K, true, true, true), false), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K, true, true, false, false), false), "", "key release ignored")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K, true, true, false, true, true), false), "", "key echo ignored")
+	assert_eq(_action(toggle, false), "toggle")
+	assert_eq(_action(toggle, true), "toggle")
+	var default_toggle := KoharuDiagramKeys.default_events(KoharuDiagramKeys.ACTION_TOGGLE)[0] as InputEventKey
+	assert_eq(default_toggle.keycode, KEY_K)
+	assert_true(default_toggle.ctrl_pressed)
+	assert_true(default_toggle.alt_pressed)
+	assert_false(default_toggle.shift_pressed)
+	assert_eq(_action(_key(KEY_K), false), "", "plain K must not be hijacked while typing")
+	assert_eq(_action(_key(KEY_K, true, false), false), "")
+	assert_eq(_action(_key(KEY_K, true, true, true), false), "")
+	assert_eq(_action(_key(KEY_K, true, true, false, false), false), "", "key release ignored")
+	assert_eq(_action(_key(KEY_K, true, true, false, true, true), false), "", "key echo ignored")
 
 
 func test_diagram_keys_only_work_while_diagram_is_open() -> void:
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_SPACE), false), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_R), false), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_ESCAPE), false), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_SPACE), true), "next")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_R), true), "replay")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_ESCAPE), true), "collapse")
+	assert_eq(_action(_key(KEY_SPACE), false), "")
+	assert_eq(_action(_key(KEY_R), false), "")
+	assert_eq(_action(_key(KEY_ESCAPE), false), "")
+	assert_eq(_action(_key(KEY_SPACE), true), "next")
+	assert_eq(_action(_key(KEY_R), true), "replay")
+	assert_eq(_action(_key(KEY_ESCAPE), true), "collapse")
 
 
 func test_modified_and_released_keys_do_not_trigger_diagram_actions() -> void:
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_SPACE, true), true), "", "Ctrl+Space is not next")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_R, true), true), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_ESCAPE, false, true), true), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_SPACE, false, false, false, false), true), "", "key release ignored")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_SPACE, false, false, false, true, true), true), "", "key echo ignored")
-	assert_eq(KoharuDiagramKeys.action_for(InputEventMouseButton.new(), true), "")
+	assert_eq(_action(_key(KEY_SPACE, true), true), "", "Ctrl+Space is not next")
+	assert_eq(_action(_key(KEY_R, true), true), "")
+	assert_eq(_action(_key(KEY_ESCAPE, false, true), true), "")
+	assert_eq(_action(_key(KEY_SPACE, false, false, false, false), true), "", "key release ignored")
+	assert_eq(_action(_key(KEY_SPACE, false, false, false, true, true), true), "", "key echo ignored")
+	assert_eq(_action(InputEventMouseButton.new(), true), "")
 
 
 func test_toggle_ignores_echo_and_key_release() -> void:
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K, true, true, false, true, true), true), "")
-	assert_eq(KoharuDiagramKeys.action_for(_key(KEY_K, true, true, false, false), true), "")
+	assert_eq(_action(_key(KEY_K, true, true, false, true, true), true), "")
+	assert_eq(_action(_key(KEY_K, true, true, false, false), true), "")
+
+
+func test_default_bindings_cover_all_five_actions_and_paths_are_koharu_prefixed() -> void:
+	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto"])
+	for action: String in KoharuDiagramKeys.ACTIONS:
+		var events := KoharuDiagramKeys.default_events(action)
+		assert_eq(events.size(), 1, "%s has a default key" % action)
+		assert_true(events[0] is InputEventKey)
+		assert_true(str(KoharuDiagramKeys.SHORTCUT_PATHS.get(action, "")).begins_with("koharu/"), "%s shortcut path uses koharu prefix" % action)
+	assert_eq(KoharuDiagramKeys.SHORTCUT_PATHS.size(), KoharuDiagramKeys.ACTIONS.size(), "each action registers one shortcut")
+
+
+func test_auto_play_shortcut_is_a_modified_combo_only_while_diagram_is_open() -> void:
+	var auto_combo := _key(KEY_P, true, true)
+	assert_eq(_action(auto_combo, false), "", "auto shortcut stays inactive while closed")
+	assert_eq(_action(auto_combo, true), "auto")
+	assert_eq(_action(_key(KEY_P), true), "", "plain P is never hijacked while typing")
+	assert_eq(_action(_key(KEY_A), true), "", "plain A is never hijacked while typing")
+	assert_eq(_action(_key(KEY_P, true), true), "", "modified keys must match exactly")
+
+
+func test_custom_bindings_replace_defaults_and_support_multiple_events() -> void:
+	var bindings := {
+		"toggle": [_key(KEY_J, true, true)],
+		"next": [_key(KEY_D, false, false, true), _key(KEY_RIGHT)],
+	}
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_J, true, true), false, bindings), "toggle")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_K, true, true), false, bindings), "", "old default stops matching once rebound")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_D, false, false, true), true, bindings), "next")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_RIGHT), true, bindings), "next", "second binding event also matches")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_SPACE), true, bindings), "", "rebound action no longer answers to its old default")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_R), true, bindings), "replay", "actions without custom binding keep defaults")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_P, true, true), true, bindings), "auto")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_ESCAPE), false, bindings), "", "open-only actions stay inactive while closed")
+
+
+func test_cleared_binding_disables_the_action_instead_of_falling_back() -> void:
+	var bindings := {"next": [], "replay": []}
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_SPACE), true, bindings), "", "a cleared shortcut no longer fires")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_R), true, bindings), "", "a cleared replay shortcut no longer fires")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(_key(KEY_ESCAPE), true, bindings), "collapse", "other actions keep their defaults")

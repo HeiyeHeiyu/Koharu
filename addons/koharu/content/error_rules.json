@@ -2,6 +2,7 @@
   "version": 1,
   "collapsed_message": "我在这儿，需要再叫我。",
   "collapsed_noted_format": "{message} · 已记下 {count} 条",
+  "new_error_marker": "有新报错",
   "first_beat": {
     "text": "别急，这个我见过。",
     "duration_seconds": 1.25,

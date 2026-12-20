@@ -387,3 +387,14 @@ func test_protocol_readme_documents_schema_and_reserved_fields() -> void:
 	assert_true(readme.contains("anchor_ref"))
 	assert_true(readme.contains("payload"))
 	assert_true(FileAccess.file_exists(SCHEMA_PATH))
+
+
+func test_shortcut_labels_come_from_content_and_cover_all_five_actions() -> void:
+	var labels := _builder.shortcut_labels()
+	for action: String in ["toggle", "next", "replay", "collapse", "auto"]:
+		var label := str(labels.get(action, ""))
+		assert_ne(label, "", "shortcut label exists for %s" % action)
+		assert_false(label.contains("！"), "shortcut label never uses exclamation marks")
+		for banned: String in ["主人", "您", "让我来帮你"]:
+			assert_false(label.contains(banned))
+	assert_eq(labels.get("toggle", ""), "展开/收起图示")
