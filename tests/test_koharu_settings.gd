@@ -144,6 +144,27 @@ func test_shortcut_bindings_can_be_rebound_cleared_and_persisted() -> void:
 	assert_eq(KoharuDiagramKeys.action_for_bindings(_key_event(KEY_R), true, reloaded.shortcut_bindings_for_input()), "", "cleared replay key no longer fires")
 
 
+func test_question_and_notebook_shortcuts_rebind_persist_and_route_immediately() -> void:
+	var question_event := _key_event(KEY_W, true, true)
+	question_event.pressed = true
+	var notebook_event := _key_event(KEY_B, true, true)
+	notebook_event.pressed = true
+	var old_question_event := _key_event(KEY_Q, true, true)
+	old_question_event.pressed = true
+	var old_notebook_event := _key_event(KEY_N, true, true)
+	old_notebook_event.pressed = true
+	_settings.set_shortcut_binding("question", KoharuDiagramKeys.event_to_binding(question_event))
+	_settings.set_shortcut_binding("notebook", KoharuDiagramKeys.event_to_binding(notebook_event))
+	var reloaded := KoharuSettings.new(_data_dir)
+	assert_eq(reloaded.shortcut_label("question"), "Ctrl+Alt+W", "rebound question shortcut persists in settings.cfg")
+	assert_eq(reloaded.shortcut_label("notebook"), "Ctrl+Alt+B", "rebound notebook shortcut persists in settings.cfg")
+	var bindings := reloaded.shortcut_bindings_for_input()
+	assert_eq(KoharuDiagramKeys.action_for_bindings(question_event, false, bindings), "question", "rebound question shortcut fires while diagram is closed")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(notebook_event, true, bindings), "notebook", "rebound notebook shortcut fires while diagram is open")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(old_question_event, false, bindings), "", "old question default stops firing after rebind")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(old_notebook_event, false, bindings), "", "old notebook default stops firing after rebind")
+
+
 func test_duplicate_and_builtin_conflicts_are_detected() -> void:
 	var toggle := _settings.shortcut_binding("toggle")
 	assert_eq(_settings.conflicting_action("next", toggle), "toggle", "binding another action to toggle's combo conflicts")

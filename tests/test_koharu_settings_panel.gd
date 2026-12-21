@@ -151,6 +151,29 @@ func test_builtin_conflict_is_allowed_with_warning_and_reset_restores_defaults()
 	assert_true((_panel.find_child("ShowCharacterCheck", true, false) as CheckBox).button_pressed)
 
 
+func test_recording_question_and_notebook_shortcuts_persists_and_emits_changed() -> void:
+	watch_signals(_panel)
+	_panel.begin_recording("question")
+	assert_true(_panel.handle_record_key(_key(KEY_W, true, true)), "question shortcut records a modified key")
+	assert_eq(_settings.shortcut_label("question"), "Ctrl+Alt+W")
+	assert_eq(_button("question").text, "Ctrl+Alt+W")
+	_panel.begin_recording("notebook")
+	assert_true(_panel.handle_record_key(_key(KEY_B, true, true)), "notebook shortcut records a modified key")
+	assert_eq(_settings.shortcut_label("notebook"), "Ctrl+Alt+B")
+	assert_eq(_button("notebook").text, "Ctrl+Alt+B")
+	assert_signal_emit_count(_panel, "changed", 2)
+	var reloaded := KoharuSettings.new(_data_dir)
+	assert_eq(reloaded.shortcut_label("question"), "Ctrl+Alt+W", "recorded question shortcut persists")
+	assert_eq(reloaded.shortcut_label("notebook"), "Ctrl+Alt+B", "recorded notebook shortcut persists")
+	var bindings := reloaded.shortcut_bindings_for_input()
+	var question_press := _key(KEY_W, true, true)
+	question_press.pressed = true
+	var notebook_press := _key(KEY_B, true, true)
+	notebook_press.pressed = true
+	assert_eq(KoharuDiagramKeys.action_for_bindings(question_press, false, bindings), "question")
+	assert_eq(KoharuDiagramKeys.action_for_bindings(notebook_press, true, bindings), "notebook")
+
+
 func test_closing_the_window_cancels_an_active_recording() -> void:
 	_panel.show()
 	_panel.begin_recording("toggle")
