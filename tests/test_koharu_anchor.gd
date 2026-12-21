@@ -116,9 +116,13 @@ func test_confidence_for_distinguishes_exact_mixed_and_approximate() -> void:
 		"editor": "godot",
 		"scene": {"scene_file": "res://main.tscn"},
 		"scene_node": {"scene_file": "res://main.tscn", "node_path": "Player"},
-		"property": {"object_kind": "node", "property_path": "position", "selected": true},
+		"property": {"object_kind": "node", "object_ref": "Player", "property_path": "position", "selected": true},
 	}
 	assert_eq(KoharuAnchor.confidence_for(exact), "exact", "exact locator fields plus context are exact")
+	assert_eq(
+		KoharuAnchor.confidence_for({"editor": "godot", "property": {"object_kind": "node", "property_path": "position", "selected": true}}),
+		"approximate",
+		"a property without object identity cannot be exact")
 	var mixed := {
 		"editor": "godot",
 		"scene_node": {"scene_file": "res://main.tscn", "node_path": "Player"},

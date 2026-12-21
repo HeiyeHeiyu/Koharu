@@ -344,7 +344,8 @@ func _on_question_selection_made(rect: Rect2) -> void:
 	var hit_control := KoharuQuestionRegion.control_at_point(base_control, center_global, skip)
 	_unmount_question_overlay()
 	if _anchor_collector == null:
-		_anchor_collector = KoharuGodotAnchorCollector.new()
+		_close_question_mode()
+		return
 	_question_anchor = _anchor_collector.collect({
 		"region_name": str(snapshot.get("region_name", KoharuQuestionAnchor.REGION_UNKNOWN)),
 		"control_class": str(snapshot.get("control_class", "")),

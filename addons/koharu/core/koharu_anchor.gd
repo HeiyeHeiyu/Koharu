@@ -7,20 +7,6 @@ extends RefCounted
 ## 一律不写；v1 只有 `editor` + `error` 的锚点原样保留（不补 v2 字段与 `confidence`）。
 ## `confidence` 按定位字段的精确性推导：exact / mixed / approximate（`scene` 与 `recent_actions` 只算上下文）。
 
-const EDITOR_GODOT := "godot"
-const CONFIDENCE_EXACT := "exact"
-const CONFIDENCE_MIXED := "mixed"
-const CONFIDENCE_APPROXIMATE := "approximate"
-const CONFIDENCES := [CONFIDENCE_EXACT, CONFIDENCE_MIXED, CONFIDENCE_APPROXIMATE]
-
-const ANCHOR_TYPE_INSPECTOR := "inspector"
-const ANCHOR_TYPE_SCRIPT := "script"
-const ANCHOR_TYPE_SCENE_TREE := "scene_tree"
-const ANCHOR_TYPE_RESOURCE := "resource"
-const ANCHOR_TYPE_ERROR := "error"
-const ANCHOR_TYPE_VIEWPORT := "viewport"
-const ANCHOR_TYPE_OTHER := "other"
-
 const OBJECT_KINDS := ["node", "resource", "unknown"]
 const HISTORY_KINDS := ["scene", "global"]
 
@@ -30,9 +16,9 @@ const HISTORY_KINDS := ["scene", "global"]
 static func normalize(raw: Dictionary) -> Dictionary:
 	if not raw is Dictionary:
 		return {}
-	var result := {"editor": EDITOR_GODOT}
+	var result := {"editor": KoharuQuestionAnchor.EDITOR_ID}
 	var raw_editor := str(raw.get("editor", ""))
-	if raw_editor == EDITOR_GODOT:
+	if raw_editor == KoharuQuestionAnchor.EDITOR_ID:
 		result["editor"] = raw_editor
 	var error_value: Variant = raw.get("error")
 	if error_value is Dictionary and not (error_value as Dictionary).is_empty():
@@ -51,10 +37,7 @@ static func normalize(raw: Dictionary) -> Dictionary:
 		result["captured_at"] = captured_at
 	if _is_legacy_v1(result):
 		return result
-	if not result.has("error"):
-		result["confidence"] = confidence_for(result)
-	else:
-		result["confidence"] = confidence_for(result)
+	result["confidence"] = confidence_for(result)
 	return result
 
 
@@ -65,9 +48,9 @@ static func normalize(raw: Dictionary) -> Dictionary:
 static func confidence_for(anchor: Dictionary) -> String:
 	var exact := false
 	var approximate := false
-	var property_value: Variant = anchor.get("property")
-	if property_value is Dictionary and not (property_value as Dictionary).is_empty():
-		if bool((property_value as Dictionary).get("hovered", false)):
+	if has_field(anchor, "property"):
+		var property: Dictionary = anchor["property"]
+		if bool(property.get("hovered", false)) or str(property.get("object_ref", "")).is_empty():
 			approximate = true
 		else:
 			exact = true
@@ -79,31 +62,29 @@ static func confidence_for(anchor: Dictionary) -> String:
 	if region_value is Dictionary and not (region_value as Dictionary).is_empty():
 		approximate = true
 	if exact and approximate:
-		return CONFIDENCE_MIXED
+		return KoharuQuestionAnchor.CONFIDENCE_MIXED
 	if exact:
-		return CONFIDENCE_EXACT
-	return CONFIDENCE_APPROXIMATE
+		return KoharuQuestionAnchor.CONFIDENCE_EXACT
+	return KoharuQuestionAnchor.CONFIDENCE_APPROXIMATE
 
 
 ## 自动分类记录用的 `anchor_type`：检查器 / 脚本 / 场景树 / 资源 / 报错 / 视口 / other。
 ## 优先级：property → inspector，script → script，scene_node → scene_tree，resource → resource，
 ## error → error，最后按 region.name 映射（未知 → other）。
 static func anchor_type_for(anchor: Dictionary) -> String:
-	if _has_nonempty_dict(anchor, "property"):
-		return ANCHOR_TYPE_INSPECTOR
-	if _has_nonempty_dict(anchor, "script"):
-		return ANCHOR_TYPE_SCRIPT
-	if _has_nonempty_dict(anchor, "scene_node"):
-		return ANCHOR_TYPE_SCENE_TREE
-	if _has_nonempty_dict(anchor, "resource"):
-		return ANCHOR_TYPE_RESOURCE
-	if _has_nonempty_dict(anchor, "error"):
-		return ANCHOR_TYPE_ERROR
-	var region_value: Variant = anchor.get("region")
-	if region_value is Dictionary and not (region_value as Dictionary).is_empty():
-		var region_name := str((region_value as Dictionary).get("name", ""))
-		return KoharuQuestionAnchor.anchor_type_for_region(region_name)
-	return ANCHOR_TYPE_OTHER
+	if has_field(anchor, "property"):
+		return KoharuQuestionAnchor.ANCHOR_TYPE_INSPECTOR
+	if has_field(anchor, "script"):
+		return KoharuQuestionAnchor.ANCHOR_TYPE_SCRIPT
+	if has_field(anchor, "scene_node"):
+		return KoharuQuestionAnchor.ANCHOR_TYPE_SCENE_TREE
+	if has_field(anchor, "resource"):
+		return KoharuQuestionAnchor.ANCHOR_TYPE_RESOURCE
+	if has_field(anchor, "error"):
+		return KoharuQuestionAnchor.ANCHOR_TYPE_ERROR
+	if has_field(anchor, "region"):
+		return KoharuQuestionAnchor.anchor_type_for_region(str((anchor["region"] as Dictionary).get("name", "")))
+	return KoharuQuestionAnchor.ANCHOR_TYPE_OTHER
 
 
 ## 脚本行文本指纹：整行文本的 SHA-256 十六进制（不含换行符；任何字符变化都会改变指纹）。
@@ -125,8 +106,9 @@ static func _is_legacy_v1(anchor: Dictionary) -> bool:
 	return true
 
 
-static func _has_nonempty_dict(anchor: Dictionary, key: String) -> bool:
-	var value: Variant = anchor.get(key)
+## 锚点里某个可选字段是否存在且非空（字典类型）。
+static func has_field(anchor: Dictionary, field: String) -> bool:
+	var value: Variant = anchor.get(field)
 	return value is Dictionary and not (value as Dictionary).is_empty()
 
 

@@ -2,12 +2,13 @@
 class_name KoharuQuestionAnchor
 extends RefCounted
 
-## 疑问模式的近似区域锚点（纯逻辑，不依赖 EditorPlugin / 场景树）。
-## 第一条疑问的锚点只落 `region`（区域名 + 控件类 / 路径 + 选区矩形）与
-## `confidence: approximate`，并给出自动 `anchor_type` 标签；缺省字段不写。
-## 精确语义采集（检查器 / 脚本 / 场景节点等）留给后续票。
+## 区域近似与记录 `anchor_type` 映射（纯逻辑，不依赖 EditorPlugin / 场景树）。
+## 区域名 / 控件类推断给 [KoharuQuestionRegion] 与 [KoharuAnchorCollector] 用；实际的锚点
+## 组装、归一化与精确语义采集见 [KoharuAnchor] / [KoharuAnchorCollector] / [KoharuGodotAnchorCollector]。
 
 const EDITOR_ID := "godot"
+const CONFIDENCE_EXACT := "exact"
+const CONFIDENCE_MIXED := "mixed"
 const CONFIDENCE_APPROXIMATE := "approximate"
 
 const REGION_INSPECTOR := "inspector"
@@ -23,6 +24,7 @@ const ANCHOR_TYPE_INSPECTOR := "inspector"
 const ANCHOR_TYPE_SCRIPT := "script"
 const ANCHOR_TYPE_SCENE_TREE := "scene_tree"
 const ANCHOR_TYPE_RESOURCE := "resource"
+const ANCHOR_TYPE_ERROR := "error"
 const ANCHOR_TYPE_VIEWPORT := "viewport"
 
 ## 与 `protocol/koharu.schema.json` 的 `region.name` / `record.anchor_type` 枚举一致。
@@ -40,7 +42,7 @@ const ANCHOR_TYPES := [
 	ANCHOR_TYPE_SCRIPT,
 	ANCHOR_TYPE_SCENE_TREE,
 	ANCHOR_TYPE_RESOURCE,
-	"error",
+	ANCHOR_TYPE_ERROR,
 	ANCHOR_TYPE_VIEWPORT,
 	ANCHOR_TYPE_OTHER,
 ]
@@ -95,27 +97,6 @@ static func region_name_for_hints(hints: PackedStringArray) -> String:
 	return REGION_UNKNOWN
 
 
-## 构造近似区域锚点：`{editor, region, confidence: approximate, captured_at}`。
-## `control_class` / `control_path` 为空时不写；`rect` 为选区矩形 `[x, y, w, h]`；
-## `captured_at` 取当前 UTC 时间。
-static func build_region_anchor(
-		region_name: String,
-		control_class: String,
-		control_path: String,
-		selection_rect: Rect2) -> Dictionary:
-	var region := {"name": normalize_region_name(region_name)}
-	if not control_class.is_empty():
-		region["control_class"] = control_class
-	if not control_path.is_empty():
-		region["control_path"] = control_path
-	region["rect"] = [selection_rect.position.x, selection_rect.position.y, selection_rect.size.x, selection_rect.size.y]
-	return {
-		"editor": EDITOR_ID,
-		"region": region,
-		"confidence": CONFIDENCE_APPROXIMATE,
-		"captured_at": _now_iso8601_utc(),
-	}
-
-
-static func _now_iso8601_utc() -> String:
+## 当前 UTC 时间戳（ISO-8601，秒精度，`Z` 结尾）；采集器的 `captured_at` 统一走这里。
+static func now_iso8601_utc() -> String:
 	return Time.get_datetime_string_from_system(true) + "Z"

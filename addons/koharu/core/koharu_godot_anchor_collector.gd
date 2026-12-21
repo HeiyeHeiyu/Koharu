@@ -10,7 +10,6 @@ extends RefCounted
 ## （property.hovered + region），不进入 exact。
 
 const RECENT_ACTION_LIMIT := 5
-const PROPERTY_OBJECT_KINDS := ["node", "resource", "unknown"]
 
 
 func collect(selection: Dictionary, editor_state: Dictionary = {}) -> Dictionary:
@@ -20,18 +19,18 @@ func collect(selection: Dictionary, editor_state: Dictionary = {}) -> Dictionary
 	return KoharuAnchorCollector.collect(selection, state)
 
 
-func resolve(anchor: Dictionary, _probes: Dictionary = {}) -> Dictionary:
+func resolve(anchor: Dictionary) -> Dictionary:
 	return KoharuAnchorCollector.resolve(anchor, _probe_fields(anchor))
 
 
-func revalidate(anchor: Dictionary, _probes: Dictionary = {}) -> Dictionary:
+func revalidate(anchor: Dictionary) -> Dictionary:
 	return KoharuAnchorCollector.revalidate(anchor, _probe_fields(anchor))
 
 
 # ---------------------------------------------------------------- snapshot
 
 func _capture_state(selection: Dictionary) -> Dictionary:
-	var state := {"captured_at": _now_iso8601_utc()}
+	var state := {"captured_at": KoharuQuestionAnchor.now_iso8601_utc()}
 	if not Engine.is_editor_hint():
 		return state
 	var base_control := EditorInterface.get_base_control()
@@ -76,6 +75,8 @@ func _capture_inspector(root: Node, selection: Dictionary) -> Dictionary:
 			object_info["scene_file"] = scene_file
 			object_info["node_path"] = node_path
 			object_info["ref"] = node_path
+		else:
+			object_info["ref"] = str(node.get_path())
 		var editor_selection: Variant = EditorInterface.get_selection()
 		if editor_selection != null and editor_selection.get_selected_nodes().has(node):
 			object_info["selected"] = true
@@ -89,9 +90,37 @@ func _capture_inspector(root: Node, selection: Dictionary) -> Dictionary:
 			object_info["ref"] = resource_path
 		info["edited_object"] = object_info
 	else:
-		var class_name_text := str(edited.get_class()) if edited.has_method("get_class") else ""
-		info["edited_object"] = {"kind": "unknown", "class": class_name_text}
+		var fallback_node := _first_selected_node(root)
+		if fallback_node != null:
+			var node_path := "." if fallback_node == root else str(root.get_path_to(fallback_node))
+			info["edited_object"] = {
+				"kind": "node",
+				"class": fallback_node.get_class(),
+				"scene_file": str(root.scene_file_path),
+				"node_path": node_path,
+				"ref": node_path,
+				"selected": true,
+			}
+		else:
+			var class_name_text := str(edited.get_class()) if edited.has_method("get_class") else ""
+			info["edited_object"] = {"kind": "unknown", "class": class_name_text}
 	return info
+
+
+## 检查器编辑多选（MultiNodeEdit）等无单对象标识时，退到 EditorSelection 的第一个选中节点。
+func _first_selected_node(root: Node) -> Node:
+	if root == null:
+		return null
+	var editor_selection: Variant = EditorInterface.get_selection()
+	if editor_selection == null:
+		return null
+	for list_value: Variant in [editor_selection.get_top_selected_nodes(), editor_selection.get_selected_nodes()]:
+		if not list_value is Array:
+			continue
+		for node: Variant in (list_value as Array):
+			if node is Node and (node == root or root.is_ancestor_of(node as Node)):
+				return node as Node
+	return null
 
 
 func _hovered_property_from(hit_control: Variant) -> String:
@@ -184,7 +213,11 @@ func _capture_resource() -> Dictionary:
 		var resource_path := str(item)
 		if resource_path.is_empty() or not _file_exists(resource_path):
 			continue
-		return {"resource_path": resource_path}
+		var resource := {"resource_path": resource_path}
+		var loaded := ResourceLoader.load(resource_path)
+		if loaded != null:
+			resource["type"] = loaded.get_class()
+		return resource
 	return {}
 
 
@@ -193,39 +226,35 @@ func _capture_recent_actions(root: Node) -> Array:
 	var manager: Variant = EditorInterface.get_editor_undo_redo()
 	if manager == null:
 		return result
-	var histories: Array = []
+	var histories: Array[Dictionary] = []
 	if root != null and manager.has_method("get_object_history_id"):
 		var scene_id_value: Variant = manager.get_object_history_id(root)
 		if scene_id_value is int and _valid_history_id(int(scene_id_value)):
 			var scene_id := int(scene_id_value)
-			histories.append([scene_id, "scene" if scene_id != 0 else "global"])
+			histories.append({"id": scene_id, "history": "scene" if scene_id != 0 else "global"})
 	var has_global := false
-	for entry: Array in histories:
-		if int(entry[0]) == 0:
+	for entry: Dictionary in histories:
+		if int(entry["id"]) == 0:
 			has_global = true
 	if not has_global:
-		histories.append([0, "global"])
-	for entry: Array in histories:
-		if result.size() >= RECENT_ACTION_LIMIT:
-			break
-		var history_id := int(entry[0])
+		histories.append({"id": 0, "history": "global"})
+	for entry: Dictionary in histories:
+		var history_id := int(entry["id"])
 		if not _valid_history_id(history_id):
 			continue
 		var undo_redo: Variant = manager.get_history_undo_redo(history_id)
 		if undo_redo == null:
 			continue
 		var count := int(undo_redo.get_history_count())
+		var taken := 0
 		for index in range(count - 1, -1, -1):
-			if result.size() >= RECENT_ACTION_LIMIT:
+			if taken >= RECENT_ACTION_LIMIT:
 				break
 			var action_name := str(undo_redo.get_action_name(index))
 			if action_name.is_empty():
 				continue
-			result.append({
-				"name": action_name,
-				"localized": true,
-				"history": str(entry[1]),
-			})
+			result.append({"name": action_name, "localized": true, "history": str(entry["history"])})
+			taken += 1
 	return result
 
 
@@ -233,19 +262,18 @@ func _capture_recent_actions(root: Node) -> Array:
 
 func _probe_fields(anchor: Dictionary) -> Dictionary:
 	var probes := {}
-	if _present(anchor, "scene"):
+	if KoharuAnchor.has_field(anchor, "scene"):
 		probes["scene"] = _scene_open(str((anchor["scene"] as Dictionary).get("scene_file", "")))
-	if _present(anchor, "scene_node"):
+	if KoharuAnchor.has_field(anchor, "scene_node"):
 		probes["scene_node"] = _scene_node_exists(anchor["scene_node"] as Dictionary)
-	if _present(anchor, "resource"):
+	if KoharuAnchor.has_field(anchor, "resource"):
 		probes["resource"] = _file_exists(str((anchor["resource"] as Dictionary).get("resource_path", "")))
-	if _present(anchor, "property"):
+	if KoharuAnchor.has_field(anchor, "property"):
 		probes["property"] = _property_exists(anchor["property"] as Dictionary)
-	if _present(anchor, "script"):
+	if KoharuAnchor.has_field(anchor, "script"):
 		probes["script"] = _script_matches(anchor["script"] as Dictionary)
-	if _present(anchor, "error"):
-		var error_file := str((anchor["error"] as Dictionary).get("file", ""))
-		probes["error"] = not error_file.is_empty() and _file_exists(error_file)
+	if KoharuAnchor.has_field(anchor, "error"):
+		probes["error"] = _error_exists(anchor["error"] as Dictionary)
 	return probes
 
 
@@ -280,20 +308,22 @@ func _property_exists(property: Dictionary) -> bool:
 		return false
 	var object_kind := str(property.get("object_kind", ""))
 	var object_ref := str(property.get("object_ref", ""))
+	if object_ref.is_empty():
+		return false
 	var target: Object = null
 	if object_kind == "node":
 		var root: Node = EditorInterface.get_edited_scene_root()
-		if root != null and not object_ref.is_empty():
+		if root != null:
 			target = root.get_node_or_null(NodePath(object_ref))
+		if target == null:
+			var base_control := EditorInterface.get_base_control()
+			if base_control != null:
+				target = base_control.get_node_or_null(NodePath(object_ref))
 	elif object_kind == "resource":
-		if not object_ref.is_empty() and _file_exists(object_ref):
+		if _file_exists(object_ref):
 			target = ResourceLoader.load(object_ref)
 	else:
-		var inspector: Variant = EditorInterface.get_inspector()
-		if inspector != null:
-			var edited: Variant = inspector.get_edited_object()
-			if edited is Object:
-				target = edited as Object
+		return false
 	if target == null:
 		return false
 	var base_property := property_path.get_slice(":", 0)
@@ -329,10 +359,11 @@ static func _valid_history_id(history_id: int) -> bool:
 	return history_id >= 0 and history_id != EditorUndoRedoManager.INVALID_HISTORY
 
 
-static func _present(anchor: Dictionary, field: String) -> bool:
-	var value: Variant = anchor.get(field)
-	return value is Dictionary and not (value as Dictionary).is_empty()
-
-
-static func _now_iso8601_utc() -> String:
-	return Time.get_datetime_string_from_system(true) + "Z"
+## v1 error 锚点：带 message 即结构有效；res:// 用户脚本要文件仍在，引擎源码路径或空路径不判失效。
+func _error_exists(error: Dictionary) -> bool:
+	if str(error.get("message", "")).is_empty():
+		return false
+	var file := str(error.get("file", ""))
+	if file.begins_with("res://"):
+		return _file_exists(file)
+	return true

@@ -27,9 +27,10 @@ const STATUS_STALE := "stale"
 
 ## 采集 v2 锚点并归一化。精确字段优先；检查器/场景树/脚本/文件系统拿不到精确信息时退回 `region`。
 static func collect(selection: Dictionary, editor_state: Dictionary) -> Dictionary:
-	var rect: Rect2 = selection.get("rect", Rect2()) if selection.get("rect", null) is Rect2 else Rect2()
+	var rect_value: Variant = selection.get("rect", null)
+	var rect: Rect2 = rect_value as Rect2 if rect_value is Rect2 else Rect2()
 	var raw := {
-		"editor": KoharuAnchor.EDITOR_GODOT,
+		"editor": KoharuQuestionAnchor.EDITOR_ID,
 		"captured_at": _captured_at(editor_state),
 	}
 	_apply_context(raw, editor_state)
@@ -58,7 +59,7 @@ static func revalidate(anchor: Dictionary, probes: Dictionary = {}) -> Dictionar
 	var locator_total := 0
 	var locator_misses := 0
 	for field: String in VERIFY_FIELDS:
-		if not _present(anchor, field):
+		if not KoharuAnchor.has_field(anchor, field):
 			continue
 		var is_locator := LOCATOR_FIELDS.has(field)
 		if is_locator:
@@ -72,8 +73,8 @@ static func revalidate(anchor: Dictionary, probes: Dictionary = {}) -> Dictionar
 			misses.append(field)
 			if is_locator:
 				locator_misses += 1
-	var region_present := _present(anchor, "region")
-	var scene_set := _present(anchor, "scene")
+	var region_present := KoharuAnchor.has_field(anchor, "region")
+	var scene_set := KoharuAnchor.has_field(anchor, "scene")
 	var scene_ok := not scene_set or hits.has("scene")
 	var status := STATUS_STALE
 	if locator_total > 0:
@@ -81,11 +82,7 @@ static func revalidate(anchor: Dictionary, probes: Dictionary = {}) -> Dictionar
 			status = STATUS_LOCATED
 		elif not locator_hits.is_empty() or hits.has("scene") or region_present:
 			status = STATUS_PARTIAL
-	elif region_present:
-		status = STATUS_PARTIAL
-	elif not hits.is_empty() and misses.is_empty():
-		status = STATUS_LOCATED
-	elif not hits.is_empty():
+	elif region_present or not hits.is_empty():
 		status = STATUS_PARTIAL
 	if status != STATUS_STALE and region_present and locator_hits.is_empty():
 		if not hits.has("region"):
@@ -104,7 +101,7 @@ static func _captured_at(editor_state: Dictionary) -> String:
 	var captured := str(editor_state.get("captured_at", ""))
 	if not captured.is_empty():
 		return captured
-	return Time.get_datetime_string_from_system(true) + "Z"
+	return KoharuQuestionAnchor.now_iso8601_utc()
 
 
 static func _apply_context(raw: Dictionary, editor_state: Dictionary) -> void:
@@ -190,7 +187,7 @@ static func _collect_inspector(raw: Dictionary, selection: Dictionary, editor_st
 			if not resource_type.is_empty():
 				resource["type"] = resource_type
 			raw["resource"] = resource
-	if hovered:
+	if hovered or object_ref.is_empty():
 		_append_region(raw, selection, rect)
 
 
@@ -248,11 +245,6 @@ static func _collect_resource(raw: Dictionary, selection: Dictionary, editor_sta
 			raw["resource"] = resource_block
 			return
 	_append_region(raw, selection, rect)
-
-
-static func _present(anchor: Dictionary, field: String) -> bool:
-	var value: Variant = anchor.get(field)
-	return value is Dictionary and not (value as Dictionary).is_empty()
 
 
 static func _target_for(anchor: Dictionary, field: String) -> Dictionary:

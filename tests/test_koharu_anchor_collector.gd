@@ -186,7 +186,8 @@ func test_collect_inspector_unknown_edited_object_keeps_property_without_fake_re
 	})
 	var anchor := KoharuAnchorCollector.collect(_selection("inspector"), state)
 	assert_eq(anchor["property"], {"property_path": "position", "selected": true})
-	assert_eq(anchor["confidence"], "exact")
+	assert_eq(anchor["region"]["name"], "inspector", "missing object identity keeps a region fallback")
+	assert_eq(anchor["confidence"], "approximate", "a property without object identity is not exact")
 	assert_eq(KoharuAnchor.anchor_type_for(anchor), "inspector")
 	_assert_schema_valid(anchor)
 
@@ -351,6 +352,9 @@ func test_revalidate_and_resolve_statuses_from_field_probes() -> void:
 		"property": {"property_path": "position"},
 	}
 	assert_eq(KoharuAnchorCollector.revalidate(ordered_exact, {"scene": false, "scene_node": true, "property": true})["status"], "partial", "stale scene file prevents a located verdict")
+	var scene_only := {"editor": "godot", "scene": {"scene_file": "res://main.tscn"}}
+	assert_eq(KoharuAnchorCollector.revalidate(scene_only, {"scene": true})["status"], "partial", "context-only anchor is never located")
+	assert_eq(KoharuAnchorCollector.revalidate(scene_only, {"scene": false})["status"], "stale")
 
 	var with_region := {"editor": "godot", "property": {"property_path": "position", "hovered": true}, "region": {"name": "inspector"}}
 	assert_eq(KoharuAnchorCollector.revalidate(with_region, {"property": false})["status"], "partial", "failed exact fields plus region still locate approximately")
