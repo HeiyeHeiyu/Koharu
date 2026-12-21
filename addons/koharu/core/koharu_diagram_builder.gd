@@ -182,6 +182,11 @@ func build_output(anchor: Dictionary, theme_id: String = DEFAULT_THEME) -> Dicti
 	}
 
 
+## 节拍快照里是否至少有一条可回放的节拍（有 `id` 与非空 `text`）；回放计划与回放输出共用这一口径。
+static func has_replayable_beats(raw: Variant) -> bool:
+	return not _saved_beats(raw).is_empty()
+
+
 ## 按记录里保存的节拍快照生成只读回放数据（不按锚点重算节拍、不新建图示）：
 ## 返回 `{output, kickers, controls, labels}`；没有可回放的节拍时返回 `{}`。
 ## 主题取记录的 `theme`，缺失或未知回退默认（便签）；节拍只保留协议声明的 `id` / `text` / `focus` / `code_ref`。

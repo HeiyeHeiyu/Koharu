@@ -236,6 +236,9 @@ func test_replay_plan_targets_are_ordered_by_exact_field_priority() -> void:
 		assert_eq((targets[0] as Dictionary).get("field"), expected_order[index])
 	var none := KoharuNotebookPlan.replay_plan(record, {"status": "partial", "targets": [{"no_field": true}]}, _copy)
 	assert_eq(none["targets"], [])
+	var invalid_only := _memory_record({"editor": "godot", "error": {"message": "m"}}, "2026-12-21T23:59:00Z", [{"id": "", "text": "缺 id。"}, {"text": "也缺 id。"}])
+	var invalid_plan := KoharuNotebookPlan.replay_plan(invalid_only, {"status": "located", "targets": []}, _copy)
+	assert_false(invalid_plan["has_beats"], "beats without a usable id and text are not replayable")
 
 
 func test_highlight_tag_distinguishes_record_type_precision_and_stale() -> void:

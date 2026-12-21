@@ -290,8 +290,8 @@ func _input(event: InputEvent) -> void:
 		_close_notebook()
 		get_viewport().set_input_as_handled()
 		return
-	var diagram_open := _active_diagram_view() != null
-	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
+	var active_view := _active_diagram_view()
+	var action := KoharuDiagramKeys.action_for_bindings(event, active_view != null, _diagram_bindings())
 	match action:
 		KoharuDiagramKeys.ACTION_QUESTION:
 			if _start_question_mode():
@@ -305,19 +305,16 @@ func _input(event: InputEvent) -> void:
 			_toggle_diagram()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_NEXT:
-			var active := _active_diagram_view()
-			if active != null:
-				active.next_beat()
+			if active_view != null:
+				active_view.next_beat()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_REPLAY:
-			var active := _active_diagram_view()
-			if active != null:
-				active.replay()
+			if active_view != null:
+				active_view.replay()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_AUTO:
-			var active := _active_diagram_view()
-			if active != null:
-				active.toggle_auto()
+			if active_view != null:
+				active_view.toggle_auto()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_COLLAPSE:
 			_collapse_active_diagram()
@@ -849,6 +846,8 @@ func _open_replay(record: Dictionary, anchor_rect: Rect2) -> void:
 	_position_replay_diagram()
 	view.open()
 	view.move_to_front()
+	if _corner != null and is_instance_valid(_corner):
+		_corner.clear_corner_message()
 	if _notebook_highlight != null and is_instance_valid(_notebook_highlight) and _notebook_highlight.is_active():
 		_notebook_highlight.move_to_front()
 
@@ -880,23 +879,13 @@ func _position_replay_diagram() -> void:
 	var bounds := _replay_placement_bounds(base_control)
 	var anchor_rect := _replay_anchor_rect
 	var place_known := anchor_rect.size.x > 0.0 and anchor_rect.size.y > 0.0 and bounds.encloses(anchor_rect)
-	var placement := KoharuDiagramPlacement.place(
-		_replay_diagram.get_diagram_size(),
+	_place_diagram_view(
+		_replay_diagram,
 		place_known,
 		anchor_rect,
-		_corner_rect_in_base(base_control),
 		bounds,
 		KoharuDiagramPlacement.GAP * ui_scale,
 		KoharuDiagramPlacement.MARGIN * ui_scale)
-	var rect: Rect2 = placement["rect"]
-	var side := str(placement["side"])
-	_replay_diagram.size = _replay_diagram.get_diagram_size()
-	_replay_diagram.position = rect.position
-	_replay_diagram.set_placement_side(side)
-	if place_known:
-		_replay_diagram.set_anchor_pointer(_anchor_pointer_in_view(anchor_rect, rect, side), true)
-	else:
-		_replay_diagram.set_anchor_pointer(Vector2.ZERO, false)
 
 
 func _replay_placement_bounds(base_control: Control) -> Rect2:
@@ -1057,27 +1046,50 @@ func _position_diagram() -> void:
 	if base_control == null:
 		return
 	var location := KoharuScriptLineLocator.locate(_last_anchor, base_control)
-	var bounds := Rect2(Vector2.ZERO, base_control.size)
+	var line_rect: Rect2 = location.get("rect", Rect2())
 	var line_area: Rect2 = location.get("editor_rect", Rect2())
-	var placement := KoharuDiagramPlacement.place(
-		_diagram.get_diagram_size(),
+	_place_diagram_view(
+		_diagram,
 		bool(location.get("found", false)),
-		location.get("rect", Rect2()),
-		_corner_rect_in_base(base_control),
-		bounds,
+		line_rect,
+		Rect2(Vector2.ZERO, base_control.size),
 		KoharuDiagramPlacement.GAP,
 		KoharuDiagramPlacement.MARGIN,
 		line_area)
+
+
+## 按落点算法摆好图示 / 回放视图并同步尺寸、朝向与指向锚点的小箭头（报错图示与回放共用）。
+func _place_diagram_view(
+		view: KoharuDiagramView,
+		anchor_known: bool,
+		anchor_rect: Rect2,
+		bounds: Rect2,
+		gap: float,
+		margin: float,
+		line_area: Rect2 = Rect2()) -> void:
+	if view == null or not is_instance_valid(view):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var placement := KoharuDiagramPlacement.place(
+		view.get_diagram_size(),
+		anchor_known,
+		anchor_rect,
+		_corner_rect_in_base(base_control),
+		bounds,
+		gap,
+		margin,
+		line_area)
 	var rect: Rect2 = placement["rect"]
 	var side := str(placement["side"])
-	_diagram.size = _diagram.get_diagram_size()
-	_diagram.position = rect.position
-	_diagram.set_placement_side(side)
-	if bool(location.get("found", false)):
-		var line_rect: Rect2 = location.get("rect", Rect2())
-		_diagram.set_anchor_pointer(_anchor_pointer_in_view(line_rect, rect, side), true)
+	view.size = view.get_diagram_size()
+	view.position = rect.position
+	view.set_placement_side(side)
+	if anchor_known:
+		view.set_anchor_pointer(_anchor_pointer_in_view(anchor_rect, rect, side), true)
 	else:
-		_diagram.set_anchor_pointer(Vector2.ZERO, false)
+		view.set_anchor_pointer(Vector2.ZERO, false)
 
 
 ## 报错行在视图本地坐标里的箭头落点。

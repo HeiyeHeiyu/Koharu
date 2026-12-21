@@ -106,10 +106,9 @@ static func _normalize_status(status: String) -> String:
 	return KoharuAnchorCollector.STATUS_STALE
 
 
-## 记录是否带可回放的节拍（非空数组，节拍回放在 #25 实现）。
+## 记录是否带可回放的节拍（节拍回放在 #25 实现）：与回放输出同一口径（至少一条带 `id` 与非空 `text`）。
 static func _has_beats(record: Dictionary) -> bool:
-	var beats: Variant = record.get("beats", [])
-	return beats is Array and not (beats as Array).is_empty()
+	return KoharuDiagramBuilder.has_replayable_beats(record.get("beats"))
 
 
 ## 把重校验目标按 [constant TARGET_PRIORITY] 排成去重后的候选列表；没有可定位目标返回空数组。

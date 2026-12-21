@@ -479,14 +479,12 @@ func set_read_only(value: bool) -> void:
 
 
 func note_button_text() -> String:
-	if _read_only:
-		return ""
 	return _label("noted") if _noted else _label("note")
 
 
-## 由插件在记忆锚点落盘成功后调用：切到「✓ 已记下」并显示书签与提示行；只读回放忽略。
+## 由插件在记忆锚点落盘成功后调用：切到「✓ 已记下」并显示书签与提示行。
 func mark_noted() -> void:
-	if _noted or _read_only:
+	if _noted:
 		return
 	_noted = true
 	queue_redraw()
