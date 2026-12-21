@@ -79,6 +79,14 @@
 - **焦点断言口径**：点击小本子记录后 `KoharuNotebookLocator` 切脚本主屏 + `edit_script(..., grab_focus=false)` 可能把编辑器焦点落到 `CodeEdit`（#24 导航行为）；断言“不抢焦点”应查「面板 / 回放子树不持有焦点（`is_ancestor_of`）+ 控件 `_gui_input` 点击后焦点不变」，不要直接比较点击前后的 `gui_get_focus_owner()`（否则会误报 FAIL）。
 - **只读不变断言**：回放前后用 `FileAccess.get_file_as_string(KoharuNotesStore.notes_path_for(data_dir))` 字节相等 + `store.load().size()` 断言 `notes.json` 未被写回。
 
+## 实测补充（#26 设置改键与 v2 验收探针）
+
+- **纯 ASCII 探针**：在临时副本插纯 ASCII 探针插件；预期文案用 `KoharuQuestionCopy.new()` / `KoharuNotebookCopy.new()` / `KoharuSettings.new(data_dir).copy(...)` / `KoharuErrorClassifier` 读取，不要硬编码中文——既免手抄，也能用「探针文件无任何非 ASCII 字符」的扫描及时发现串码。探针较大时分批写入并先跑 `--headless --import`，解析错会直接出现在 import 日志。
+- **合成快捷键与焦点**：`Input.parse_input_event` 发快捷键会清掉编辑器原焦点持有者；断言「overlay / 面板不抢焦点」用操作后「焦点不落入 overlay / 面板子树 + `focus_mode = NONE`」，不要比较操作前后 `gui_get_focus_owner()` 相等（#26 首轮误报 FAIL）。点击小本子记录后的脚本焦点沿用 #25 口径。
+- **内置快捷键冲突反馈**：面板录制到与 Godot 内置重复的组合键（如 `Ctrl+Alt+B`）仍保存新键位，但反馈是「注意：与编辑器快捷键…重复」而不是「已保存快捷键」；断言接受两种反馈，持久化与路由另断言。
+- **浅色主题设置窗口**：用 `window.get_texture().get_image()` 单独截窗口；浅色种子只改编辑器主主题，自定义 `KoharuSettingsPanel` 的外框底色仍按 Godot 默认暗色绘制（给 `Window.theme` 或根节点 `root.theme` 设 editor theme 不会改变外框），此项已列 README 已知限制，别为它改代码或反复重试配色。窗口内按钮 / 文案仍跟随 editor theme。
+- **首轮 FAIL 先分口径**：#26 首轮 `FAIL`（焦点断言、内置冲突提示）都是探针口径不是插件缺陷；修探针在干净隔离 `APPDATA` 复跑出 192/192 后再判回归，并保留首轮失败说明在验收记录里。
+
 ## 不写进自动化测试的部分
 
 SubViewport 透明背景、光照融合、自绘像素外观、真实焦点 / 鼠标穿透、设置窗口布局——靠上面的真实编辑器截图核对；GUT 只测行为与布局查询。

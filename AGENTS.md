@@ -5,7 +5,7 @@ Koharu（小春）— Godot 4.x 编辑器内的陪伴式学习 / AI 开发插件
 ## 开工流程
 
 1. 先读票（`gh issue view <n>`）确认 blocked-by 已清；流程拿不准先用 `/ask-matt` 路由。
-2. 加载 `/implement`（args `#<票号>`）：在纯逻辑接缝用 `/tdd` 先红后绿；全量 `bash tools/check.sh` + 实机验证通过后，调用 `/code-review` 双轴（Standards + Spec，两个带 `name` 的独立子代理，diff 固定点为开工前 HEAD）。
+2. 加载 `/implement`（args `#<票号>`）：在纯逻辑接缝用 `/tdd` 先红后绿；全量 `bash tools/check.sh` + 实机验证通过后，调用 `/code-review` 双轴（Standards + Spec，两个带 `name` 的独立子代理，diff 固定点为开工前 HEAD）；子代理只审实现清单里的改动文件，并明确排除本地改写的 `project.godot`（否则会把维护者的本地编辑器改写误报成本次改动）。
 3. 审查发现修完（新 commit，不 amend）再全量复验，之后才 `git push origin main` 并关闭 issue；不要跳过审查直接提交、推远端、关 issue。
 
 ## Agent skills
