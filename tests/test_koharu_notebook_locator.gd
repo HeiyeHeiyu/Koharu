@@ -10,6 +10,7 @@ func test_locator_returns_not_found_without_editor_runtime_or_base() -> void:
 	add_child_autofree(base)
 	var result: Dictionary = await KoharuNotebookLocator.locate({}, {"field": "property", "property_path": "position"}, base)
 	assert_false(result["found"])
+	assert_false(result["exact"])
 	assert_eq(result["rect"], Rect2())
 	var missing_base: Dictionary = await KoharuNotebookLocator.locate({}, {"field": "property", "property_path": "position"}, null)
 	assert_false(missing_base["found"], "GUT runs outside the editor, so relocation reports not found safely")

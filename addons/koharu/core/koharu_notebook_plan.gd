@@ -3,17 +3,15 @@ class_name KoharuNotebookPlan
 extends RefCounted
 
 ## 小本子的列表视图模型与回放计划（纯逻辑，不依赖 EditorPlugin / 场景树）：
-## - [method build_list]：把存档记录映射成列表行（记录类型 / 锚点类型 / 时间 / 标题 / 是否有节拍）；
+## - [method build_list]：把存档记录映射成列表行（记录类型 / 锚点类型 / 时间 / 标题）；
 ##   过滤与时间倒序由存档层 [method KoharuMemoryStore.list_by_project] 负责，这里只做视图转换。
 ## - [method replay_plan]：按重校验结果（located / partial / stale）产出状态标签、锚点摘要、
-##   问句兜底、主重定位目标（按精确字段优先）与有无节拍标记（节拍回放留给 #25）。
+##   问句兜底、按精确字段排序的候选重定位目标与有无节拍标记（节拍回放留给 #25）。
+## - [method highlight_tag]：按记录类型与定位精度选高亮标签文案与虚实样式。
 
 const RECORD_TYPE_QUESTION := "question"
 const RECORD_TYPE_MEMORY_ANCHOR := "memory_anchor"
 const DEFAULT_RECORD_TYPE := RECORD_TYPE_MEMORY_ANCHOR
-const STATUS_LOCATED := "located"
-const STATUS_PARTIAL := "partial"
-const STATUS_STALE := "stale"
 ## 重定位优先级：属性行 → 脚本行 → 场景树节点 → 资源 → 报错 → 区域 → 场景（仅上下文兜底）。
 const TARGET_PRIORITY := ["property", "script", "scene_node", "resource", "error", "region", "scene"]
 
@@ -50,19 +48,20 @@ static func build_list(records: Array, copy: KoharuNotebookCopy) -> Array[Dictio
 	return items
 
 
-## 按重校验结果（`{status, targets}`）生成回放计划：状态、文案、锚点摘要、问句与主目标。
-## 全失 / 未知状态一律按 stale 降级，不给出高亮目标；targets 里只认带 `field` 的字典项。
+## 按重校验结果（`{status, targets}`）生成回放计划：状态、文案、锚点摘要、问句与候选目标。
+## 全失 / 未知状态一律按 stale 降级，不给出高亮目标；targets 里只认带 `field` 的字典项并按
+## [constant TARGET_PRIORITY] 排好，插件依次尝试定位直到命中。
 static func replay_plan(record: Dictionary, resolution: Dictionary, copy: KoharuNotebookCopy) -> Dictionary:
 	var status := _normalize_status(str(resolution.get("status", "")))
 	var anchor_value: Variant = record.get("anchor", {})
 	var anchor: Dictionary = anchor_value if anchor_value is Dictionary else {}
 	var anchor_type := _record_anchor_type(record)
 	var question := str(record.get("question", "")).strip_edges()
-	var primary: Dictionary = {}
-	if status != STATUS_STALE:
+	var targets: Array[Dictionary] = []
+	if status != KoharuAnchorCollector.STATUS_STALE:
 		var targets_value: Variant = resolution.get("targets", [])
 		if targets_value is Array:
-			primary = _primary_target(targets_value)
+			targets = _ordered_targets(targets_value)
 	return {
 		"id": str(record.get("id", "")),
 		"status": status,
@@ -71,8 +70,23 @@ static func replay_plan(record: Dictionary, resolution: Dictionary, copy: Koharu
 		"anchor_type_label": copy.anchor_type_label(anchor_type),
 		"summary": anchor_summary(anchor, copy),
 		"question_text": question if not question.is_empty() else copy.text("no_question"),
-		"primary": primary,
+		"targets": targets,
 	}
+
+
+## 高亮标签与样式：stale 不给高亮（空字典）；partial 或只定位到区域（`exact = false`）用虚线；
+## 疑问记录写「疑问在这里」，记忆锚点写「记下的位置」，都带锚点类型；颜色之外还有形状与文字区分。
+static func highlight_tag(record: Dictionary, status: String, exact: bool, copy: KoharuNotebookCopy) -> Dictionary:
+	var normalized := _normalize_status(status)
+	if normalized == KoharuAnchorCollector.STATUS_STALE:
+		return {}
+	var type_label := copy.anchor_type_label(_record_anchor_type(record))
+	if normalized == KoharuAnchorCollector.STATUS_PARTIAL:
+		return {"text": copy.format("tag_partial", {"type": type_label}), "partial": true}
+	if not exact:
+		return {"text": copy.format("tag_area", {"type": type_label}), "partial": true}
+	var template_key := "tag_located" if str(record.get("type", "")) == RECORD_TYPE_QUESTION else "tag_located_memory"
+	return {"text": copy.format(template_key, {"type": type_label}), "partial": false}
 
 
 ## 记录自动归属的 `anchor_type`：优先记录上的 `anchor_type`，缺失或非法时按锚点字段重新推导。
@@ -87,9 +101,9 @@ static func _record_anchor_type(record: Dictionary) -> String:
 
 ## 把任意状态收进 located / partial / stale（未知值按 stale 降级）。
 static func _normalize_status(status: String) -> String:
-	if status == STATUS_LOCATED or status == STATUS_PARTIAL:
+	if status == KoharuAnchorCollector.STATUS_LOCATED or status == KoharuAnchorCollector.STATUS_PARTIAL:
 		return status
-	return STATUS_STALE
+	return KoharuAnchorCollector.STATUS_STALE
 
 
 ## 记录是否带可回放的节拍（非空数组，节拍回放在 #25 实现）。
@@ -98,15 +112,20 @@ static func _has_beats(record: Dictionary) -> bool:
 	return beats is Array and not (beats as Array).is_empty()
 
 
-## 从重校验目标里按 [constant TARGET_PRIORITY] 选主重定位目标；没有可定位目标返回空字典。
-static func _primary_target(targets: Array) -> Dictionary:
+## 把重校验目标按 [constant TARGET_PRIORITY] 排成去重后的候选列表；没有可定位目标返回空数组。
+static func _ordered_targets(targets: Array) -> Array[Dictionary]:
+	var ordered: Array[Dictionary] = []
 	for field: String in TARGET_PRIORITY:
 		for item: Variant in targets:
-			if item is Dictionary and str((item as Dictionary).get("field", "")) == field:
-				var target: Dictionary = (item as Dictionary).duplicate(true)
-				target["field"] = field
-				return target
-	return {}
+			if not item is Dictionary:
+				continue
+			if str((item as Dictionary).get("field", "")) != field:
+				continue
+			var target: Dictionary = (item as Dictionary).duplicate(true)
+			target["field"] = field
+			ordered.append(target)
+			break
+	return ordered
 
 
 ## 锚点的可读摘要（单行、面向用户）：按 属性 → 脚本 → 场景节点 → 资源 → 报错 → 区域 → 场景 的顺序取。

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "title": "小本子",
-  "entry_label": "小本子",
   "entry_tooltip": "打开或收起小本子（{shortcut}）",
   "entry_tooltip_no_shortcut": "打开或收起小本子",
   "close_label": "收起",
@@ -18,7 +17,9 @@
   "meta_template": "{record_type} · {anchor_type} · {time}",
   "time_format": "{date} {time}",
   "tag_located": "疑问在这里 · {type}",
+  "tag_located_memory": "记下的位置 · {type}",
   "tag_partial": "只找到附近 · {type}",
+  "tag_area": "在这一带 · {type}",
   "type_labels": {
     "inspector": "检查器",
     "script": "脚本",

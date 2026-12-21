@@ -60,8 +60,6 @@ func setup(
 	_font = KoharuUiKit.handwriting_font(font_names)
 	_ui_scale = maxf(ui_scale, 0.1)
 	_tag_style = StyleBoxFlat.new()
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_mode = Control.FOCUS_NONE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_apply_metrics()
 
@@ -135,10 +133,6 @@ func is_partial() -> bool:
 
 func target_rect() -> Rect2:
 	return _target_rect
-
-
-func tag_text() -> String:
-	return _label_text
 
 
 func tag_rect() -> Rect2:

@@ -69,9 +69,9 @@ func region_label(region_name: String) -> String:
 ## 三态标签：located / partial / stale（非法值按 stale 返回「原位置已变化」）。
 func status_label(status: String) -> String:
 	match status:
-		"located":
+		KoharuAnchorCollector.STATUS_LOCATED:
 			return text("status_located")
-		"partial":
+		KoharuAnchorCollector.STATUS_PARTIAL:
 			return text("status_partial")
 		_:
 			return text("status_stale")

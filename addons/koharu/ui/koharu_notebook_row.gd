@@ -91,14 +91,6 @@ func set_selected(selected: bool) -> void:
 	_apply_colors()
 
 
-func meta_text() -> String:
-	return _meta
-
-
-func title_text() -> String:
-	return _title
-
-
 func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton:
 		return

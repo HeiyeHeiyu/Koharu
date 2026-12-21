@@ -602,14 +602,13 @@ func _open_notebook() -> bool:
 	panel.name = "KoharuNotebookPanel"
 	base_control.add_child(panel)
 	panel.setup(_ui_theme(), _notebook_copy, _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
-	panel.set_bounds(Rect2(Vector2.ZERO, base_control.size))
 	panel.record_selected.connect(_on_notebook_record_selected)
 	panel.close_requested.connect(_close_notebook)
 	_notebook_panel = panel
 	_notebook_request_id += 1
 	var records: Array[Dictionary] = _notes_store.list_by_project(KoharuNotesStore.project_context())
 	panel.open(KoharuNotebookPlan.build_list(records, _notebook_copy))
-	_position_notebook_panel()
+	_layout_notebook_panel()
 	panel.move_to_front()
 	return true
 
@@ -637,16 +636,25 @@ func _unmount_notebook_panel() -> void:
 	_notebook_panel = null
 
 
+func _layout_notebook_panel() -> void:
+	if _notebook_panel == null or not is_instance_valid(_notebook_panel):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	_notebook_panel.set_bounds(Rect2(Vector2.ZERO, base_control.size))
+	_position_notebook_panel()
+
+
 func _position_notebook_panel() -> void:
 	if _notebook_panel == null or not is_instance_valid(_notebook_panel):
 		return
 	var base_control := EditorInterface.get_base_control()
 	if base_control == null:
 		return
-	var bounds := Rect2(Vector2.ZERO, base_control.size)
-	_notebook_panel.set_bounds(bounds)
 	if not _notebook_panel.visible:
 		return
+	var bounds := Rect2(Vector2.ZERO, base_control.size)
 	var ui_scale := _overlay_ui_scale()
 	var placement := KoharuDiagramPlacement.place(
 		_notebook_panel.size,
@@ -668,8 +676,6 @@ func _ensure_notebook_highlight(base_control: Control) -> KoharuAnchorHighlight:
 	base_control.add_child(highlight)
 	highlight.setup(_ui_theme(), _font_names(), _overlay_ui_scale())
 	_notebook_highlight = highlight
-	if _notebook_panel != null and is_instance_valid(_notebook_panel):
-		_notebook_panel.move_to_front()
 	return highlight
 
 
@@ -702,37 +708,45 @@ func _on_notebook_record_selected(record: Dictionary) -> void:
 	var plan := KoharuNotebookPlan.replay_plan(record, resolution, _notebook_copy)
 	if _notebook_panel != null and is_instance_valid(_notebook_panel):
 		_notebook_panel.show_detail(plan)
-		_position_notebook_panel()
-		_notebook_panel.move_to_front()
+		_layout_notebook_panel()
 	var status := str(plan.get("status", KoharuAnchorCollector.STATUS_STALE))
 	if status == KoharuAnchorCollector.STATUS_STALE:
 		return
-	var primary_value: Variant = plan.get("primary", {})
-	if not primary_value is Dictionary or (primary_value as Dictionary).is_empty():
+	var targets_value: Variant = plan.get("targets", [])
+	if not targets_value is Array or (targets_value as Array).is_empty():
 		return
 	var base_control := EditorInterface.get_base_control()
 	if base_control == null:
 		return
-	var result: Dictionary = await KoharuNotebookLocator.locate(anchor, primary_value as Dictionary, base_control)
-	if request_id != _notebook_request_id:
+	for target_value: Variant in (targets_value as Array):
+		if request_id != _notebook_request_id:
+			return
+		if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
+			return
+		if not target_value is Dictionary:
+			continue
+		var result: Dictionary = await KoharuNotebookLocator.locate(anchor, target_value as Dictionary, base_control)
+		if request_id != _notebook_request_id:
+			return
+		if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
+			return
+		if not bool(result.get("found", false)):
+			continue
+		var rect_value: Variant = result.get("rect", Rect2())
+		if not rect_value is Rect2:
+			continue
+		var rect := rect_value as Rect2
+		if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+			continue
+		var style := KoharuNotebookPlan.highlight_tag(record, status, bool(result.get("exact", false)), _notebook_copy)
+		if style.is_empty():
+			return
+		var highlight := _ensure_notebook_highlight(base_control)
+		if highlight == null:
+			return
+		highlight.show_at(rect, str(style.get("text", "")), bool(style.get("partial", false)))
+		highlight.move_to_front()
 		return
-	if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
-		return
-	if not bool(result.get("found", false)):
-		return
-	var rect_value: Variant = result.get("rect", Rect2())
-	if not rect_value is Rect2:
-		return
-	var rect := rect_value as Rect2
-	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
-		return
-	var highlight := _ensure_notebook_highlight(base_control)
-	if highlight == null:
-		return
-	var partial_style := status == KoharuAnchorCollector.STATUS_PARTIAL
-	var type_label := str(plan.get("anchor_type_label", ""))
-	var tag := _notebook_copy.format("tag_partial" if partial_style else "tag_located", {"type": type_label})
-	highlight.show_at(rect, tag, partial_style)
 
 
 func _toggle_diagram() -> void:
@@ -926,7 +940,7 @@ func _on_editor_resized() -> void:
 	_position_question_card()
 	_update_question_toast_bounds()
 	_position_notebook_entry()
-	_position_notebook_panel()
+	_layout_notebook_panel()
 	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
 		_notebook_highlight.hide_highlight()
 
@@ -1019,7 +1033,7 @@ func _apply_notebook_settings_live(theme: Variant, ui_scale: float) -> void:
 		if theme is KoharuTheme:
 			_notebook_panel.apply_theme(theme)
 		_notebook_panel.set_ui_scale(ui_scale)
-		_position_notebook_panel()
+		_layout_notebook_panel()
 	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
 		if theme is KoharuTheme:
 			_notebook_highlight.apply_theme(theme)

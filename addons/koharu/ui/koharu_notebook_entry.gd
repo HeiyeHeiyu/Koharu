@@ -16,8 +16,6 @@ const BASE_DOT_RADIUS := 3.0
 const BASE_DOT_GAP := 5.0
 const BASE_RADIUS := 9.0
 const BASE_OFFSET_Y := 6.0
-const BG_ALPHA := 1.0
-const HOVER_BG_ALPHA := 1.0
 const BORDER_ALPHA := 0.5
 const HOVER_BORDER_ALPHA := 0.75
 const TEXT_ALPHA := 0.82
@@ -55,7 +53,7 @@ func setup(
 	_copy = copy
 	_font = KoharuUiKit.handwriting_font(font_names)
 	_ui_scale = maxf(ui_scale, 0.1)
-	_label_text = copy.text("entry_label") if copy != null else ""
+	_label_text = copy.text("title") if copy != null else ""
 	_shortcut_label = shortcut_label
 	_style = StyleBoxFlat.new()
 	if not mouse_entered.is_connected(_on_mouse_entered):
@@ -185,7 +183,7 @@ func _apply_colors() -> void:
 	var accent := _theme.color(KoharuTheme.TOKEN_ACCENT)
 	var line := _theme.color(KoharuTheme.TOKEN_LINE)
 	var surface := _theme.color(KoharuTheme.TOKEN_SURFACE)
-	_style.bg_color = KoharuUiKit.with_alpha(surface, HOVER_BG_ALPHA if _hovered else BG_ALPHA)
+	_style.bg_color = KoharuUiKit.with_alpha(surface, 1.0)
 	_style.border_color = KoharuUiKit.with_alpha(accent, HOVER_BORDER_ALPHA) if _hovered else KoharuUiKit.with_alpha(line, BORDER_ALPHA)
 	queue_redraw()
 

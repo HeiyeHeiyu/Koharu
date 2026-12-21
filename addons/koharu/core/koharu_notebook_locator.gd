@@ -9,7 +9,7 @@ extends RefCounted
 ## - `scene_node` / `scene`：打开场景、选中并在场景树里取节点行矩形（退回场景树区域）；
 ## - `resource`：在文件系统面板里选中资源并取行矩形（退回文件系统区域）；
 ## - `region`：按控件路径 / 记录矩形 / 区域名取区域矩形。
-## 返回 `{ "found": bool, "rect": Rect2 }`；只定位到所在区域 dock 时仍返回该区域矩形（近似）。
+## 返回 `{ "found": bool, "exact": bool, "rect": Rect2 }`；`exact` 为 false 表示只定位到所在区域 dock。
 ## 不抢键盘焦点（脚本编辑传 `grab_focus = false`），不改记录、不弹窗；不在编辑器运行时一律返回未找到。
 
 const SETTLE_FRAMES := 8
@@ -17,10 +17,12 @@ const SCENE_SETTLE_FRAMES := 12
 const SCRIPT_SETTLE_FRAMES := 18
 const SYNC_SETTLE_FRAMES := 4
 const MIN_ROW_HEIGHT := 8.0
+const LINE_END_MARGIN := 4.0
+const MIN_LINE_HEIGHT := 16.0
 
 
 ## 重定位并返回高亮矩形（base control 本地坐标）；不在编辑器里 / 目标为空 / 找不到时
-## 返回 `{ "found": false, "rect": Rect2() }`。
+## 返回 `{ "found": false, "exact": false, "rect": Rect2() }`。
 static func locate(anchor: Dictionary, target: Dictionary, base_control: Control) -> Dictionary:
 	if not Engine.is_editor_hint() or base_control == null or not base_control.is_inside_tree():
 		return _not_found()
@@ -84,7 +86,7 @@ static func _locate_property(anchor: Dictionary, property: Dictionary, base_cont
 		return _as_fallback(base_control, fallback_rect)
 	var row_rect := _find_property_row_rect(inspector, property_path, base_control)
 	if row_rect.size.x > 0.0 and row_rect.size.y > 0.0:
-		return _result(base_control, row_rect)
+		return _result(base_control, row_rect, true)
 	return _as_fallback(base_control, _rect_in_base(inspector, base_control))
 
 
@@ -105,7 +107,7 @@ static func _locate_script_line(target: Dictionary, base_control: Control) -> Di
 	if script_editor == null:
 		return _not_found()
 	var current_script: Variant = script_editor.get_current_script()
-	if not current_script is Resource or not _same_path(str((current_script as Resource).resource_path), file):
+	if not current_script is Resource or not KoharuPathUtil.same_path(str((current_script as Resource).resource_path), file):
 		return _not_found()
 	var code_edit := _visible_code_edit(script_editor)
 	if code_edit == null:
@@ -119,7 +121,7 @@ static func _locate_script_line(target: Dictionary, base_control: Control) -> Di
 	if local_rect.size.x <= 0.0 or local_rect.size.y <= 0.0:
 		return _as_fallback(base_control, editor_rect)
 	var rect_in_base: Rect2 = base_control.get_global_transform().affine_inverse() * (code_edit.get_global_transform() * local_rect)
-	var result := _result(base_control, rect_in_base)
+	var result := _result(base_control, rect_in_base, true)
 	if result["found"]:
 		return result
 	return _as_fallback(base_control, editor_rect)
@@ -156,7 +158,7 @@ static func _locate_scene_node(target: Dictionary, base_control: Control) -> Dic
 			var area := tree.get_item_area_rect(item, 0, -1)
 			if area.size.x > 0.0 and area.size.y > 0.0:
 				var rect: Rect2 = base_control.get_global_transform().affine_inverse() * (tree.get_global_transform() * area)
-				var result := _result(base_control, rect)
+				var result := _result(base_control, rect, true)
 				if result["found"]:
 					return result
 	return _as_fallback(base_control, dock_rect)
@@ -181,7 +183,7 @@ static func _locate_resource(target: Dictionary, base_control: Control) -> Dicti
 			var area := tree.get_item_area_rect(item, 0, -1)
 			if area.size.x > 0.0 and area.size.y > 0.0:
 				var rect: Rect2 = base_control.get_global_transform().affine_inverse() * (tree.get_global_transform() * area)
-				var result := _result(base_control, rect)
+				var result := _result(base_control, rect, true)
 				if result["found"]:
 					return result
 	return _as_fallback(base_control, dock_rect)
@@ -206,7 +208,7 @@ static func _locate_region(target: Dictionary, base_control: Control) -> Diction
 			rect = _rect_in_base(region_control, base_control)
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return _not_found()
-	return _result(base_control, rect)
+	return _result(base_control, rect, false)
 
 
 # ---------------------------------------------------------------- editor navigation helpers
@@ -215,11 +217,11 @@ static func _open_scene_root(scene_file: String, base_control: Control) -> Node:
 	if scene_file.is_empty() or not _file_exists(scene_file):
 		return null
 	var root: Node = EditorInterface.get_edited_scene_root()
-	if root == null or not _same_path(str(root.scene_file_path), scene_file):
+	if root == null or not KoharuPathUtil.same_path(str(root.scene_file_path), scene_file):
 		EditorInterface.open_scene_from_path(scene_file)
 		await _wait(base_control, SCENE_SETTLE_FRAMES)
 		root = EditorInterface.get_edited_scene_root()
-	if root == null or not _same_path(str(root.scene_file_path), scene_file):
+	if root == null or not KoharuPathUtil.same_path(str(root.scene_file_path), scene_file):
 		return null
 	return root
 
@@ -255,8 +257,8 @@ static func _line_rect(code_edit: TextEdit, line_index: int) -> Rect2:
 	var line_text := code_edit.get_line(line_index)
 	var end := code_edit.get_rect_at_line_column(line_index, maxi(line_text.length(), 1))
 	var width := maxf(end.position.x + end.size.x - start.position.x, start.size.x)
-	width = minf(width, maxf(code_edit.size.x - start.position.x - 4.0, 1.0))
-	var height := maxf(start.size.y, 16.0)
+	width = minf(width, maxf(code_edit.size.x - start.position.x - LINE_END_MARGIN, 1.0))
+	var height := maxf(start.size.y, MIN_LINE_HEIGHT)
 	return Rect2(start.position, Vector2(maxf(width, 1.0), height))
 
 
@@ -439,23 +441,23 @@ static func _rect_in_base(control: Control, base_control: Control) -> Rect2:
 	return base_control.get_global_transform().affine_inverse() * control.get_global_rect()
 
 
-static func _result(base_control: Control, rect: Rect2) -> Dictionary:
+static func _result(base_control: Control, rect: Rect2, exact: bool) -> Dictionary:
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return _not_found()
 	var clipped := rect.intersection(Rect2(Vector2.ZERO, base_control.size))
 	if clipped.size.x <= 0.0 or clipped.size.y <= 0.0:
 		return _not_found()
-	return {"found": true, "rect": clipped}
+	return {"found": true, "exact": exact, "rect": clipped}
 
 
 static func _as_fallback(base_control: Control, fallback_rect: Rect2) -> Dictionary:
 	if fallback_rect.size.x <= 0.0 or fallback_rect.size.y <= 0.0:
 		return _not_found()
-	return _result(base_control, fallback_rect)
+	return _result(base_control, fallback_rect, false)
 
 
 static func _not_found() -> Dictionary:
-	return {"found": false, "rect": Rect2()}
+	return {"found": false, "exact": false, "rect": Rect2()}
 
 
 static func _wait(base_control: Control, frames: int) -> void:
@@ -479,19 +481,3 @@ static func _localize_file(file: String) -> String:
 		return file
 	var localized := ProjectSettings.localize_path(file)
 	return localized if localized.begins_with("res://") else file
-
-
-static func _same_path(a: String, b: String) -> bool:
-	if a == b:
-		return true
-	return _normalize_path(a) == _normalize_path(b)
-
-
-static func _normalize_path(path: String) -> String:
-	var normalized := path
-	if normalized.begins_with("res://"):
-		normalized = ProjectSettings.globalize_path(normalized)
-	normalized = normalized.simplify_path().replace("\\", "/")
-	if OS.get_name() == "Windows":
-		normalized = normalized.to_lower()
-	return normalized

@@ -64,8 +64,10 @@ func test_default_bindings_cover_all_actions_and_paths_are_koharu_prefixed() -> 
 		var events := KoharuDiagramKeys.default_events(action)
 		assert_eq(events.size(), 1, "%s has a default key" % action)
 		assert_true(events[0] is InputEventKey)
+	for action: String in ["toggle", "next", "replay", "collapse", "auto", "question"]:
 		assert_true(str(KoharuDiagramKeys.SHORTCUT_PATHS.get(action, "")).begins_with("koharu/"), "%s shortcut path uses koharu prefix" % action)
-	assert_eq(KoharuDiagramKeys.SHORTCUT_PATHS.size(), KoharuDiagramKeys.ACTIONS.size(), "each action registers one shortcut")
+	assert_eq(KoharuDiagramKeys.SHORTCUT_PATHS.size(), 6, "only legacy actions keep EditorSettings migration paths")
+	assert_false(KoharuDiagramKeys.SHORTCUT_PATHS.has("notebook"), "new v2 notebook action never touched legacy EditorSettings")
 
 
 func test_auto_play_shortcut_is_a_modified_combo_only_while_diagram_is_open() -> void:
@@ -129,4 +131,4 @@ func test_notebook_shortcut_is_ctrl_alt_n_and_works_whether_diagram_is_open() ->
 	assert_eq(_action(_key(KEY_N), false), "", "plain N must not be hijacked while typing")
 	assert_eq(_action(_key(KEY_N, true), false), "", "modified keys must match exactly")
 	assert_eq(KoharuDiagramKeys.default_binding("notebook"), {"keycode": KEY_N, "ctrl": true, "alt": true, "shift": false, "meta": false})
-	assert_eq(KoharuDiagramKeys.SHORTCUT_PATHS.get("notebook", ""), "koharu/notebook")
+	assert_false(KoharuDiagramKeys.SHORTCUT_PATHS.has("notebook"))

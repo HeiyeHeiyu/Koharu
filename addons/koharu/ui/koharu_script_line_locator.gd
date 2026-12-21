@@ -26,7 +26,7 @@ static func locate(anchor: Dictionary, editor_base: Control) -> Dictionary:
 	if script_editor == null:
 		return not_found
 	var current_script := script_editor.get_current_script()
-	if current_script == null or not _same_path(current_script.resource_path, file):
+	if current_script == null or not KoharuPathUtil.same_path(current_script.resource_path, file):
 		return not_found
 	var current_editor := script_editor.get_current_editor()
 	if current_editor == null:
@@ -53,20 +53,3 @@ static func locate(anchor: Dictionary, editor_base: Control) -> Dictionary:
 	if not base_bounds.intersects(rect_in_base):
 		return not_found
 	return {"found": true, "rect": rect_in_base, "editor_rect": editor_rect_in_base}
-
-
-## Logger 的 `file` 可能是 `res://` 路径或本机绝对路径；统一成可比的规范路径。
-static func _same_path(a: String, b: String) -> bool:
-	if a == b:
-		return true
-	return _normalize_path(a) == _normalize_path(b)
-
-
-static func _normalize_path(path: String) -> String:
-	var normalized := path
-	if normalized.begins_with("res://"):
-		normalized = ProjectSettings.globalize_path(normalized)
-	normalized = normalized.simplify_path().replace("\\", "/")
-	if OS.get_name() == "Windows":
-		normalized = normalized.to_lower()
-	return normalized

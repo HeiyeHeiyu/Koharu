@@ -31,8 +31,7 @@ const BASE_CLOSE_RADIUS := 10.0
 const BASE_LIST_GAP := 6.0
 const BASE_DETAIL_GAP := 4.0
 const BASE_LIST_MAX_HEIGHT := 260.0
-const MARGIN := 12.0
-const PANEL_BG_ALPHA := 1.0
+const MIN_LIST_HEIGHT := 40.0
 const CLOSE_BG_ALPHA := 0.05
 const CLOSE_HOVER_ALPHA := 0.14
 const CLOSE_PRESSED_ALPHA := 0.24
@@ -49,7 +48,7 @@ var _content_width: float = BASE_WIDTH
 var _row_nodes: Array[KoharuNotebookRow] = []
 var _row_ids: Array[String] = []
 var _selected_id: String = ""
-var _status_kind: String = "located"
+var _status_kind: String = KoharuAnchorCollector.STATUS_LOCATED
 
 var _style: StyleBoxFlat
 var _close_normal_style: StyleBoxFlat
@@ -140,7 +139,7 @@ func close() -> void:
 ## 显示点击记录后的回放计划文案：状态标签、锚点摘要与问句（stale 时标签就是「原位置已变化」）。
 func show_detail(plan: Dictionary) -> void:
 	_selected_id = str(plan.get("id", ""))
-	_status_kind = str(plan.get("status", "located"))
+	_status_kind = str(plan.get("status", KoharuAnchorCollector.STATUS_LOCATED))
 	_status_label.text = str(plan.get("status_label", ""))
 	_summary_label.text = str(plan.get("summary", ""))
 	_question_label.text = str(plan.get("question_text", ""))
@@ -332,7 +331,7 @@ func _apply_colors() -> void:
 	var surface := _theme.color(KoharuTheme.TOKEN_SURFACE)
 	var accent := _theme.color(KoharuTheme.TOKEN_ACCENT)
 
-	_style.bg_color = KoharuUiKit.with_alpha(surface, PANEL_BG_ALPHA)
+	_style.bg_color = KoharuUiKit.with_alpha(surface, 1.0)
 	_style.border_color = line
 	_close_normal_style.bg_color = KoharuUiKit.with_alpha(ink, CLOSE_BG_ALPHA)
 	_close_normal_style.border_color = line
@@ -359,9 +358,9 @@ func _apply_status_color() -> void:
 		return
 	var token := KoharuTheme.TOKEN_ACCENT
 	match _status_kind:
-		"partial":
+		KoharuAnchorCollector.STATUS_PARTIAL:
 			token = KoharuTheme.TOKEN_WARN
-		"stale":
+		KoharuAnchorCollector.STATUS_STALE:
 			token = KoharuTheme.TOKEN_ERROR
 	_status_label.add_theme_color_override("font_color", _theme.color(token))
 
@@ -376,7 +375,7 @@ func _clear_rows() -> void:
 
 
 func _clear_detail() -> void:
-	_status_kind = "located"
+	_status_kind = KoharuAnchorCollector.STATUS_LOCATED
 	_status_label.text = ""
 	_summary_label.text = ""
 	_question_label.text = ""
@@ -411,8 +410,8 @@ func _update_scroll_height() -> void:
 	var overhead := maxf(full_height - natural, 0.0)
 	var cap := BASE_LIST_MAX_HEIGHT * _ui_scale
 	if _bounds.size.y > 0.0:
-		var margin := MARGIN * _ui_scale
-		cap = minf(cap, maxf(_bounds.size.y - 2.0 * margin - overhead, 40.0 * _ui_scale))
+		var margin := KoharuDiagramPlacement.MARGIN * _ui_scale
+		cap = minf(cap, maxf(_bounds.size.y - 2.0 * margin - overhead, MIN_LIST_HEIGHT * _ui_scale))
 	_scroll.custom_minimum_size.y = minf(natural, cap)
 
 

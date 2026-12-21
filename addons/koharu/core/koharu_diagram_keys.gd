@@ -31,7 +31,6 @@ const SHORTCUT_PATHS := {
 	ACTION_COLLAPSE: "koharu/collapse",
 	ACTION_AUTO: "koharu/toggle_auto",
 	ACTION_QUESTION: "koharu/question_mode",
-	ACTION_NOTEBOOK: "koharu/notebook",
 }
 
 ## 默认键位（按键 + 修饰键）。
