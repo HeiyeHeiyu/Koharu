@@ -93,6 +93,7 @@ func test_defaults_cover_visibility_theme_overlay_cooldown_and_shortcuts() -> vo
 	assert_eq(_settings.shortcut_label("collapse"), "Escape")
 	assert_eq(_settings.shortcut_label("auto"), "Ctrl+Alt+P")
 	assert_eq(_settings.shortcut_label("question"), "Ctrl+Alt+Q")
+	assert_eq(_settings.shortcut_label("notebook"), "Ctrl+Alt+N")
 	assert_false(_settings.shortcut_is_disabled("toggle"))
 	assert_false(_settings.shortcut_is_disabled("question"))
 

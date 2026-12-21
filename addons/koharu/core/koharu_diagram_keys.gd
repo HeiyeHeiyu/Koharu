@@ -2,10 +2,11 @@
 class_name KoharuDiagramKeys
 extends RefCounted
 
-## 小春快捷键路由（纯逻辑）：把输入事件映射成图示 / 疑问模式动作，插件只负责执行。
+## 小春快捷键路由（纯逻辑）：把输入事件映射成图示 / 疑问模式 / 小本子动作，插件只负责执行。
 ## 默认键位（在「小春设置」窗口里录制修改；[constant SHORTCUT_PATHS] 是旧版编辑器设置注册路径，仅用于迁移）：
 ## - 展开/收起切换：Ctrl+Alt+K（不开图时也不抢普通打字键）
 ## - 进入疑问模式：Ctrl+Alt+Q（带修饰键组合，不依赖当前是否开着图示）
+## - 打开/收起小本子：Ctrl+Alt+N（带修饰键组合，不依赖当前是否开着图示）
 ## - 自动播放/暂停：Ctrl+Alt+P（带修饰键组合，不抢普通打字键）
 ## - 图示展开时：空格 = 下一拍，R = 重播，Esc = 收起
 
@@ -15,11 +16,12 @@ const ACTION_REPLAY := "replay"
 const ACTION_COLLAPSE := "collapse"
 const ACTION_AUTO := "auto"
 const ACTION_QUESTION := "question"
+const ACTION_NOTEBOOK := "notebook"
 const ACTION_NONE := ""
 
-## 判定顺序：toggle / question 开图与否都生效；其余动作只在图示展开时生效。
-const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO, ACTION_QUESTION]
-const ALWAYS_ACTIVE_ACTIONS := [ACTION_TOGGLE, ACTION_QUESTION]
+## 判定顺序：toggle / question / notebook 开图与否都生效；其余动作只在图示展开时生效。
+const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO, ACTION_QUESTION, ACTION_NOTEBOOK]
+const ALWAYS_ACTIVE_ACTIONS := [ACTION_TOGGLE, ACTION_QUESTION, ACTION_NOTEBOOK]
 
 ## 旧版在编辑器设置（快捷键页）里注册的路径；现在只用于从旧版迁移快捷键绑定并清理旧注册。
 const SHORTCUT_PATHS := {
@@ -29,6 +31,7 @@ const SHORTCUT_PATHS := {
 	ACTION_COLLAPSE: "koharu/collapse",
 	ACTION_AUTO: "koharu/toggle_auto",
 	ACTION_QUESTION: "koharu/question_mode",
+	ACTION_NOTEBOOK: "koharu/notebook",
 }
 
 ## 默认键位（按键 + 修饰键）。
@@ -39,6 +42,7 @@ const DEFAULT_KEY_BINDINGS := {
 	ACTION_COLLAPSE: {"keycode": KEY_ESCAPE, "ctrl": false, "alt": false, "shift": false},
 	ACTION_AUTO: {"keycode": KEY_P, "ctrl": true, "alt": true, "shift": false},
 	ACTION_QUESTION: {"keycode": KEY_Q, "ctrl": true, "alt": true, "shift": false},
+	ACTION_NOTEBOOK: {"keycode": KEY_N, "ctrl": true, "alt": true, "shift": false},
 }
 
 

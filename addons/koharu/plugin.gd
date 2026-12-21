@@ -22,8 +22,13 @@ extends EditorPlugin
 ##   见 [KoharuGodotAnchorCollector] / [KoharuAnchorCollector]，自动带 `anchor_type`），
 ##   成功后出现底部轻提示「这个我记下来了，回头一起看。」；取消 / 保存失败不留半条记录。
 ##   疑问模式与轻提示是用户主动动作，不依赖出场预算，也不受小春显示 / 隐藏影响。
-## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示、疑问模式覆盖层 / 问句卡 / 轻提示与角落控件、
-## 断开设置监听，不留残留（设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
+## - 小本子：小春旁可忽略的入口（或快捷键，默认 Ctrl+Alt+N，可在「小春设置」里改）打开非模态列表：
+##   列出当前项目的疑问 / 记忆锚点（时间倒序），点一条逐字段重校验（[KoharuAnchorCollector.revalidate]）
+##   并在编辑器里重定位 + 呼吸高亮（[KoharuNotebookLocator] / [KoharuAnchorHighlight]）：
+##   located / partial 用强调色 + 形状 + 文字标签，stale 显示锚点摘要 + 问句并提示「原位置已变化」；
+##   无节拍记录显示锚点摘要 + 问句；不抢焦点、不弹模态（节拍回放留给 #25）。
+## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示、疑问模式覆盖层 / 问句卡 / 轻提示、小本子入口 /
+## 列表 / 高亮与角落控件、断开设置监听，不留残留（设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -54,6 +59,12 @@ var _anchor_collector: KoharuGodotAnchorCollector
 var _question_anchor: Dictionary = {}
 var _question_selection: Rect2 = Rect2()
 
+var _notebook_copy: KoharuNotebookCopy
+var _notebook_entry: KoharuNotebookEntry
+var _notebook_panel: KoharuNotebookPanel
+var _notebook_highlight: KoharuAnchorHighlight
+var _notebook_request_id: int = 0
+
 
 func _enter_tree() -> void:
 	_settings = EditorInterface.get_editor_settings()
@@ -63,6 +74,7 @@ func _enter_tree() -> void:
 	_diagram_builder = KoharuDiagramBuilder.new()
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
 	_question_copy = KoharuQuestionCopy.new()
+	_notebook_copy = KoharuNotebookCopy.new()
 	_anchor_collector = KoharuGodotAnchorCollector.new()
 	_config = KoharuSettings.new(_editor_data_dir())
 	_config.migrate_from_editor_settings(_settings)
@@ -85,6 +97,7 @@ func _exit_tree() -> void:
 	_free_settings_panel()
 	_close_question_mode()
 	_unmount_question_toast()
+	_close_notebook()
 	_settings = null
 	_unmount_diagram()
 	var base_control := EditorInterface.get_base_control()
@@ -94,6 +107,7 @@ func _exit_tree() -> void:
 	_diagram_builder = null
 	_notes_store = null
 	_question_copy = null
+	_notebook_copy = null
 	_anchor_collector = null
 	_config = null
 	_last_anchor = {}
@@ -158,9 +172,11 @@ func _mount_corner() -> void:
 	base_control.add_child(_corner)
 	_corner.setup(_pack, derive_theme(_settings, _pack.theme_token_overrides), _font_names(), _overlay_ui_scale())
 	_corner.set_hidden(not _config.is_character_visible())
+	_mount_notebook_entry(base_control)
 
 
 func _unmount_corner() -> void:
+	_unmount_notebook_entry()
 	if _corner != null:
 		if is_instance_valid(_corner):
 			var parent := _corner.get_parent()
@@ -259,11 +275,19 @@ func _input(event: InputEvent) -> void:
 			_close_question_mode()
 			get_viewport().set_input_as_handled()
 		return
+	# 小本子打开时 Esc 先收起它（不抢其它快捷键；图示收起留到下一次 Esc）。
+	if _notebook_panel_visible() and _is_plain_escape(event as InputEventKey):
+		_close_notebook()
+		get_viewport().set_input_as_handled()
+		return
 	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
 	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
 	match action:
 		KoharuDiagramKeys.ACTION_QUESTION:
 			if _start_question_mode():
+				get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_NOTEBOOK:
+			if _toggle_notebook():
 				get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_TOGGLE:
 			if _last_anchor.is_empty():
@@ -303,9 +327,8 @@ func _question_card_active() -> bool:
 	return _question_card != null and is_instance_valid(_question_card) and _question_card.visible
 
 
-func _question_theme() -> KoharuTheme:
+func _ui_theme() -> KoharuTheme:
 	return derive_theme(_settings, _pack.theme_token_overrides if _pack != null else {})
-
 
 ## 进入疑问模式：在编辑器 base control 最上层临时挂全窗口透明覆盖层（只在选区手势期间存在）。
 ## 用户主动动作：小春被隐藏时也能进入。
@@ -317,6 +340,7 @@ func _start_question_mode() -> bool:
 	var base_control := EditorInterface.get_base_control()
 	if base_control == null:
 		return false
+	_close_notebook()
 	_unmount_question_overlay()
 	_unmount_question_card()
 	_question_anchor = {}
@@ -324,7 +348,7 @@ func _start_question_mode() -> bool:
 	var overlay := KoharuQuestionOverlay.new()
 	overlay.name = "KoharuQuestionOverlay"
 	base_control.add_child(overlay)
-	overlay.setup(_question_theme(), _overlay_ui_scale())
+	overlay.setup(_ui_theme(), _overlay_ui_scale())
 	overlay.selection_made.connect(_on_question_selection_made)
 	_question_overlay = overlay
 	return true
@@ -361,7 +385,7 @@ func _show_question_card(base_control: Control) -> void:
 	var card := KoharuQuestionCard.new()
 	card.name = "KoharuQuestionCard"
 	base_control.add_child(card)
-	card.setup(_question_theme(), _question_copy, _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
+	card.setup(_ui_theme(), _question_copy, _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
 	card.submitted.connect(_on_question_submitted)
 	card.cancelled.connect(_close_question_mode)
 	_question_card = card
@@ -466,7 +490,7 @@ func _show_question_toast() -> void:
 		_question_toast = KoharuQuestionToast.new()
 		_question_toast.name = "KoharuQuestionToast"
 		base_control.add_child(_question_toast)
-		_question_toast.setup(_question_theme(), _font_names(), _overlay_ui_scale())
+		_question_toast.setup(_ui_theme(), _font_names(), _overlay_ui_scale())
 	_question_toast.show_message(_question_copy.saved_toast(), Rect2(Vector2.ZERO, base_control.size))
 	_question_toast.move_to_front()
 
@@ -489,6 +513,226 @@ func _unmount_question_toast() -> void:
 			parent.remove_child(_question_toast)
 		_question_toast.queue_free()
 	_question_toast = null
+
+
+# ---------------------------------------------------------------- notebook
+
+func _notebook_panel_visible() -> bool:
+	return _notebook_panel != null and is_instance_valid(_notebook_panel) and _notebook_panel.visible
+
+
+func _notebook_shortcut_label() -> String:
+	if _config == null:
+		return ""
+	return _config.shortcut_label(KoharuDiagramKeys.ACTION_NOTEBOOK)
+
+
+func _mount_notebook_entry(base_control: Control) -> void:
+	if _notebook_entry != null and is_instance_valid(_notebook_entry):
+		return
+	if _notebook_copy == null or base_control == null:
+		return
+	_notebook_entry = KoharuNotebookEntry.new()
+	_notebook_entry.name = "KoharuNotebookEntry"
+	base_control.add_child(_notebook_entry)
+	_notebook_entry.setup(_ui_theme(), _notebook_copy, _font_names(), _overlay_ui_scale(), _notebook_shortcut_label())
+	_notebook_entry.pressed.connect(_on_notebook_entry_pressed)
+	_sync_notebook_entry()
+	call_deferred("_position_notebook_entry")
+
+
+func _unmount_notebook_entry() -> void:
+	if _notebook_entry == null:
+		return
+	if is_instance_valid(_notebook_entry):
+		if _notebook_entry.pressed.is_connected(_on_notebook_entry_pressed):
+			_notebook_entry.pressed.disconnect(_on_notebook_entry_pressed)
+		var parent := _notebook_entry.get_parent()
+		if parent != null:
+			parent.remove_child(_notebook_entry)
+		_notebook_entry.queue_free()
+	_notebook_entry = null
+
+
+func _on_notebook_entry_pressed() -> void:
+	if _question_card_active() or _question_overlay_active():
+		return
+	_toggle_notebook()
+
+
+## 同步入口的快捷键提示、随「显示小春」的显隐与位置（主题 / 缩放由设置刷新路径另加）。
+func _sync_notebook_entry() -> void:
+	if _notebook_entry == null or not is_instance_valid(_notebook_entry):
+		return
+	if _notebook_copy != null:
+		_notebook_entry.set_shortcut_label(_notebook_shortcut_label())
+	_notebook_entry.set_hidden(_config == null or not _config.is_character_visible())
+	_position_notebook_entry()
+
+
+func _position_notebook_entry() -> void:
+	if _notebook_entry == null or not is_instance_valid(_notebook_entry):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var corner_rect := _corner_rect_in_base(base_control)
+	if corner_rect.size.x <= 0.0 or corner_rect.size.y <= 0.0:
+		return
+	_notebook_entry.place(corner_rect, Rect2(Vector2.ZERO, base_control.size))
+
+
+## 打开 / 收起小本子；返回是否成功切换（快捷键据此决定是否消费按键）。
+func _toggle_notebook() -> bool:
+	if _notebook_panel_visible():
+		_close_notebook()
+		return true
+	return _open_notebook()
+
+
+## 打开小本子：重新从存档层按当前项目读列表（时间倒序），挂非模态列表（不抢焦点、不弹模态）。
+func _open_notebook() -> bool:
+	if _notes_store == null or _notebook_copy == null:
+		return false
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return false
+	_close_notebook()
+	var panel := KoharuNotebookPanel.new()
+	panel.name = "KoharuNotebookPanel"
+	base_control.add_child(panel)
+	panel.setup(_ui_theme(), _notebook_copy, _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
+	panel.set_bounds(Rect2(Vector2.ZERO, base_control.size))
+	panel.record_selected.connect(_on_notebook_record_selected)
+	panel.close_requested.connect(_close_notebook)
+	_notebook_panel = panel
+	_notebook_request_id += 1
+	var records: Array[Dictionary] = _notes_store.list_by_project(KoharuNotesStore.project_context())
+	panel.open(KoharuNotebookPlan.build_list(records, _notebook_copy))
+	_position_notebook_panel()
+	panel.move_to_front()
+	return true
+
+
+func _close_notebook() -> void:
+	_notebook_request_id += 1
+	_unmount_notebook_panel()
+	_unmount_notebook_highlight()
+
+
+func _unmount_notebook_panel() -> void:
+	if _notebook_panel == null:
+		return
+	if is_instance_valid(_notebook_panel):
+		if _notebook_panel.visible:
+			_notebook_panel.close()
+		if _notebook_panel.record_selected.is_connected(_on_notebook_record_selected):
+			_notebook_panel.record_selected.disconnect(_on_notebook_record_selected)
+		if _notebook_panel.close_requested.is_connected(_close_notebook):
+			_notebook_panel.close_requested.disconnect(_close_notebook)
+		var parent := _notebook_panel.get_parent()
+		if parent != null:
+			parent.remove_child(_notebook_panel)
+		_notebook_panel.queue_free()
+	_notebook_panel = null
+
+
+func _position_notebook_panel() -> void:
+	if _notebook_panel == null or not is_instance_valid(_notebook_panel):
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var bounds := Rect2(Vector2.ZERO, base_control.size)
+	_notebook_panel.set_bounds(bounds)
+	if not _notebook_panel.visible:
+		return
+	var ui_scale := _overlay_ui_scale()
+	var placement := KoharuDiagramPlacement.place(
+		_notebook_panel.size,
+		false,
+		Rect2(),
+		_corner_rect_in_base(base_control),
+		bounds,
+		KoharuDiagramPlacement.GAP * ui_scale,
+		KoharuDiagramPlacement.MARGIN * ui_scale)
+	var rect: Rect2 = placement["rect"]
+	_notebook_panel.position = rect.position
+
+
+func _ensure_notebook_highlight(base_control: Control) -> KoharuAnchorHighlight:
+	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
+		return _notebook_highlight
+	var highlight := KoharuAnchorHighlight.new()
+	highlight.name = "KoharuAnchorHighlight"
+	base_control.add_child(highlight)
+	highlight.setup(_ui_theme(), _font_names(), _overlay_ui_scale())
+	_notebook_highlight = highlight
+	if _notebook_panel != null and is_instance_valid(_notebook_panel):
+		_notebook_panel.move_to_front()
+	return highlight
+
+
+func _unmount_notebook_highlight() -> void:
+	if _notebook_highlight == null:
+		return
+	if is_instance_valid(_notebook_highlight):
+		_notebook_highlight.hide_highlight()
+		var parent := _notebook_highlight.get_parent()
+		if parent != null:
+			parent.remove_child(_notebook_highlight)
+		_notebook_highlight.queue_free()
+	_notebook_highlight = null
+
+
+## 点击小本子里的一条：逐字段重校验 → 详情区显示状态 / 摘要 / 问句 → 编辑器重定位 → 呼吸高亮。
+## 异步等待编辑器落点期间若列表已收起或又点了别的记录，本次结果直接丢弃，避免高亮错位。
+func _on_notebook_record_selected(record: Dictionary) -> void:
+	_notebook_request_id += 1
+	var request_id := _notebook_request_id
+	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
+		_notebook_highlight.hide_highlight()
+	if _notebook_copy == null:
+		return
+	var anchor_value: Variant = record.get("anchor", {})
+	var anchor: Dictionary = anchor_value if anchor_value is Dictionary else {}
+	var resolution: Dictionary = {}
+	if _anchor_collector != null:
+		resolution = _anchor_collector.revalidate(anchor)
+	var plan := KoharuNotebookPlan.replay_plan(record, resolution, _notebook_copy)
+	if _notebook_panel != null and is_instance_valid(_notebook_panel):
+		_notebook_panel.show_detail(plan)
+		_position_notebook_panel()
+		_notebook_panel.move_to_front()
+	var status := str(plan.get("status", KoharuAnchorCollector.STATUS_STALE))
+	if status == KoharuAnchorCollector.STATUS_STALE:
+		return
+	var primary_value: Variant = plan.get("primary", {})
+	if not primary_value is Dictionary or (primary_value as Dictionary).is_empty():
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var result: Dictionary = await KoharuNotebookLocator.locate(anchor, primary_value as Dictionary, base_control)
+	if request_id != _notebook_request_id:
+		return
+	if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
+		return
+	if not bool(result.get("found", false)):
+		return
+	var rect_value: Variant = result.get("rect", Rect2())
+	if not rect_value is Rect2:
+		return
+	var rect := rect_value as Rect2
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var highlight := _ensure_notebook_highlight(base_control)
+	if highlight == null:
+		return
+	var partial_style := status == KoharuAnchorCollector.STATUS_PARTIAL
+	var type_label := str(plan.get("anchor_type_label", ""))
+	var tag := _notebook_copy.format("tag_partial" if partial_style else "tag_located", {"type": type_label})
+	highlight.show_at(rect, tag, partial_style)
 
 
 func _toggle_diagram() -> void:
@@ -681,6 +925,10 @@ func _on_editor_resized() -> void:
 		_position_diagram()
 	_position_question_card()
 	_update_question_toast_bounds()
+	_position_notebook_entry()
+	_position_notebook_panel()
+	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
+		_notebook_highlight.hide_highlight()
 
 
 func _unmount_diagram() -> void:
@@ -725,6 +973,7 @@ func _apply_settings_live(theme: Variant) -> void:
 	var character_visible := _config.is_character_visible()
 	var ui_scale := _overlay_ui_scale()
 	_apply_question_settings_live(theme, ui_scale)
+	_apply_notebook_settings_live(theme, ui_scale)
 	if _pack == null or _corner == null or not is_instance_valid(_corner):
 		return
 	if theme is KoharuTheme:
@@ -757,6 +1006,24 @@ func _apply_question_settings_live(theme: Variant, ui_scale: float) -> void:
 			_question_toast.apply_theme(theme)
 		_question_toast.set_ui_scale(ui_scale)
 	_update_question_toast_bounds()
+
+
+## 小本子界面跟随设置：入口、列表面板与呼吸高亮即时应用主题 / 缩放；入口显隐跟随「显示小春」。
+func _apply_notebook_settings_live(theme: Variant, ui_scale: float) -> void:
+	if _notebook_entry != null and is_instance_valid(_notebook_entry):
+		if theme is KoharuTheme:
+			_notebook_entry.apply_theme(theme)
+		_notebook_entry.set_ui_scale(ui_scale)
+		_sync_notebook_entry()
+	if _notebook_panel != null and is_instance_valid(_notebook_panel):
+		if theme is KoharuTheme:
+			_notebook_panel.apply_theme(theme)
+		_notebook_panel.set_ui_scale(ui_scale)
+		_position_notebook_panel()
+	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
+		if theme is KoharuTheme:
+			_notebook_highlight.apply_theme(theme)
+		_notebook_highlight.set_ui_scale(ui_scale)
 
 
 func _open_settings_panel() -> void:

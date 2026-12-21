@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "title": "小本子",
+  "entry_label": "小本子",
+  "entry_tooltip": "打开或收起小本子（{shortcut}）",
+  "entry_tooltip_no_shortcut": "打开或收起小本子",
+  "close_label": "收起",
+  "empty_text": "这个项目里还没有记下的疑问。",
+  "hint_text": "Esc 收起",
+  "caption_summary": "锚点摘要",
+  "caption_question": "问句",
+  "status_located": "已找到原位置",
+  "status_partial": "只找到附近",
+  "status_stale": "原位置已变化",
+  "no_question": "当时没写问句，只记下了这个位置。",
+  "summary_limit": 64,
+  "ellipsis": "…",
+  "meta_template": "{record_type} · {anchor_type} · {time}",
+  "time_format": "{date} {time}",
+  "tag_located": "疑问在这里 · {type}",
+  "tag_partial": "只找到附近 · {type}",
+  "type_labels": {
+    "inspector": "检查器",
+    "script": "脚本",
+    "scene_tree": "场景树",
+    "resource": "资源",
+    "error": "报错",
+    "viewport": "视口",
+    "other": "其他"
+  },
+  "record_type_labels": {
+    "question": "疑问",
+    "memory_anchor": "记忆锚点"
+  },
+  "region_labels": {
+    "inspector": "检查器",
+    "scene_tree": "场景树",
+    "script_editor": "脚本编辑器",
+    "filesystem": "文件系统",
+    "viewport_2d": "2D 视口",
+    "viewport_3d": "3D 视口",
+    "unknown": "编辑器区域"
+  },
+  "summary_templates": {
+    "inspector": "检查器 · {object} 的 {property}",
+    "inspector_no_object": "检查器 · {property}",
+    "script": "脚本 · {file} 第 {line} 行",
+    "scene_node": "场景树 · {scene_file} 的 {node_path}",
+    "resource": "资源 · {resource_path}（{type}）",
+    "resource_untyped": "资源 · {resource_path}",
+    "error": "报错 · {message}",
+    "error_located": "报错 · {file} 第 {line} 行：{message}",
+    "region": "区域 · {region}",
+    "scene": "场景 · {scene_file}",
+    "fallback": "未记录具体位置"
+  }
+}

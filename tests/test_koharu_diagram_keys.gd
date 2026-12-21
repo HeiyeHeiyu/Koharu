@@ -59,7 +59,7 @@ func test_toggle_ignores_echo_and_key_release() -> void:
 
 
 func test_default_bindings_cover_all_actions_and_paths_are_koharu_prefixed() -> void:
-	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto", "question"])
+	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto", "question", "notebook"])
 	for action: String in KoharuDiagramKeys.ACTIONS:
 		var events := KoharuDiagramKeys.default_events(action)
 		assert_eq(events.size(), 1, "%s has a default key" % action)
@@ -120,3 +120,13 @@ func test_question_shortcut_is_ctrl_alt_q_and_works_whether_diagram_is_open() ->
 	assert_eq(_action(_key(KEY_Q), false), "", "plain Q must not be hijacked while typing")
 	assert_eq(_action(_key(KEY_Q, true), false), "", "modified keys must match exactly")
 	assert_eq(KoharuDiagramKeys.default_binding("question"), {"keycode": KEY_Q, "ctrl": true, "alt": true, "shift": false, "meta": false})
+
+
+func test_notebook_shortcut_is_ctrl_alt_n_and_works_whether_diagram_is_open() -> void:
+	var combo := _key(KEY_N, true, true)
+	assert_eq(_action(combo, false), "notebook")
+	assert_eq(_action(combo, true), "notebook")
+	assert_eq(_action(_key(KEY_N), false), "", "plain N must not be hijacked while typing")
+	assert_eq(_action(_key(KEY_N, true), false), "", "modified keys must match exactly")
+	assert_eq(KoharuDiagramKeys.default_binding("notebook"), {"keycode": KEY_N, "ctrl": true, "alt": true, "shift": false, "meta": false})
+	assert_eq(KoharuDiagramKeys.SHORTCUT_PATHS.get("notebook", ""), "koharu/notebook")

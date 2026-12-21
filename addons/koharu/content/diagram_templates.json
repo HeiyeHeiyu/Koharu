@@ -6,7 +6,8 @@
     "replay": "重播",
     "collapse": "收起",
     "auto": "自动播放",
-    "question": "疑问模式"
+    "question": "疑问模式",
+    "notebook": "小本子"
   },
   "overlay_sizes": {
     "follow": "跟随编辑器",
