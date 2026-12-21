@@ -26,9 +26,11 @@ extends EditorPlugin
 ##   列出当前项目的疑问 / 记忆锚点（时间倒序），点一条逐字段重校验（[KoharuAnchorCollector.revalidate]）
 ##   并在编辑器里重定位 + 呼吸高亮（[KoharuNotebookLocator] / [KoharuAnchorHighlight]）：
 ##   located / partial 用强调色 + 形状 + 文字标签，stale 显示锚点摘要 + 问句并提示「原位置已变化」；
-##   无节拍记录显示锚点摘要 + 问句；不抢焦点、不弹模态（节拍回放留给 #25）。
+##   带 `beats` 的记录（含 v1 旧记录）只读回放保存的节拍快照（[KoharuDiagramView.set_read_only]，
+##   逐拍 / 自动播放末拍自停 / 重播 / 收起，不显示「记下」也不写记录；收起时角落沿用 v1 收起句）；
+##   无节拍记录显示锚点摘要 + 问句；不抢焦点、不弹模态。
 ## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示、疑问模式覆盖层 / 问句卡 / 轻提示、小本子入口 /
-## 列表 / 高亮与角落控件、断开设置监听，不留残留（设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
+## 列表 / 高亮 / 回放与角落控件、断开设置监听，不留残留（设置保存在本地 `koharu/settings.cfg`，重新启用恢复）。
 
 const EDITOR_BASE_KEY := "interface/theme/base_color"
 const EDITOR_ACCENT_KEY := "interface/theme/accent_color"
@@ -64,6 +66,8 @@ var _notebook_entry: KoharuNotebookEntry
 var _notebook_panel: KoharuNotebookPanel
 var _notebook_highlight: KoharuAnchorHighlight
 var _notebook_request_id: int = 0
+var _replay_diagram: KoharuDiagramView
+var _replay_anchor_rect: Rect2 = Rect2()
 
 
 func _enter_tree() -> void:
@@ -98,6 +102,7 @@ func _exit_tree() -> void:
 	_close_question_mode()
 	_unmount_question_toast()
 	_close_notebook()
+	_unmount_replay_diagram()
 	_settings = null
 	_unmount_diagram()
 	var base_control := EditorInterface.get_base_control()
@@ -275,12 +280,17 @@ func _input(event: InputEvent) -> void:
 			_close_question_mode()
 			get_viewport().set_input_as_handled()
 		return
-	# 小本子打开时 Esc 先收起它（不抢其它快捷键；图示收起留到下一次 Esc）。
+	# 回放图示打开时 Esc 先收起回放（保留小本子列表与详情）；下一次 Esc 收起小本子。
+	if _replay_diagram_visible() and _is_plain_escape(event as InputEventKey):
+		_collapse_replay()
+		get_viewport().set_input_as_handled()
+		return
+	# 小本子打开时 Esc 收起它（连同回放）。
 	if _notebook_panel_visible() and _is_plain_escape(event as InputEventKey):
 		_close_notebook()
 		get_viewport().set_input_as_handled()
 		return
-	var diagram_open := _diagram != null and is_instance_valid(_diagram) and _diagram.visible
+	var diagram_open := _active_diagram_view() != null
 	var action := KoharuDiagramKeys.action_for_bindings(event, diagram_open, _diagram_bindings())
 	match action:
 		KoharuDiagramKeys.ACTION_QUESTION:
@@ -295,16 +305,22 @@ func _input(event: InputEvent) -> void:
 			_toggle_diagram()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_NEXT:
-			_diagram.next_beat()
+			var active := _active_diagram_view()
+			if active != null:
+				active.next_beat()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_REPLAY:
-			_diagram.replay()
+			var active := _active_diagram_view()
+			if active != null:
+				active.replay()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_AUTO:
-			_diagram.toggle_auto()
+			var active := _active_diagram_view()
+			if active != null:
+				active.toggle_auto()
 			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_COLLAPSE:
-			_collapse_diagram()
+			_collapse_active_diagram()
 			get_viewport().set_input_as_handled()
 
 
@@ -615,6 +631,7 @@ func _open_notebook() -> bool:
 
 func _close_notebook() -> void:
 	_notebook_request_id += 1
+	_close_replay()
 	_unmount_notebook_panel()
 	_unmount_notebook_highlight()
 
@@ -691,11 +708,14 @@ func _unmount_notebook_highlight() -> void:
 	_notebook_highlight = null
 
 
-## 点击小本子里的一条：逐字段重校验 → 详情区显示状态 / 摘要 / 问句 → 编辑器重定位 → 呼吸高亮。
+## 点击小本子里的一条：逐字段重校验 → 详情区显示状态 / 摘要 / 问句 → 编辑器重定位 → 呼吸高亮；
+## 原位置已变化（stale）时只降级显示摘要 + 问句，不定位、不高亮、不回放；
+## 其余状态且记录带节拍快照时，额外打开只读节拍回放（不新建图示、不写记录）。
 ## 异步等待编辑器落点期间若列表已收起或又点了别的记录，本次结果直接丢弃，避免高亮错位。
 func _on_notebook_record_selected(record: Dictionary) -> void:
 	_notebook_request_id += 1
 	var request_id := _notebook_request_id
+	_close_replay()
 	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
 		_notebook_highlight.hide_highlight()
 	if _notebook_copy == null:
@@ -712,47 +732,188 @@ func _on_notebook_record_selected(record: Dictionary) -> void:
 	var status := str(plan.get("status", KoharuAnchorCollector.STATUS_STALE))
 	if status == KoharuAnchorCollector.STATUS_STALE:
 		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var located_rect := Rect2()
 	var targets_value: Variant = plan.get("targets", [])
-	if not targets_value is Array or (targets_value as Array).is_empty():
+	if targets_value is Array:
+		for target_value: Variant in (targets_value as Array):
+			if request_id != _notebook_request_id:
+				return
+			if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
+				return
+			if not target_value is Dictionary:
+				continue
+			var result: Dictionary = await KoharuNotebookLocator.locate(anchor, target_value as Dictionary, base_control)
+			if request_id != _notebook_request_id:
+				return
+			if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
+				return
+			if not bool(result.get("found", false)):
+				continue
+			var rect_value: Variant = result.get("rect", Rect2())
+			if not rect_value is Rect2:
+				continue
+			var rect := rect_value as Rect2
+			if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+				continue
+			var style := KoharuNotebookPlan.highlight_tag(record, status, bool(result.get("exact", false)), _notebook_copy)
+			if style.is_empty():
+				break
+			var highlight := _ensure_notebook_highlight(base_control)
+			if highlight != null:
+				highlight.show_at(rect, str(style.get("text", "")), bool(style.get("partial", false)))
+				highlight.move_to_front()
+			located_rect = rect
+			break
+	if bool(plan.get("has_beats", false)):
+		_open_replay(record, located_rect)
+
+
+# ---------------------------------------------------------------- replay (#25)
+
+func _replay_diagram_visible() -> bool:
+	return _replay_diagram != null and is_instance_valid(_replay_diagram) and _replay_diagram.visible
+
+
+## 当前响应逐拍 / 重播 / 自动 / 收起快捷键的视图：报错图示优先，其次小本子的只读节拍回放。
+func _active_diagram_view() -> KoharuDiagramView:
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		return _diagram
+	if _replay_diagram_visible():
+		return _replay_diagram
+	return null
+
+
+func _collapse_active_diagram() -> void:
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		_collapse_diagram()
+	elif _replay_diagram_visible():
+		_collapse_replay()
+
+
+## 只读节拍回放视图（非模态、不抢焦点、只保留逐拍 / 自动 / 重播 / 收起，没有「记下」控件）。
+func _ensure_replay_diagram() -> KoharuDiagramView:
+	if _replay_diagram != null and is_instance_valid(_replay_diagram):
+		return _replay_diagram
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return null
+	var view := KoharuDiagramView.new()
+	view.name = "KoharuReplayDiagram"
+	view.visible = false
+	base_control.add_child(view)
+	view.setup(_ui_theme(), _font_names())
+	view.set_ui_scale(_overlay_ui_scale())
+	view.set_read_only(true)
+	view.collapse_requested.connect(_collapse_replay)
+	_replay_diagram = view
+	return view
+
+
+func _unmount_replay_diagram() -> void:
+	if _replay_diagram == null:
+		return
+	if is_instance_valid(_replay_diagram):
+		if _replay_diagram.collapse_requested.is_connected(_collapse_replay):
+			_replay_diagram.collapse_requested.disconnect(_collapse_replay)
+		var parent := _replay_diagram.get_parent()
+		if parent != null:
+			parent.remove_child(_replay_diagram)
+		_replay_diagram.queue_free()
+	_replay_diagram = null
+	_replay_anchor_rect = Rect2()
+
+
+## 打开只读节拍回放：用记录里保存的节拍快照（[method KoharuDiagramBuilder.build_replay_output]）
+## 装入只读视图，贴着刚定位到的目标摆放并避开小本子面板；不调存档写方法、不改记录。
+func _open_replay(record: Dictionary, anchor_rect: Rect2) -> void:
+	if _diagram_builder == null:
+		return
+	var replay := _diagram_builder.build_replay_output(record)
+	if replay.is_empty():
+		_close_replay()
+		return
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		_collapse_diagram()
+	var view := _ensure_replay_diagram()
+	if view == null:
+		return
+	_replay_anchor_rect = anchor_rect
+	view.load_output(
+		replay["output"],
+		replay["kickers"],
+		replay["controls"],
+		replay["labels"])
+	_position_replay_diagram()
+	view.open()
+	view.move_to_front()
+	if _notebook_highlight != null and is_instance_valid(_notebook_highlight) and _notebook_highlight.is_active():
+		_notebook_highlight.move_to_front()
+
+
+## 收起回放图示（小本子与详情保留）：角落按 v1 语气显示收起句；再点该记录即可重新唤出。
+func _collapse_replay() -> void:
+	if _replay_diagram != null and is_instance_valid(_replay_diagram):
+		_replay_diagram.close()
+	_replay_anchor_rect = Rect2()
+	_show_collapsed_corner_message()
+
+
+## 静默关闭回放（换选记录 / 关闭小本子 / 打开报错图示时用，不写角落文案）。
+func _close_replay() -> void:
+	_replay_anchor_rect = Rect2()
+	if _replay_diagram != null and is_instance_valid(_replay_diagram) and _replay_diagram.visible:
+		_replay_diagram.close()
+
+
+## 回放图示落点：重定位到目标矩形时贴其旁（不遮目标），否则退到角落；小本子面板在右侧时
+## 把面板左边留作可用范围，回放图示不盖住列表与详情。
+func _position_replay_diagram() -> void:
+	if _replay_diagram == null or not is_instance_valid(_replay_diagram):
 		return
 	var base_control := EditorInterface.get_base_control()
 	if base_control == null:
 		return
-	for target_value: Variant in (targets_value as Array):
-		if request_id != _notebook_request_id:
-			return
-		if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
-			return
-		if not target_value is Dictionary:
-			continue
-		var result: Dictionary = await KoharuNotebookLocator.locate(anchor, target_value as Dictionary, base_control)
-		if request_id != _notebook_request_id:
-			return
-		if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
-			return
-		if not bool(result.get("found", false)):
-			continue
-		var rect_value: Variant = result.get("rect", Rect2())
-		if not rect_value is Rect2:
-			continue
-		var rect := rect_value as Rect2
-		if rect.size.x <= 0.0 or rect.size.y <= 0.0:
-			continue
-		var style := KoharuNotebookPlan.highlight_tag(record, status, bool(result.get("exact", false)), _notebook_copy)
-		if style.is_empty():
-			return
-		var highlight := _ensure_notebook_highlight(base_control)
-		if highlight == null:
-			return
-		highlight.show_at(rect, str(style.get("text", "")), bool(style.get("partial", false)))
-		highlight.move_to_front()
-		return
+	var ui_scale := _overlay_ui_scale()
+	var bounds := _replay_placement_bounds(base_control)
+	var anchor_rect := _replay_anchor_rect
+	var place_known := anchor_rect.size.x > 0.0 and anchor_rect.size.y > 0.0 and bounds.encloses(anchor_rect)
+	var placement := KoharuDiagramPlacement.place(
+		_replay_diagram.get_diagram_size(),
+		place_known,
+		anchor_rect,
+		_corner_rect_in_base(base_control),
+		bounds,
+		KoharuDiagramPlacement.GAP * ui_scale,
+		KoharuDiagramPlacement.MARGIN * ui_scale)
+	var rect: Rect2 = placement["rect"]
+	var side := str(placement["side"])
+	_replay_diagram.size = _replay_diagram.get_diagram_size()
+	_replay_diagram.position = rect.position
+	_replay_diagram.set_placement_side(side)
+	if place_known:
+		_replay_diagram.set_anchor_pointer(_anchor_pointer_in_view(anchor_rect, rect, side), true)
+	else:
+		_replay_diagram.set_anchor_pointer(Vector2.ZERO, false)
+
+
+func _replay_placement_bounds(base_control: Control) -> Rect2:
+	var bounds := Rect2(Vector2.ZERO, base_control.size)
+	if _notebook_panel == null or not is_instance_valid(_notebook_panel) or not _notebook_panel.visible:
+		return bounds
+	var panel_left := _notebook_panel.position.x
+	if panel_left > 0.0 and panel_left < bounds.size.x:
+		bounds.size.x = panel_left
+	return bounds
 
 
 func _toggle_diagram() -> void:
 	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
 		_collapse_diagram()
 	else:
+		_close_replay()
 		_open_diagram()
 
 
@@ -875,12 +1036,18 @@ func _collapse_diagram() -> void:
 	if admitted > 0:
 		# 新报错通过冷却并触发了第一拍，角落已换成第一拍短句，不再覆盖成收起句。
 		return
-	if _corner != null and is_instance_valid(_corner) and not _corner.is_hidden() and _responder != null:
-		# 条数只问存档层（状态单一主人），插件不另存计数。
-		var count := _notes_store.list_by_project(KoharuNotesStore.project_context()).size() if _notes_store != null else 0
-		var message := _responder.classifier.collapsed_noted_message(count) if count > 0 else _responder.classifier.collapsed_message()
-		if not message.is_empty():
-			_corner.set_corner_message(message)
+	_show_collapsed_corner_message()
+
+
+## 角落显示 v1 收起句（无记录时「我在这儿，需要再叫我。」；已有记录时带「已记下 N 条」）：
+## 报错图示与节拍回放共用同一份文案与计数（条数只问存档层），小春隐藏时不写。
+func _show_collapsed_corner_message() -> void:
+	if not _can_present_first_beat() or _responder == null:
+		return
+	var count := _notes_store.list_by_project(KoharuNotesStore.project_context()).size() if _notes_store != null else 0
+	var message := _responder.classifier.collapsed_noted_message(count) if count > 0 else _responder.classifier.collapsed_message()
+	if not message.is_empty():
+		_corner.set_corner_message(message)
 
 
 func _position_diagram() -> void:
@@ -941,6 +1108,8 @@ func _on_editor_resized() -> void:
 	_update_question_toast_bounds()
 	_position_notebook_entry()
 	_layout_notebook_panel()
+	if _replay_diagram_visible():
+		_position_replay_diagram()
 	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
 		_notebook_highlight.hide_highlight()
 
@@ -1038,6 +1207,12 @@ func _apply_notebook_settings_live(theme: Variant, ui_scale: float) -> void:
 		if theme is KoharuTheme:
 			_notebook_highlight.apply_theme(theme)
 		_notebook_highlight.set_ui_scale(ui_scale)
+	if _replay_diagram != null and is_instance_valid(_replay_diagram):
+		if theme is KoharuTheme:
+			_replay_diagram.apply_theme(theme)
+		_replay_diagram.set_ui_scale(ui_scale)
+		if _replay_diagram.visible:
+			_position_replay_diagram()
 
 
 func _open_settings_panel() -> void:

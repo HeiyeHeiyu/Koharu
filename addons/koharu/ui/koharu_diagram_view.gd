@@ -230,6 +230,7 @@ var _comic_closing_panel_index: int = -1
 var _contrast_card_rects: Dictionary = {}
 var _controls: Dictionary = {}
 var _noted: bool = false
+var _read_only: bool = false
 var _bookmark_rect: Rect2 = Rect2()
 var _toast_pos: Vector2 = Vector2.ZERO
 
@@ -466,13 +467,26 @@ func is_noted() -> bool:
 	return _noted
 
 
+## 只读回放模式（小本子重放记忆锚点节拍）：去掉「记下这个疑惑」控件、不请求写入；
+## 逐拍推进 / 自动播放 / 重播 / 收起照常。
+func set_read_only(value: bool) -> void:
+	if _read_only == value:
+		return
+	_read_only = value
+	if not _beats.is_empty():
+		_rebuild_layout()
+	queue_redraw()
+
+
 func note_button_text() -> String:
+	if _read_only:
+		return ""
 	return _label("noted") if _noted else _label("note")
 
 
-## 由插件在记忆锚点落盘成功后调用：切到「✓ 已记下」并显示书签与提示行。
+## 由插件在记忆锚点落盘成功后调用：切到「✓ 已记下」并显示书签与提示行；只读回放忽略。
 func mark_noted() -> void:
-	if _noted:
+	if _noted or _read_only:
 		return
 	_noted = true
 	queue_redraw()
@@ -731,9 +745,10 @@ func _layout_controls(content_bottom: float, content_w: float) -> void:
 	var auto_width := maxf(_text_width(_label("auto"), CONTROL_FONT_SIZE), _text_width(_label("pause"), CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
 	_controls["auto"] = Rect2(x, controls_y, auto_width, CONTROL_HEIGHT)
 	x += auto_width + CONTROL_GAP
-	var note_width := maxf(_text_width(_label("note"), CONTROL_FONT_SIZE), _text_width(_label("noted"), CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
-	_controls["note"] = Rect2(x, controls_y, note_width, CONTROL_HEIGHT)
-	x += note_width + CONTROL_GAP
+	if not _read_only:
+		var note_width := maxf(_text_width(_label("note"), CONTROL_FONT_SIZE), _text_width(_label("noted"), CONTROL_FONT_SIZE)) + 2.0 * CONTROL_PAD_X
+		_controls["note"] = Rect2(x, controls_y, note_width, CONTROL_HEIGHT)
+		x += note_width + CONTROL_GAP
 	var collapse_width := _text_width(_label("collapse"), CONTROL_FONT_SIZE) + 2.0 * CONTROL_PAD_X
 	_controls["collapse"] = Rect2(x, controls_y, collapse_width, CONTROL_HEIGHT)
 	var controls_width := x + collapse_width - ORIGIN.x
@@ -1246,13 +1261,14 @@ func _draw_controls(palette: Dictionary, current: int) -> void:
 	_draw_pill(_controls["next"], next_label, palette, false)
 	var auto_label := _label("pause") if _player.auto_playing else _label("auto")
 	_draw_pill(_controls["auto"], auto_label, palette, false, accent if _player.auto_playing else null)
-	_draw_pill(
-		_controls["note"],
-		note_button_text(),
-		palette,
-		false,
-		accent if _noted else null,
-		_with_alpha(accent, NOTE_BUTTON_SOFT_ALPHA) if _noted else null)
+	if not _read_only:
+		_draw_pill(
+			_controls["note"],
+			note_button_text(),
+			palette,
+			false,
+			accent if _noted else null,
+			_with_alpha(accent, NOTE_BUTTON_SOFT_ALPHA) if _noted else null)
 	_draw_pill(_controls["collapse"], _label("collapse"), palette, false)
 
 

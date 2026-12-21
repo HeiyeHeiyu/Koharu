@@ -182,6 +182,30 @@ func build_output(anchor: Dictionary, theme_id: String = DEFAULT_THEME) -> Dicti
 	}
 
 
+## 按记录里保存的节拍快照生成只读回放数据（不按锚点重算节拍、不新建图示）：
+## 返回 `{output, kickers, controls, labels}`；没有可回放的节拍时返回 `{}`。
+## 主题取记录的 `theme`，缺失或未知回退默认（便签）；节拍只保留协议声明的 `id` / `text` / `focus` / `code_ref`。
+func build_replay_output(record: Dictionary) -> Dictionary:
+	var beats := _saved_beats(record.get("beats"))
+	if beats.is_empty():
+		return {}
+	var theme_id := _resolve_theme(str(record.get("theme", "")))
+	var anchor := _record_anchor(record)
+	return {
+		"output": {
+			"kind": "diagram",
+			"anchor_ref": anchor_ref_for(anchor),
+			"payload": {
+				"theme": theme_id,
+				"beats": beats,
+			},
+		},
+		"kickers": kickers(theme_id),
+		"controls": controls(theme_id),
+		"labels": beat_labels(anchor, theme_id),
+	}
+
+
 ## 锚点引用：`godot:error:<file>:<line>`（缺项时省略）。
 static func anchor_ref_for(anchor: Dictionary) -> String:
 	var error := _error_of(anchor)
@@ -266,6 +290,35 @@ static func _first_category(categories: Dictionary) -> String:
 	if categories.is_empty():
 		return FALLBACK_CATEGORY
 	return str(categories.keys()[0])
+
+
+static func _record_anchor(record: Dictionary) -> Dictionary:
+	var anchor: Variant = record.get("anchor")
+	return anchor if anchor is Dictionary else {}
+
+
+## 记录里的节拍快照深拷贝并收进协议字段；缺 `id` / `text` 或非字典项跳过。
+static func _saved_beats(raw: Variant) -> Array[Dictionary]:
+	var beats: Array[Dictionary] = []
+	if not raw is Array:
+		return beats
+	for item: Variant in raw:
+		if not item is Dictionary:
+			continue
+		var source: Dictionary = item
+		var beat_id := str(source.get("id", ""))
+		var text := str(source.get("text", ""))
+		if beat_id.is_empty() or text.is_empty():
+			continue
+		var beat := {"id": beat_id, "text": text}
+		var focus: Variant = source.get("focus")
+		if focus is String:
+			beat["focus"] = focus
+		var code_ref: Variant = source.get("code_ref")
+		if code_ref is String:
+			beat["code_ref"] = code_ref
+		beats.append(beat)
+	return beats
 
 
 static func _search(text: String, pattern: String) -> Array[String]:

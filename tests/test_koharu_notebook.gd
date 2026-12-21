@@ -2,6 +2,7 @@ extends GutTest
 
 const KoharuNotebookCopy := preload("res://addons/koharu/core/koharu_notebook_copy.gd")
 const KoharuNotebookPlan := preload("res://addons/koharu/core/koharu_notebook_plan.gd")
+const KoharuDiagramBuilder := preload("res://addons/koharu/core/koharu_diagram_builder.gd")
 
 var _copy: KoharuNotebookCopy
 
@@ -252,3 +253,25 @@ func test_highlight_tag_distinguishes_record_type_precision_and_stale() -> void:
 	var area := KoharuNotebookPlan.highlight_tag(question, "located", false, _copy)
 	assert_eq(area, {"text": "在这一带 · 检查器", "partial": true}, "a located record that only resolved to a dock area is shown as an area, not as exact")
 	assert_eq(KoharuNotebookPlan.highlight_tag(question, "stale", true, _copy), {}, "stale never gets a highlight tag")
+
+
+func test_legacy_v1_memory_anchor_with_beats_lists_and_replays_with_default_theme() -> void:
+	var record := _memory_record({"editor": "godot", "error": {"file": "res://pot.gd", "line": 7, "message": 'Identifier "Pot" not declared in the current scope.', "error_type": "script", "category": "undeclared_missing_member"}}, "2026-12-20T08:30:00Z", [
+		{"id": "beat_1", "text": "旧记录的第一拍。", "focus": "code_token", "code_ref": "error_line"},
+		{"id": "beat_2", "text": "旧记录的第二拍。", "focus": "sticky_2"},
+	])
+	record.erase("type")
+	record.erase("question")
+	record.erase("anchor_type")
+	var items := KoharuNotebookPlan.build_list([record], _copy)
+	assert_eq(items.size(), 1)
+	assert_eq(items[0]["meta"], "记忆锚点 · 报错 · 2026-12-20 08:30", "legacy records read as memory anchors")
+	var plan := KoharuNotebookPlan.replay_plan(record, {"status": "located", "targets": [{"field": "error", "file": "res://pot.gd", "line": 7}]}, _copy)
+	assert_true(plan["has_beats"])
+	assert_eq(plan["question_text"], _copy.text("no_question"))
+	var replay := KoharuDiagramBuilder.new().build_replay_output(record)
+	var payload: Dictionary = replay["output"]["payload"]
+	assert_eq(payload["theme"], "note", "a legacy record without theme replays in the default note theme")
+	var beats: Array = payload["beats"]
+	assert_eq(beats.size(), 2)
+	assert_eq(beats[0]["text"], "旧记录的第一拍。", "legacy beats snapshot is replayed as recorded")

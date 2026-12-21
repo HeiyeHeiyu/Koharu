@@ -409,3 +409,71 @@ func test_overlay_size_labels_come_from_content_and_cover_all_tiers() -> void:
 		assert_ne(label, "", "overlay size label exists for %s" % tier)
 		assert_false(label.contains("！"), "overlay size label never uses exclamation marks")
 	assert_eq(labels.get("follow", ""), "跟随编辑器")
+
+
+func _saved_record(theme_id: String, beats: Array = []) -> Dictionary:
+	var record := {
+		"id": "rec-replay",
+		"type": "memory_anchor",
+		"anchor": _anchor("type_mismatch", 'Cannot assign a value of type "String" to variable of type "int".'),
+		"beats": beats if not beats.is_empty() else [
+			{"id": "beat_1", "text": "记下的第一拍：自定义。", "focus": "code_token", "code_ref": "error_line"},
+			{"id": "beat_2", "text": "记下的第二拍。", "focus": "sticky_2"},
+			{"id": "beat_3", "text": "记下的第三拍。", "focus": "sticky_3"},
+			{"id": "beat_4", "text": "记下的收束句。", "focus": "freehand"},
+		],
+		"created_at": "2026-12-22T01:02:03Z",
+		"project": {"name": "Koharu 小春"},
+	}
+	if not theme_id.is_empty():
+		record["theme"] = theme_id
+	return record
+
+
+func test_build_replay_output_replays_saved_beats_snapshot_in_each_theme() -> void:
+	for theme_id: String in ["note", "comic", "contrast"]:
+		var record := _saved_record(theme_id)
+		var replay := _builder.build_replay_output(record)
+		var output: Dictionary = replay["output"]
+		assert_eq(output["kind"], "diagram")
+		assert_eq(output.keys().size(), 3, "%s replay output carries only kind / anchor_ref / payload" % theme_id)
+		var payload: Dictionary = output["payload"]
+		assert_eq(payload["theme"], theme_id, "%s keeps the recorded theme" % theme_id)
+		var beats: Array = payload["beats"]
+		assert_eq(beats.size(), 4)
+		assert_eq(beats[0]["text"], "记下的第一拍：自定义。", "%s replays the saved snapshot, not template beats" % theme_id)
+		assert_ne(
+			beats[0]["text"],
+			_builder.build_output(_anchor("type_mismatch", "Cannot assign a value of type \"String\" to variable of type \"int\"."), theme_id)["payload"]["beats"][0]["text"],
+			"%s snapshot is not regenerated from the anchor" % theme_id)
+		assert_eq(replay["kickers"], _builder.kickers(theme_id))
+		assert_eq(replay["controls"], _builder.controls(theme_id))
+		assert_eq(replay["labels"], _builder.beat_labels(record["anchor"], theme_id))
+
+
+func test_build_replay_output_defaults_theme_and_skips_invalid_beats() -> void:
+	var legacy := _saved_record("")
+	legacy.erase("theme")
+	var replay := _builder.build_replay_output(legacy)
+	assert_eq(replay["output"]["payload"]["theme"], KoharuDiagramBuilder.DEFAULT_THEME, "a record without theme replays in the default note theme")
+	var unknown := _builder.build_replay_output(_saved_record("no-such-theme"))
+	assert_eq(unknown["output"]["payload"]["theme"], KoharuDiagramBuilder.DEFAULT_THEME, "an unknown theme falls back to the default note theme")
+	var empty_beats := _saved_record("note")
+	empty_beats["beats"] = []
+	assert_eq(_builder.build_replay_output(empty_beats), {}, "empty beats cannot be replayed")
+
+	var missing_beats := _saved_record("note")
+	missing_beats.erase("beats")
+	assert_eq(_builder.build_replay_output(missing_beats), {}, "a record without beats cannot be replayed")
+
+	var mixed := _saved_record("note", [
+		{"id": "b1", "text": "留下。", "focus": "code_token", "code_ref": "error_line", "extra": "drop"},
+		"not-a-beat",
+		{"id": "", "text": "缺 id。"},
+		{"id": "b2"},
+	])
+	var sanitized: Array = _builder.build_replay_output(mixed)["output"]["payload"]["beats"]
+	assert_eq(sanitized.size(), 1)
+	assert_eq(sanitized[0], {"id": "b1", "text": "留下。", "focus": "code_token", "code_ref": "error_line"}, "only protocol beat fields are copied")
+	(sanitized[0] as Dictionary)["text"] = "改坏了"
+	assert_eq(mixed["beats"][0]["text"], "留下。", "the returned snapshot is decoupled from the record")
