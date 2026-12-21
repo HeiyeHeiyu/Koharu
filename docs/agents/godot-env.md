@@ -34,6 +34,11 @@
   - `SpinBox` 会把 `value` 吸附到 `step` 网格（12.5 配 `step=1` 变 13.0）；保留小数用 `step=0.1` + `custom_arrow_step=1.0` + `rounded=false`。
   - `ConfigFile.erase_section_key` 对不存在的键会报错，先 `has_section_key`。
   - 直接在仓库根跑 `--import` 会加载已启用插件并写真实 `%APPDATA%` 编辑器设置（还可能触发插件启动 / 迁移）；`tools/check.sh` 已隔离，手工跑时注意。
+- **UI / 树 / 绘制实测坑（#24 踩过）**：
+  - `CanvasItem.draw_dashed_line(from, to, color, width=-1.0, dash=2.0, aligned=true, antialiased=false)` 没有 gap 参数；多塞一个 float 当 bool 会在解析/运行时出错，虚线间隔靠 `dash` 与分段实现。
+  - `Tree.get_item_area_rect(item, column, button_index=-1)` 返回 Tree 本地坐标矩形，需乘 `tree.get_global_transform()` 再转 base 坐标；先让目标行可见（`tree.scroll_to_item(item, false/true)` 等 2 帧）再取，否则可能得到零矩形。场景树用 `SceneTreeDock` 类名找，文件系统用 `EditorInterface.get_file_system_dock()` / `FileSystemDock`。
+  - `EditorInterface.open_scene_from_path(path, set_inherited=false)` 第二参有默认值；`EditorInterface.edit_script(script, line, column, grab_focus)` 的 `line` 是 0-based，定位用 `line - 1` 且传 `grab_focus = false` 才不抢焦点。
+  - `SystemFont` / `Font.get_height(font_size)` / `get_string_size(..., font_size)` 可直接算行高与省略宽度；自绘行需要省略号时按字符二分裁短再补内容数据里的省略号（不依赖字体回退）。
 - **解析 / 锚点 / 脚本编辑器实测坑（#22/#23 踩过）**：
   - `plugin.gd` 成员字段直接声明接口基类类型（如 `var _store: KoharuMemoryStore`）会让 `--check-only` 偶发崩溃；字段用具体实现类型，接口类型只放在函数内局部变量声明里（见 #22 `6febbf1`）。
   - 控件命中遍历 `base_control` 子树时还要跳过隐藏的 `Window`：`Window` 不是 `CanvasItem`，不会被 `CanvasItem.visible` 挡住，隐藏子树（如编辑器隐藏的 `CreateDialog`）的 `get_global_rect()` 仍可能命中。

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Koharu（小春）— Godot 4.x 编辑器内的陪伴式学习 / AI 开发插件。设计文档在 `Koharu 小春项目启始文档/`。
+Koharu（小春）— Godot 4.x 编辑器内的陪伴式学习 / AI 开发插件。设计文档：已对齐口径在 `docs/design/`（配合 `GLOSSARY.md` 与 `docs/adr/`），原始启始在 `Koharu 小春项目启始文档/`。
 
 ## 开工流程
 
@@ -24,7 +24,7 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Dev checks
 
-Run `bash tools/check.sh` before every commit (import + GDScript parse-check + full GUT; it fails on silently skipped tests, which GUT alone reports as passing). Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Reviewer judgement rules: `CODING_STANDARDS.md`.
+Run `bash tools/check.sh` before every commit (import + GDScript parse-check + full GUT; it fails on silently skipped tests, which GUT alone reports as passing). Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
 
 ## 个人手写测试空间
 

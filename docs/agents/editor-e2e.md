@@ -63,6 +63,15 @@
 3. 删掉 `%TEMP%/koharu_appdata/Godot/koharu/settings.cfg`（若有），把 koharu 加回 `[editor_plugins] enabled`，**不要再跑 `--import`**，直接启动编辑器跑验证探针。
 4. 断言：`settings.cfg` 出现迁移值（theme=1 / cooldown=12.5 / overlay=1 / shortcuts.toggle=J），`EditorSettings` 的 `has_setting("koharu/*")` 为 false、`get_property_list()` 与 `get_shortcut_list()` 里 koharu 计数为 0，面板显示对应状态。
 
+## 实测补充（#24 小本子 / 重定位 / 高亮 e2e）
+
+- **副本重导入**：把仓库复制到临时副本并改动探针后，只要新增了带 `class_name` 的脚本（如 #24 的 `KoharuPathUtil`），先在副本用隔离 `APPDATA` 跑 `--headless --path . --import` 刷新类缓存，再启动真实 GUI；否则 `plugin.gd` 里引用新类会失败。
+- **探针造数据**：启动后直接 `KoharuNotesStore.new(EditorInterface.get_editor_paths().get_data_dir()).save(records)` 写测试记录即可（插件每次打开列表都重新 `list_by_project` 读盘）。测 v1 旧记录就故意省掉 `type` / `question` / `anchor_type`；测陈旧就写错误 `line_text_hash`。不用猜 `%APPDATA%/Godot/app_userdata/<项目名>/koharu/notes.json` 路径。
+- **驱动交互**：打开小本子用真实快捷键 `Ctrl+Alt+N`（`Input.parse_input_event`，keycode + physical_keycode，按下/抬起各一次 + 等几帧）；点行用 `row.call("_gui_input", InputEventMouseButton)` 左键；自绘控件没有公共 getter 时，探针可 `row.get("_title")` / `highlight.get("_label_text")` 读副本内部值做断言（只限临时探针，不入库）。
+- **浅色主题种子**：先跑一遍深色生成的隔离 `APPDATA/Godot/editor_settings-4.7.tres`，复制到新的隔离 `APPDATA`（如 `koharu_e2e_light_appdata`），把 `interface/theme/color_preset = "Default"` 改成 `"Light"` 后直接重启编辑器；`base_color` 会在启动时变浅，截图核对浅色面板 / 标签 / 高亮。
+- **截图裁剪**：整屏 2560×1334 直接缩看不足以核对小字时可 `ffmpeg -y -i shot.png -vf "crop=w:h:x:y" crop.png` 裁出面板 / 角落 / 高亮局部再用 ViewImage 看；核对完删裁剪图。
+- **已知偶发**：Godot 4.7 真实编辑器偶发 Rust accesskit panic（`TreeUpdate includes duplicate child`）直接退出进程，与插件代码无关；日志确认是 panic 后重跑一次即可，不要据此改业务代码。
+
 ## 不写进自动化测试的部分
 
 SubViewport 透明背景、光照融合、自绘像素外观、真实焦点 / 鼠标穿透、设置窗口布局——靠上面的真实编辑器截图核对；GUT 只测行为与布局查询。
