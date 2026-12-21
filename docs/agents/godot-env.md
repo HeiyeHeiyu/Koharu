@@ -34,6 +34,13 @@
   - `SpinBox` 会把 `value` 吸附到 `step` 网格（12.5 配 `step=1` 变 13.0）；保留小数用 `step=0.1` + `custom_arrow_step=1.0` + `rounded=false`。
   - `ConfigFile.erase_section_key` 对不存在的键会报错，先 `has_section_key`。
   - 直接在仓库根跑 `--import` 会加载已启用插件并写真实 `%APPDATA%` 编辑器设置（还可能触发插件启动 / 迁移）；`tools/check.sh` 已隔离，手工跑时注意。
+- **解析 / 锚点 / 脚本编辑器实测坑（#22/#23 踩过）**：
+  - `plugin.gd` 成员字段直接声明接口基类类型（如 `var _store: KoharuMemoryStore`）会让 `--check-only` 偶发崩溃；字段用具体实现类型，接口类型只放在函数内局部变量声明里（见 #22 `6febbf1`）。
+  - 控件命中遍历 `base_control` 子树时还要跳过隐藏的 `Window`：`Window` 不是 `CanvasItem`，不会被 `CanvasItem.visible` 挡住，隐藏子树（如编辑器隐藏的 `CreateDialog`）的 `get_global_rect()` 仍可能命中。
+  - `ResourceLoader.get_resource_type()` 不存在；取资源类型用 `ResourceLoader.load(path).get_class()`。
+  - `EditorUndoRedoManager.get_history_undo_redo(id)` 对未创建 id 会打 `ERROR: Condition "!history_map.has(p_idx)"` 并返回 null；全局 id `0` 总是存在，场景历史 id 用 `get_object_history_id(root)`，`INVALID_HISTORY = -99` 要跳过。
+  - 检查器：`EditorInspector.get_selected_path()` 只有选中过属性才有值；悬停属性只能从命中的 `EditorProperty` 行沿父链 `get_edited_property()` 取（近似来源）；多选时 `get_edited_object()` 可能是内部 `MultiNodeEdit`（用 `get_class()` 识别，不能强转 Node/Resource）。
+  - 脚本编辑器：`EditorInterface.edit_script(...)` 返回 void，单独调用不一定让编辑器可见；实机先 `EditorInterface.set_main_screen_editor("Script")` 等 ~15 帧再 `edit_script` 等 ~30 帧，`get_script_editor().get_current_editor().get_base_editor()` 才是可见 `CodeEdit`。`TextEdit.get_line_column_at_pos(pos)` 返回 `Vector2i(x=列, y=行)`（0-based，与 `get_rect_at_line_column(line, column)` 一致）。
 
 ## 配方：无头编辑器实机冒烟（Logger / 快捷键 / 图示生命周期）
 

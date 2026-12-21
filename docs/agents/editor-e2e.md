@@ -43,6 +43,14 @@
 - **触发报错**：`push_error('Identifier "Pot" not declared in the current scope.')`；解析错用 `ResourceLoader.load("res://addons/_probe/broken.gd", "", ResourceLoader.CACHE_MODE_IGNORE)`（文件内容 `func _ready(:`，不同文件 / 不同行号 = 不同出场预算键）。
 - **显示缩放**：本机 2K 屏隔离默认 `EditorInterface.get_editor_scale()` 返回 **1.5**；浅色主题把 `interface/theme/color_preset` 设为 `"Light"` 后重启编辑器（`base_color` 变约 `(0.9,0.9,0.9)`）。
 
+## 探针：脚本编辑器 / 检查器属性行 / 场景树 / 文件系统 / 视口（#23 实测）
+
+- **脚本行**：`EditorInterface.set_main_screen_editor("Script")` → 等 ~15 帧 → `EditorInterface.edit_script(load("res://x.gd") as Script, line, column, true)`（返回 void）→ 等 ~30 帧；`get_script_editor().get_current_editor().get_base_editor()` 应为 `is_visible_in_tree()` 且 `size > 0` 的 `TextEdit/CodeEdit`。选点用 `te.get_rect_at_line_column(line_idx, col_idx)`（0-based）取局部矩形中心，转全局 `te.get_global_transform() * local`，再转 base 局部 `base.get_global_transform().affine_inverse() * global`；`get_line_column_at_pos(Vector2i(local), true, true)` 返回 `Vector2i(x=列, y=行)`。
+- **检查器属性行**：`EditorInterface.edit_node(node)` → 等 ~15 帧；`EditorInterface.get_inspector().find_children("*", "EditorProperty", true, false)` 里取 `is_visible_in_tree()`、`get_global_rect().size.y >= 8` 且 `get_edited_property()` 非空的行，用行中心点作选区；`get_selected_path()` 未点选时为空，属性路径靠命中控件沿父链取 `get_edited_property()`（近似 → `property.hovered: true`）。
+- **场景树 / 文件系统 / 视口**：`SceneTreeDock` 是类名（节点名可能叫 `Scene`），用 `find_children("*", "SceneTreeDock", true, false)`；选中节点用 `EditorInterface.get_selection()` 的 `clear()`（先 `has_method("clear")`）+ `add_node(node)`；文件资源用 `EditorInterface.select_file("res://data.tres")` 后看 `get_selected_paths()`；视口点可在 `get_editor_main_screen().get_global_rect()` 内用 `KoharuQuestionRegion.snapshot_at(base, global_point, [])` 扫出 `viewport_2d/3d` 再拖。
+- **写临时 `.gd` 内容**：用 Python 拼探针/示例脚本时不要写单引号字符串里的 `\n`（经 Bash/JSON 转义会变成字面量 `/n` 导致 `Parse Error: Expected statement, found "/"`）；用 `chr(10).join([...])` 或 Write 工具。
+- 探针断言统一打 `E23 PASS/FAIL` 前缀并在末尾打汇总行，从 `stdout+stderr` grep；结束后清理 `%TEMP%/koharu_verify*` 与临时 `_appdata`。
+
 ## 旧版 `EditorSettings` 迁移的种子配方
 
 `--import` 会加载插件并可能提前触发迁移；`get_tree().quit()` 也不一定把 `add_shortcut` 落盘。最稳的写法：

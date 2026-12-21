@@ -2,6 +2,12 @@
 
 Koharu（小春）— Godot 4.x 编辑器内的陪伴式学习 / AI 开发插件。设计文档在 `Koharu 小春项目启始文档/`。
 
+## 开工流程
+
+1. 先读票（`gh issue view <n>`）确认 blocked-by 已清；流程拿不准先用 `/ask-matt` 路由。
+2. 加载 `/implement`（args `#<票号>`）：在纯逻辑接缝用 `/tdd` 先红后绿；全量 `bash tools/check.sh` + 实机验证通过后，调用 `/code-review` 双轴（Standards + Spec，两个带 `name` 的独立子代理，diff 固定点为开工前 HEAD）。
+3. 审查发现修完（新 commit，不 amend）再全量复验，之后才 `git push origin main` 并关闭 issue；不要跳过审查直接提交、推远端、关 issue。
+
 ## Agent skills
 
 ### Issue tracker
@@ -32,4 +38,4 @@ Run `bash tools/check.sh` before every commit (import + GDScript parse-check + f
 - **源码改动走 Write / Edit 工具**：新建或修改 `.gd` 等源码用 Write / Edit，让界面能显示文件变更卡片供维护者查看；不要把源码写入藏进 Bash heredoc / Python 批量脚本里。确需脚本批量修改时先说明，并在完成后列出所有改动文件。
 - **派发子代理必须显式命名**：每次调用 Agent 都传 `name`（如 `review-standards-23`、`implementer-24`）；不要派匿名 / 一次性未命名 Agent，否则维护者看不到内部过程、只能干等。
 - **长任务保持可见**：额度允许时在主会话直接实现；用子代理时优先后台 + 定期同步阶段进度（先读票、TDD 红绿、测试结果、审查与修复），不要让维护者对着无输出干等。
-- **先问流程再写码**：按主航道 `/implement`（`/tdd` + `/code-review` 双轴）落票；不要跳过审查直接提交、推远端、关 issue。
+- **子代理失败必须报告降级**：派发被限流（429）、超时或出错时，立刻告知维护者，并在主会话降级继续或缩小任务重试；不要静默结束回合让维护者干等。

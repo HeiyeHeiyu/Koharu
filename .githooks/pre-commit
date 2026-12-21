@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
-# 提交前跑完整本地检查闸门（~25s）。启用一次：git config core.hooksPath .githooks
+# 提交前：拦截维护者本地文件（AGENTS.md：「project.godot 不入库」「node_3d/ 不入库、不提交」），再跑完整检查闸门（~25s）。
+# 启用一次：git config core.hooksPath .githooks
+# 确需提交 project.godot 时显式覆盖：ALLOW_PROJECT_GODOT=1 git commit ...
 set -e
 ROOT="$(git rev-parse --show-toplevel)"
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+if printf '%s\n' "$STAGED" | grep -qx 'project.godot' && [ "${ALLOW_PROJECT_GODOT:-0}" != "1" ]; then
+  echo "pre-commit: 拒绝提交 project.godot（编辑器自动改写，不入库）；确需提交请用 ALLOW_PROJECT_GODOT=1 git commit ..." >&2
+  exit 1
+fi
+if printf '%s\n' "$STAGED" | grep -q '^node_3d/'; then
+  echo "pre-commit: 拒绝提交 node_3d/（维护者手写测试空间，不入库、不提交）" >&2
+  exit 1
+fi
 exec bash "$ROOT/tools/check.sh"
