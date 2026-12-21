@@ -18,7 +18,8 @@ extends EditorPlugin
 ##   最上层临时挂全窗口透明 [KoharuQuestionOverlay]（`mouse_filter = STOP`、不抢焦点），拖拽画选区框
 ##   或点选一处；松手后覆盖层隐藏恢复鼠标穿透，弹出非模态 [KoharuQuestionCard]（自动聚焦手写输入框 +
 ##   3 个常用问句快捷条，Enter 保存 / Esc 取消）；保存写一条 `type: question` 记录进同一个
-##   `koharu/notes.json`（[KoharuMemoryStore] 接口，锚点只落近似 `region` + `anchor_type`），
+##   `koharu/notes.json`（[KoharuMemoryStore] 接口；锚点按「精确语义优先、区域近似兜底」采集，
+##   见 [KoharuGodotAnchorCollector] / [KoharuAnchorCollector]，自动带 `anchor_type`），
 ##   成功后出现底部轻提示「这个我记下来了，回头一起看。」；取消 / 保存失败不留半条记录。
 ##   疑问模式与轻提示是用户主动动作，不依赖出场预算，也不受小春显示 / 隐藏影响。
 ## 停用时：移除 Logger 钩子、小春设置入口与窗口、图示、疑问模式覆盖层 / 问句卡 / 轻提示与角落控件、
@@ -49,8 +50,8 @@ var _question_copy: KoharuQuestionCopy
 var _question_overlay: KoharuQuestionOverlay
 var _question_card: KoharuQuestionCard
 var _question_toast: KoharuQuestionToast
+var _anchor_collector: KoharuGodotAnchorCollector
 var _question_anchor: Dictionary = {}
-var _question_anchor_type: String = ""
 var _question_selection: Rect2 = Rect2()
 
 
@@ -62,6 +63,7 @@ func _enter_tree() -> void:
 	_diagram_builder = KoharuDiagramBuilder.new()
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
 	_question_copy = KoharuQuestionCopy.new()
+	_anchor_collector = KoharuGodotAnchorCollector.new()
 	_config = KoharuSettings.new(_editor_data_dir())
 	_config.migrate_from_editor_settings(_settings)
 	_start_error_capture()
@@ -92,6 +94,7 @@ func _exit_tree() -> void:
 	_diagram_builder = null
 	_notes_store = null
 	_question_copy = null
+	_anchor_collector = null
 	_config = null
 	_last_anchor = {}
 
@@ -317,7 +320,6 @@ func _start_question_mode() -> bool:
 	_unmount_question_overlay()
 	_unmount_question_card()
 	_question_anchor = {}
-	_question_anchor_type = ""
 	_question_selection = Rect2()
 	var overlay := KoharuQuestionOverlay.new()
 	overlay.name = "KoharuQuestionOverlay"
@@ -328,8 +330,8 @@ func _start_question_mode() -> bool:
 	return true
 
 
-## 选区完成（覆盖层已自行隐藏并恢复鼠标穿透）：按选区中心近似归类区域，随即卸载覆盖层，
-## 构造 region 锚点并弹问句卡。
+## 选区完成（覆盖层已自行隐藏并恢复鼠标穿透）：按选区中心命中区域并卸载覆盖层，
+## 交给 Godot 锚点采集器按「精确语义优先、区域近似兜底」采成 v2 锚点，随后弹问句卡。
 func _on_question_selection_made(rect: Rect2) -> void:
 	_question_selection = rect
 	var base_control := EditorInterface.get_base_control()
@@ -337,15 +339,19 @@ func _on_question_selection_made(rect: Rect2) -> void:
 		_close_question_mode()
 		return
 	var skip: Array = [_question_overlay, _question_card, _question_toast, _diagram, _corner]
-	var snapshot := KoharuQuestionRegion.snapshot_at(base_control, base_control.get_global_transform() * rect.get_center(), skip)
+	var center_global := base_control.get_global_transform() * rect.get_center()
+	var snapshot := KoharuQuestionRegion.snapshot_at(base_control, center_global, skip)
+	var hit_control := KoharuQuestionRegion.control_at_point(base_control, center_global, skip)
 	_unmount_question_overlay()
-	var region_name := str(snapshot.get("region_name", KoharuQuestionAnchor.REGION_UNKNOWN))
-	_question_anchor = KoharuQuestionAnchor.build_region_anchor(
-		region_name,
-		str(snapshot.get("control_class", "")),
-		str(snapshot.get("control_path", "")),
-		rect)
-	_question_anchor_type = KoharuQuestionAnchor.anchor_type_for_region(region_name)
+	if _anchor_collector == null:
+		_anchor_collector = KoharuGodotAnchorCollector.new()
+	_question_anchor = _anchor_collector.collect({
+		"region_name": str(snapshot.get("region_name", KoharuQuestionAnchor.REGION_UNKNOWN)),
+		"control_class": str(snapshot.get("control_class", "")),
+		"control_path": str(snapshot.get("control_path", "")),
+		"rect": rect,
+		"hit_control": hit_control,
+	})
 	_show_question_card(base_control)
 
 
@@ -396,7 +402,7 @@ func _on_question_submitted(question: String) -> void:
 	var record := store.add_question(
 		question,
 		_question_anchor,
-		_question_anchor_type,
+		KoharuAnchor.anchor_type_for(_question_anchor),
 		KoharuNotesStore.project_context())
 	if record.is_empty():
 		_show_question_save_failed()
@@ -415,7 +421,6 @@ func _close_question_mode() -> void:
 	_unmount_question_card()
 	_unmount_question_overlay()
 	_question_anchor = {}
-	_question_anchor_type = ""
 	_question_selection = Rect2()
 
 

@@ -32,6 +32,13 @@ static func snapshot_at(base: Control, global_point: Vector2, skip: Array = []) 
 	}
 
 
+## 按绘制顺序（后加的子节点在上）找 `global_point` 处最深的可见控件；`skip` 里的控件整体跳过。
+static func control_at_point(base: Control, global_point: Vector2, skip: Array = []) -> Control:
+	if base == null:
+		return null
+	return _control_at(base, global_point, skip)
+
+
 static func _empty_snapshot() -> Dictionary:
 	return {"region_name": KoharuQuestionAnchor.REGION_UNKNOWN, "control_class": "", "control_path": ""}
 

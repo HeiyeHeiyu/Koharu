@@ -56,3 +56,15 @@ func test_snapshot_at_falls_back_to_ancestor_when_point_is_outside_children() ->
 	assert_eq(snapshot["region_name"], "inspector", "point inside the dock but outside the row still maps to the dock region")
 	assert_eq(snapshot["control_path"], str(_base.get_path_to(inspector)))
 	assert_eq(str(row.name), "EditorProperty")
+
+
+func test_control_at_point_returns_deepest_visible_hit_and_can_skip_overlays() -> void:
+	var inspector := _box(_base, "EditorInspector", Rect2(0, 0, 300, 300))
+	var row := _box(inspector, "EditorProperty", Rect2(10, 10, 80, 20))
+	var overlay := _box(_base, "KoharuQuestionOverlay", Rect2(0, 0, 800, 600))
+	assert_eq(KoharuQuestionRegion.control_at_point(_base, Vector2(20, 15), [overlay]), row)
+	assert_eq(KoharuQuestionRegion.control_at_point(_base, Vector2(200, 200), [overlay]), inspector)
+	assert_eq(KoharuQuestionRegion.control_at_point(_base, Vector2(20, 15)), overlay, "without skip the topmost overlay is hit")
+	assert_eq(KoharuQuestionRegion.control_at_point(_base, Vector2(500, 500)), overlay, "overlay covers the whole base")
+	overlay.visible = false
+	assert_null(KoharuQuestionRegion.control_at_point(_base, Vector2(500, 500)), "nothing covers an empty point once the overlay hides")
