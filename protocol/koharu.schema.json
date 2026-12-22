@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Koharu Protocol Schema (v0)",
-  "description": "Koharu 协议的最小 JSON Schema。用 #/$defs/<name> 取用各子 schema：anchor（锚点）、output（运行时输出）、action（undoable 操作）、record（notes.json 记录）、notes_file（notes.json v2）。v1 只写 anchor 的 editor+error 与 output 的 kind=diagram；v2 增补锚点可选对象与 question 记录；v3 启用 explain/steps/hint 与 undoable_actions。详见 protocol/README.md。",
+  "title": "Koharu Protocol Schema (v3)",
+  "description": "Koharu 协议的最小 JSON Schema。用 #/$defs/<name> 取用各子 schema：anchor（锚点）、output（运行时输出）、action（undoable 操作）、record（notes.json 记录）、notes_file（notes.json v2）、answer / session（v3 记录增补）、client_message / server_message 与 msg_* / *_payload（v3 插件 ⇄ 运行时消息）。v1 只写 anchor 的 editor+error 与 output 的 kind=diagram；v2 增补锚点可选对象与 question 记录；v3 学习模式启用 explain/steps/hint（undoable_actions 仅工作模式保留位）、record.answer 与 record.session。详见 protocol/README.md。",
   "$defs": {
     "anchor": {
       "title": "Anchor",
@@ -193,13 +193,13 @@
     },
     "output": {
       "title": "Runtime output",
-      "description": "运行时归一化后的受约束 JSON。v1 只用 kind=diagram；v3 启用 explain / steps / hint 与 undoable_actions。",
+      "description": "运行时归一化后的受约束 JSON。v1 只用 kind=diagram；v3 学习模式启用 explain / steps / hint（payload 形状由 allOf 约束），undoable_actions 仅工作模式保留位，v3 学习模式永不返回。",
       "type": "object",
       "required": ["kind", "anchor_ref", "payload"],
       "additionalProperties": false,
       "properties": {
         "kind": { "type": "string", "enum": ["diagram", "explain", "steps", "hint"] },
-        "anchor_ref": { "type": "string", "description": "指回本次请求锚点的引用。" },
+        "anchor_ref": { "type": "string", "description": "指回本次请求锚点的引用；v3 由 runtime 原样回填 dispatch.anchor_ref。" },
         "payload": { "type": "object" },
         "undoable_actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
       },
@@ -207,11 +207,19 @@
         {
           "if": { "properties": { "kind": { "const": "diagram" } }, "required": ["kind"] },
           "then": { "properties": { "payload": { "$ref": "#/$defs/diagram_payload" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["explain", "steps"] } }, "required": ["kind"] },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/answer_payload" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "hint" } }, "required": ["kind"] },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/hint_payload" } } }
         }
       ]
     },
     "record": {
-      "title": "Notes record (v2)",
+      "title": "Notes record (v2; v3 adds optional answer / session on question records)",
       "type": "object",
       "required": ["id", "type", "anchor", "created_at", "project"],
       "additionalProperties": false,
@@ -223,6 +231,8 @@
         "anchor": { "$ref": "#/$defs/anchor" },
         "beats": { "type": "array", "items": { "$ref": "#/$defs/beat" } },
         "theme": { "type": "string", "enum": ["note", "comic", "contrast"] },
+        "answer": { "$ref": "#/$defs/answer", "description": "仅 question 记录：点「✎ 记下这个」时并入的已解答回答。" },
+        "session": { "$ref": "#/$defs/session", "description": "仅 question 记录：点「✎ 记下这个」时写入的 opencode 会话引用。" },
         "created_at": { "type": "string", "format": "date-time" },
         "project": {
           "type": "object",
@@ -237,7 +247,15 @@
       "allOf": [
         {
           "if": { "properties": { "type": { "const": "question" } }, "required": ["type"] },
-          "then": { "required": ["question", "anchor_type"] }
+          "then": { "required": ["question", "anchor_type"] },
+          "else": {
+            "not": {
+              "anyOf": [
+                { "required": ["answer"] },
+                { "required": ["session"] }
+              ]
+            }
+          }
         }
       ]
     },
@@ -250,6 +268,297 @@
       "properties": {
         "version": { "const": 2 },
         "records": { "type": "array", "items": { "$ref": "#/$defs/record" } }
+      }
+    },
+    "code_excerpt": {
+      "title": "Code excerpt (v3 dispatch)",
+      "description": "锚点附近最多 7 行代码窗口；每行格式 \"<行号>: <原文>\"；file 只发 res:// 相对路径或项目外 basename，永不发绝对路径。",
+      "type": "object",
+      "required": ["file", "first_line", "lines"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "first_line": { "type": "integer", "minimum": 1 },
+        "lines": { "type": "array", "minItems": 1, "maxItems": 7, "items": { "type": "string" } }
+      }
+    },
+    "question_payload": {
+      "title": "Dispatch question",
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string", "description": "用户问句原文，永不截断。" },
+        "beats": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/beat" }, "description": "已有节拍（记忆锚点）时附带，最多 5 拍；没有就不写字段。" }
+      }
+    },
+    "dispatch_context": {
+      "title": "Dispatch context",
+      "type": "object",
+      "required": ["editor_version", "project_name"],
+      "additionalProperties": false,
+      "properties": {
+        "editor_version": { "type": "string" },
+        "project_name": { "type": "string", "description": "只带项目名，不带用户绝对路径。" },
+        "recent_actions": { "$ref": "#/$defs/recent_actions" },
+        "code_excerpts": { "type": "array", "items": { "$ref": "#/$defs/code_excerpt" } }
+      }
+    },
+    "dispatch_options": {
+      "title": "Dispatch options",
+      "type": "object",
+      "required": ["mode"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "enum": ["learn"], "description": "v3 只读硬闸：仅 learn。" },
+        "timeout_ms": { "type": "integer", "minimum": 1, "description": "缺省 60000；运行时计时并负责中止 adapter。" }
+      }
+    },
+    "dispatch_payload": {
+      "title": "Dispatch payload",
+      "type": "object",
+      "required": ["anchor_ref", "anchor", "question", "context", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "anchor_ref": { "type": "string", "description": "插件生成；runtime 原样回填到 output.anchor_ref。" },
+        "anchor": { "$ref": "#/$defs/anchor" },
+        "question": { "$ref": "#/$defs/question_payload" },
+        "context": { "$ref": "#/$defs/dispatch_context" },
+        "options": { "$ref": "#/$defs/dispatch_options" }
+      }
+    },
+    "answer_payload": {
+      "title": "Answer payload (explain / steps)",
+      "type": "object",
+      "required": ["concept", "where", "how", "verify", "next"],
+      "additionalProperties": false,
+      "properties": {
+        "concept": { "type": "string" },
+        "where": { "type": "string" },
+        "how": { "type": "string" },
+        "verify": { "type": "string" },
+        "next": { "type": "string" },
+        "beats": { "type": "array", "minItems": 3, "maxItems": 5, "items": { "$ref": "#/$defs/beat" }, "description": "3–5 拍；缺失或畸形由运行时从五字段补齐。" }
+      }
+    },
+    "hint_payload": {
+      "title": "Hint payload",
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string", "description": "解析失败 / 截断 / 空文本 / 五段全空时的降级纯文本（单拍展示）。" }
+      }
+    },
+    "result_payload": {
+      "title": "Result payload",
+      "type": "object",
+      "required": ["output"],
+      "additionalProperties": false,
+      "properties": {
+        "output": { "$ref": "#/$defs/output" }
+      }
+    },
+    "error_payload": {
+      "title": "Error payload",
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string", "enum": ["unauthorized", "protocol_incompatible", "invalid_request", "unavailable", "timeout", "cancelled", "agent_failed", "internal"] },
+        "message": { "type": "string", "description": "只进日志，不直接展示给用户。" }
+      }
+    },
+    "msg_hello": {
+      "title": "Client message: hello (protocol 1)",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "hello" },
+        "payload": {
+          "type": "object",
+          "required": ["token", "runtime", "protocol"],
+          "additionalProperties": false,
+          "properties": {
+            "token": { "type": "string", "description": "等于环境变量 KOHARU_RUNTIME_TOKEN（32 字节随机 hex）。" },
+            "runtime": { "type": "string" },
+            "protocol": { "const": 1 }
+          }
+        }
+      }
+    },
+    "msg_hello_ok": {
+      "title": "Server message: hello_ok (protocol 1)",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "hello_ok" },
+        "payload": {
+          "type": "object",
+          "required": ["runtime", "protocol"],
+          "additionalProperties": false,
+          "properties": {
+            "runtime": { "type": "string" },
+            "protocol": { "const": 1 }
+          }
+        }
+      }
+    },
+    "msg_dispatch": {
+      "title": "Client message: dispatch",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "dispatch" },
+        "payload": { "$ref": "#/$defs/dispatch_payload" }
+      }
+    },
+    "msg_cancel": {
+      "title": "Client message: cancel (no id, no receipt)",
+      "type": "object",
+      "required": ["type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "cancel" },
+        "payload": {
+          "type": "object",
+          "required": ["target"],
+          "additionalProperties": false,
+          "properties": { "target": { "type": "string", "description": "要取消的 dispatch id。" } }
+        }
+      }
+    },
+    "msg_ping": {
+      "title": "Client message: ping",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "ping" },
+        "payload": { "type": "object", "additionalProperties": false, "properties": {} }
+      }
+    },
+    "msg_pong": {
+      "title": "Server message: pong",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "pong" },
+        "payload": { "type": "object", "additionalProperties": false, "properties": {} }
+      }
+    },
+    "msg_shutdown": {
+      "title": "Client message: shutdown (no id, no receipt)",
+      "type": "object",
+      "required": ["type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "shutdown" },
+        "payload": { "type": "object", "additionalProperties": false, "properties": {} }
+      }
+    },
+    "msg_result": {
+      "title": "Server message: result",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "result" },
+        "payload": { "$ref": "#/$defs/result_payload" }
+      }
+    },
+    "msg_error": {
+      "title": "Server message: error",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "error" },
+        "payload": { "$ref": "#/$defs/error_payload" }
+      }
+    },
+    "msg_busy": {
+      "title": "Server message: busy",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "busy" },
+        "payload": {
+          "type": "object",
+          "required": ["active_id"],
+          "additionalProperties": false,
+          "properties": { "active_id": { "type": "string" } }
+        }
+      }
+    },
+    "client_message": {
+      "title": "Client to runtime message (protocol 1)",
+      "description": "Godot 插件发给运行时的消息；hello / dispatch / ping 必带 id，cancel / shutdown 无 id 无回执。",
+      "oneOf": [
+        { "$ref": "#/$defs/msg_hello" },
+        { "$ref": "#/$defs/msg_dispatch" },
+        { "$ref": "#/$defs/msg_cancel" },
+        { "$ref": "#/$defs/msg_ping" },
+        { "$ref": "#/$defs/msg_shutdown" }
+      ]
+    },
+    "server_message": {
+      "title": "Runtime to client message (protocol 1)",
+      "description": "运行时发给 Godot 插件的消息；每个 dispatch id 恰好收到 result / error / busy 三者之一的终态响应。",
+      "oneOf": [
+        { "$ref": "#/$defs/msg_hello_ok" },
+        { "$ref": "#/$defs/msg_result" },
+        { "$ref": "#/$defs/msg_error" },
+        { "$ref": "#/$defs/msg_busy" },
+        { "$ref": "#/$defs/msg_pong" }
+      ]
+    },
+    "answer": {
+      "title": "Saved answer (record.answer)",
+      "description": "并入 question 记录的已解答回答；只存可重放数据与元数据（不存 prompt / 上下文 / 代码片段 / 模型名 / 模型来源 / request id / token / 凭证 / 五段式原文）。",
+      "type": "object",
+      "required": ["kind", "answered_at"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["explain", "steps", "hint"] },
+        "theme": { "type": "string", "enum": ["note", "comic", "contrast"], "description": "记下时的图示主题；缺省或未知回退 note。" },
+        "beats": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/beat" }, "description": "explain / steps 必填且非空；hint 不写。" },
+        "text": { "type": "string", "description": "仅 hint：纯文本回答；hint 必填，explain / steps 不写。" },
+        "answered_at": { "type": "string", "format": "date-time", "description": "UTC ISO 8601。" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["explain", "steps"] } }, "required": ["kind"] },
+          "then": { "required": ["beats"], "not": { "required": ["text"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "hint" } }, "required": ["kind"] },
+          "then": { "required": ["text"] }
+        }
+      ]
+    },
+    "session": {
+      "title": "opencode session reference (record.session)",
+      "description": "question 记录被「✎ 记下这个」时写入的 opencode 会话引用；未记下不写。",
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "message_id": { "type": "string", "description": "可得时才写。" }
       }
     }
   }
