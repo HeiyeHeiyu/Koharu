@@ -7,6 +7,7 @@ Koharu（小春）— Godot 4.x 编辑器内的陪伴式学习 / AI 开发插件
 1. 先读票（`gh issue view <n>`）确认 blocked-by 已清；流程拿不准先用 `/ask-matt` 路由。
 2. 加载 `/implement`（args `#<票号>`）：在纯逻辑接缝用 `/tdd` 先红后绿；全量 `bash tools/check.sh` + 实机验证通过后，调用 `/code-review` 双轴（Standards + Spec，两个带 `name` 的独立子代理，diff 固定点为开工前 HEAD）；子代理只审实现清单里的改动文件，并明确排除本地改写的 `project.godot`（否则会把维护者的本地编辑器改写误报成本次改动）。
 3. 审查发现修完（新 commit，不 amend）再全量复验，之后才 `git push origin main` 并关闭 issue；不要跳过审查直接提交、推远端、关 issue。
+4. 写规格（`/to-spec`）与 `/code-review` 的 Spec 轴时逐字段对账：落盘或展示的字段必须在 `protocol/` 或 schema 里有 producer 与载体。
 
 ## Agent skills
 
@@ -24,7 +25,7 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Dev checks
 
-Run `bash tools/check.sh` before every commit (import + GDScript parse-check + full GUT; it fails on silently skipped tests, which GUT alone reports as passing). Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
+Run `bash tools/check.sh` before every commit (import + GDScript parse-check + static guard + full GUT; it fails on silently skipped tests, which GUT alone reports as passing). The static guard catches hardcoded colors, mentor names, and garbled-text characters (U+FFFD, unused scripts, control chars) in tracked text; protocol schema parse / `$ref` integrity is guarded by a GUT test. Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
 
 ## 个人手写测试空间
 
@@ -39,3 +40,5 @@ Run `bash tools/check.sh` before every commit (import + GDScript parse-check + f
 - **派发子代理必须显式命名**：每次调用 Agent 都传 `name`（如 `review-standards-23`、`implementer-24`）；不要派匿名 / 一次性未命名 Agent，否则维护者看不到内部过程、只能干等。
 - **长任务保持可见**：额度允许时在主会话直接实现；用子代理时优先后台 + 定期同步阶段进度（先读票、TDD 红绿、测试结果、审查与修复），不要让维护者对着无输出干等。
 - **子代理失败必须报告降级**：派发被限流（429）、超时或出错时，立刻告知维护者，并在主会话降级继续或缩小任务重试；不要静默结束回合让维护者干等。
+- **写完长文要核对**：中文文档 / JSON 写入后回读关键段落并跑 `bash tools/check.sh`（第 3 步文本卫生拦 U+FFFD、异常文字脚本与控制字符，夹带的英文错词仍需回读）；发布 issue / 评论前把本地文件与 GitHub 内容逐字节核对。
+- **提交与推送分开**：`git commit` 与 `git push` 分两次命令调用；push 后用 `git ls-remote origin refs/heads/main` 核对远端；工具提示安全拦截但输出显示已成功时，先核对再告知维护者。

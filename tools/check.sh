@@ -3,7 +3,8 @@
 #   1) --import（刷新 class_name 缓存；新增 class_name 脚本后必须先跑；用隔离 APPDATA 运行，
 #      不碰用户真实编辑器设置；只对个人手写测试空间 `node_3d/` 下的脚本报错宽容，其余目录仍严格）
 #   2) 对所有 GDScript 做 --check-only 语法/类型校验（失败退出码 1）
-#   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量；代码与数据里禁止 mentor 前缀标识符）
+#   3) 机械红线 grep（addons/koharu 里禁止 Color("...") 字面量；代码与数据里禁止 mentor 前缀标识符；
+#      文本卫生：受控文本禁止 U+FFFD、仓库不用的文字脚本与控制字符，拦写入乱码。协议 schema 由 GUT 守卫）
 #   4) 全量 GUT（无头），并拦截 GUT 会「静默跳过解析失败测试却仍报 All tests passed」的坑
 #
 # 用法：bash tools/check.sh [额外的 GUT 参数，例如 -gselect=test_koharu_theme -gunit_test_name=xxx]
@@ -119,7 +120,32 @@ if grep -rniE '\bmentor' addons/koharu character_packs tests protocol --include=
   grep -rniE '\bmentor' addons/koharu character_packs tests protocol --include='*.gd' --include='*.json' --include='*.tres' --include='*.tscn' --include='*.cfg' >&2
   fail 'mentor-prefixed name found in code or data; use koharu naming'
 fi
-echo "  no hardcoded color literals or mentor identifiers"
+# 文本卫生：受控文本禁止替换符、仓库未使用的文字脚本（阿拉伯 / 天城文 / 西里尔 / 希伯来 / 泰 / 韩）与控制字符；
+# 排除三方 addons/gut 与个人 node_3d/。夹带的英文错词扫描兜不住，仍需回读。每批 20 个文件喂 grep，
+# 避免 xargs 在 Windows 大环境下 "environment is too large for exec" 静默漏检（也不要改成 xargs）。
+TEXT_FILES="$(git ls-files --cached --others --exclude-standard -- '*.md' '*.gd' '*.json' '*.sh' '*.cfg' '*.tscn' '*.tres' '*.txt' '*.yml' '*.yaml' '*.gdshader' '*.uid' 2>/dev/null | grep -v '^addons/gut/' | grep -v '^node_3d/' || true)"
+GARBLED=""
+if [ -n "$TEXT_FILES" ]; then
+  GARBLE_PATTERN='[\x{FFFD}\p{Arabic}\p{Devanagari}\p{Cyrillic}\p{Hebrew}\p{Thai}\p{Hangul}\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'
+  TEXT_BATCH=()
+  flush_text_batch() {
+    if [ "${#TEXT_BATCH[@]}" -gt 0 ]; then
+      GARBLED="$GARBLED$(grep -nHP "$GARBLE_PATTERN" "${TEXT_BATCH[@]}" 2>/dev/null || true)"$'\n'
+      TEXT_BATCH=()
+    fi
+  }
+  while IFS= read -r text_file; do
+    [ -n "$text_file" ] || continue
+    TEXT_BATCH+=("$text_file")
+    if [ "${#TEXT_BATCH[@]}" -ge 20 ]; then flush_text_batch; fi
+  done <<< "$TEXT_FILES"
+  flush_text_batch
+  if printf '%s' "$GARBLED" | grep -q .; then
+    printf '%s\n' "$GARBLED" | head -30 >&2
+    fail 'garbled text found (replacement char / unexpected script / control char); rewrite the affected lines'
+  fi
+fi
+echo "  no hardcoded color literals, mentor identifiers, or garbled text"
 
 echo "== 4/4 GUT =="
 "$GODOT" --headless --path "$ROOT" -s addons/gut/gut_cmdln.gd -gexit "$@" >"$GUT_LOG" 2>&1
