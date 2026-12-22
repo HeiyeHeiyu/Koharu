@@ -37,3 +37,11 @@
 9. **浮层像素度量不写死（缩放不变量）。**
    图示与角落短句的所有像素度量（字号、内边距、圆角、偏移、半径、曲线控制点、书签 / 提示行 / 收束句几何）都来自随 `_ui_scale` 重排的度量（`BASE_*` 基数 + 运行时缩放变量，或经 `_ui_scale` 换算）；`_draw_*` / `_layout_*` 里不写死像素数，否则非 1.0 缩放下会错位（#29 曾漏掉书签丝带、收束句圆点、漫画曲线与对照高亮）。
    - 审查动作：在 `koharu_diagram_view.gd` / `koharu_corner.gd` / 小本子浮层等绘制或布局函数里看到裸像素字面量（比例系数如 `* 0.5`、角度、循环次数、透明度除外），要求改走缩放度量并补 1.5× 的布局断言或截图核对；即使写成 `40.0 * _ui_scale` 这样的缩放算式，基数也要先命名常量（如 `MIN_LIST_HEIGHT`、`LINE_END_MARGIN`）。
+
+## Go 运行时（`runtime/`）判断项
+
+> Go 代码的机械项（`gofmt`、`go vet`、`go test`）由 `tools/check.sh` 第 5 步兜底；以下交给审查判断（环境事实与测试先例见 `docs/agents/go-env.md`）：
+
+10. **协议终态不依赖 adapter 配合。** 超时 / 取消 / 连接关闭由运行时的 ctx 与状态机驱动，adapter 只当可被放弃的 goroutine：到点先回终态并释放单飞，adapter 迟到的结果只记元数据日志（`response_ignored`）。不要同步等 adapter 返回后才检查 `ctx.Err()`，也不要在调用 `cancel()` 之后才读 `ctx.Err()`。
+11. **日志、错误与诊断永不带用户内容。** 只记 request id、耗时、错误码、生命周期等元数据；token、问句、回答、锚点 / 代码片段、会话正文、凭证不传给日志。`error.payload.message` 只取 `protocol.ErrorCode.DefaultMessage()` 的安全文案，不拼原始 err 文本。
+12. **同一事实只有一份来源。** 协议版本号、缺省程序名、错误码集合与安全文案、Go 版本下限校验等只在所属包或公共脚本定义一次；不要在 `version`、`protocol`、`server`、`check.sh`、`build-runtime.sh` 各维护一份。

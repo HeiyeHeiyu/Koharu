@@ -31,8 +31,9 @@ fi
 mkdir -p "$OUT_DIR"
 rm -f "$OUT_DIR"/koharu-runtime_"${VERSION}"_*.zip "$OUT_DIR/CHECKSUMS.txt"
 
-STAGE_ROOT="$(mktemp -d)"
-trap 'rm -rf "$STAGE_ROOT"' EXIT
+STAGE_ROOT="$OUT_DIR/.stage-$$"
+mkdir -p "$STAGE_ROOT"
+trap 'rm -rf -- "$STAGE_ROOT"' EXIT
 
 TARGETS=("windows amd64" "windows arm64" "linux amd64" "linux arm64" "darwin amd64" "darwin arm64")
 

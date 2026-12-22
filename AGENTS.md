@@ -25,7 +25,7 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Dev checks
 
-Run `bash tools/check.sh` before every commit (import + GDScript parse-check + static guard + full GUT + Go runtime vet/test; it fails on silently skipped tests, which GUT alone reports as passing). The static guard catches hardcoded colors, mentor names, and garbled-text characters (U+FFFD, unused scripts, control chars) in tracked text; protocol schema parse / `$ref` integrity is guarded by a GUT test. Step 5 runs `go vet` and `go test` in `runtime/` offline with vendored deps and hard-fails when Go is missing or older than 1.26. Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
+Run `bash tools/check.sh` before every commit (import + GDScript parse-check + static guard + full GUT + Go runtime vet/test; it fails on silently skipped tests, which GUT alone reports as passing). The static guard catches hardcoded colors, mentor names, and garbled-text characters (U+FFFD, unused scripts, control chars) in tracked text; protocol schema parse / `$ref` integrity is guarded by a GUT test. Step 5 runs `go vet` and `go test` in `runtime/` offline with vendored deps and hard-fails when Go is missing or older than 1.26. Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Go runtime dev facts (toolchain, vendored offline commands, coder/websocket pitfalls, process / WS test seams): `docs/agents/go-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
 
 ## 个人手写测试空间
 
@@ -41,4 +41,4 @@ Run `bash tools/check.sh` before every commit (import + GDScript parse-check + s
 - **长任务保持可见**：额度允许时在主会话直接实现；用子代理时优先后台 + 定期同步阶段进度（先读票、TDD 红绿、测试结果、审查与修复），不要让维护者对着无输出干等。
 - **子代理失败必须报告降级**：派发被限流（429）、超时或出错时，立刻告知维护者，并在主会话降级继续或缩小任务重试；不要静默结束回合让维护者干等。
 - **写完长文要核对**：中文文档 / JSON 写入后回读关键段落并跑 `bash tools/check.sh`（第 3 步文本卫生拦 U+FFFD、异常文字脚本与控制字符，夹带的英文错词仍需回读）；发布 issue / 评论前把本地文件与 GitHub 内容逐字节核对。
-- **提交与推送分开**：`git commit` 与 `git push` 分两次命令调用；push 后用 `git ls-remote origin refs/heads/main` 核对远端；工具提示安全拦截但输出显示已成功时，先核对再告知维护者。
+- **提交与推送分开**：`git commit` 与 `git push` 分两次命令调用；push 后用 `git ls-remote origin refs/heads/main` 核对远端。任何命令在退出码 0 或输出显示成功时，工具附加的「安全策略拦截」文案可能是假警报：以退出码、实际输出或远端状态为准，先核对事实再决定是否告知维护者，别据此让维护者重跑或改流程。
