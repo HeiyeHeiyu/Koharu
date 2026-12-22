@@ -27,7 +27,7 @@
 
 ## v3 插件与运行时（`protocol: 1`）
 
-- **协议版本**：整数 `protocol: 1`（破坏性变更才 +1）；只在就绪行与 `hello` / `hello_ok` 带，信封每条消息不重复带 `protocol`。兼容条件：`protocol` 精确相等，且 runtime 版本不低于插件内置最低版本（v3 首发 `0.1.0`）。
+- **协议版本**：整数 `protocol: 1`（破坏性变更才 +1）；只在就绪行与 `hello` / `hello_ok` 带，信封每条消息不重复带 `protocol`。兼容条件：`protocol` 精确相等，且 runtime 版本不低于插件内置最低版本（v3 首发 `0.1.0`）；`hello.runtime` 是插件要求的最低运行时版本，运行时检查自身版本不低于它。
 - **就绪行**：runtime 监听成功后向 stdout 输出单行 `KOHARU_READY {"port":54321,"runtime":"0.1.0","protocol":1}`；stdout 仅此一行，诊断走 stderr 与 `runtime.log`。插件按 `KOHARU_READY ` 前缀解析，只把 `hello_ok` 当握手成功。
 - **访问门票**：环境变量 `KOHARU_RUNTIME_TOKEN`（每次拉起由插件生成 32 字节随机 hex 的 64 位串）；runtime 读不到即拒启。token 放 WS 首条 `hello.payload.token`（不走 URL 或 HTTP 头）；缺失或校验失败回 `error`（`unauthorized` / `protocol_incompatible`）后关连接；5 秒内无合法 `hello` 或首条不是 `hello` 直接关；保留 `coder/websocket` 默认 Origin 校验。
 - **消息集合**（统一信封 `{id?, type, payload}`；`id` 必带的消息其响应原样回传 `id`）：

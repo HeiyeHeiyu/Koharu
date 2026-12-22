@@ -25,7 +25,7 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Dev checks
 
-Run `bash tools/check.sh` before every commit (import + GDScript parse-check + static guard + full GUT; it fails on silently skipped tests, which GUT alone reports as passing). The static guard catches hardcoded colors, mentor names, and garbled-text characters (U+FFFD, unused scripts, control chars) in tracked text; protocol schema parse / `$ref` integrity is guarded by a GUT test. Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
+Run `bash tools/check.sh` before every commit (import + GDScript parse-check + static guard + full GUT + Go runtime vet/test; it fails on silently skipped tests, which GUT alone reports as passing). The static guard catches hardcoded colors, mentor names, and garbled-text characters (U+FFFD, unused scripts, control chars) in tracked text; protocol schema parse / `$ref` integrity is guarded by a GUT test. Step 5 runs `go vet` and `go test` in `runtime/` offline with vendored deps and hard-fails when Go is missing or older than 1.26. Godot 4.7 console path, API traps, and the headless-editor / render smoke recipes: `docs/agents/godot-env.md`. Real-editor GUI e2e (temp copy + isolated APPDATA + probe plugin, dark/light screenshots): `docs/agents/editor-e2e.md`. Reviewer judgement rules: `CODING_STANDARDS.md`. New `.gd` files get a companion `.gd.uid` from `--import`; commit both.
 
 ## 个人手写测试空间
 
