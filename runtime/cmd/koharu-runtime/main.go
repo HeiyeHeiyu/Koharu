@@ -11,7 +11,7 @@ import (
 
 func main() {
 	os.Exit(app.Run(app.Options{
-		Program: "koharu-runtime",
+		Program: version.DefaultProgram,
 		Version: version.Version,
 		Adapter: server.UnavailableAdapter{},
 		Args:    os.Args[1:],

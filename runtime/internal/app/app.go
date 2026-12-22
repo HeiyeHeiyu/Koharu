@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/logging"
+	"github.com/HeiyeHeiyu/koharu/runtime/internal/protocol"
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/server"
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/version"
 )
@@ -50,7 +51,7 @@ type Options struct {
 func Run(opts Options) int {
 	program := opts.Program
 	if program == "" {
-		program = "koharu-runtime"
+		program = version.DefaultProgram
 	}
 	semver := opts.Version
 	if semver == "" {
@@ -86,6 +87,10 @@ func Run(opts Options) int {
 		fmt.Fprintln(stdout, version.Line(program, semver))
 		return 0
 	}
+	if !isLoopbackListen(listenAddr) {
+		fmt.Fprintf(stderr, "%s: --listen must bind a loopback address (127.0.0.1 or ::1), got %q\n", program, listenAddr)
+		return 2
+	}
 
 	token := getenv("KOHARU_RUNTIME_TOKEN")
 	if token == "" {
@@ -104,7 +109,7 @@ func Run(opts Options) int {
 		logWriter = rotating
 	}
 	logger := logging.New(logWriter)
-	logger.Info("start", logging.Str("version", semver), logging.Int("protocol", version.Protocol))
+	logger.Info("start", logging.Str("version", semver), logging.Int("protocol", protocol.ProtocolVersion))
 
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -135,7 +140,7 @@ func Run(opts Options) int {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()
 
-	ready, err := json.Marshal(readyLine{Port: tcpAddr.Port, Runtime: semver, Protocol: version.Protocol})
+	ready, err := json.Marshal(readyLine{Port: tcpAddr.Port, Runtime: semver, Protocol: protocol.ProtocolVersion})
 	if err != nil {
 		logger.Info("ready_failed")
 		return 1
@@ -178,4 +183,14 @@ func Run(opts Options) int {
 	_ = listener.Close()
 	logger.Info("stop")
 	return exitCode
+}
+
+// isLoopbackListen 只允许回环监听地址（127.0.0.1 / ::1 等回环 IP），杜绝误绑外部网卡。
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

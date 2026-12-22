@@ -7,8 +7,8 @@ import (
 	"runtime/debug"
 )
 
-// Protocol 是插件与运行时之间的协议版本号；破坏性变更才 +1，新增可选字段不升。
-const Protocol = 1
+// DefaultProgram 是运行时可执行文件的缺省自述名。
+const DefaultProgram = "koharu-runtime"
 
 // Version 是运行时语义化版本；发布构建用 -ldflags -X 注入。
 var Version = "0.1.0"
@@ -26,15 +26,10 @@ func ShortRevision() string {
 	return "unknown"
 }
 
-// String 返回 --version 单行：<program> <semver> (<短 hash>, go<版本>)。
-func String(program string) string {
-	return Line(program, Version)
-}
-
-// Line 用给定语义化版本拼 --version 单行，供装配层注入版本时复用同一格式。
+// Line 返回 --version 单行：<program> <semver> (<短 hash>, go<版本>)。
 func Line(program, semver string) string {
 	if program == "" {
-		program = "koharu-runtime"
+		program = DefaultProgram
 	}
 	return fmt.Sprintf("%s %s (%s, %s)", program, semver, ShortRevision(), runtime.Version())
 }

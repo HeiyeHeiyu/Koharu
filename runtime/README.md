@@ -22,8 +22,8 @@ koharu-runtime [--version] [--listen addr] [--log-file path] [--watch-stdin]
 | `--version` | 打印 `koharu-runtime <semver> (<短 hash>, go<版本>)` 后退出；不需要门票 |
 | 环境变量 `KOHARU_RUNTIME_TOKEN` | 必填访问门票（每次拉起由插件生成 32 字节随机 hex）；读不到就拒启（退出码 2），不写 stdout |
 | 就绪行 | 监听成功后向 stdout 输出唯一一行 `KOHARU_READY {"port":54321,"runtime":"0.1.0","protocol":1}`；其余诊断只走 `--log-file` / stderr |
-| `--listen addr` | 内部调试用，缺省 `127.0.0.1:0`（系统分配端口）；不暴露进 UI 与配置 |
-| `--log-file path` | 写入 1 MiB × 3 份轮转的诊断日志（当前 + `.1` + `.2`）；缺省写 stderr。日志只记生命周期 / 握手 / 请求耗时 / 错误码等元数据，永不记 token、问句、回答、代码片段或会话正文 |
+| `--listen addr` | 内部调试用，缺省 `127.0.0.1:0`（系统分配端口）；只接受回环地址（`127.0.0.1` / `::1`），不暴露进 UI 与配置 |
+| `--log-file path` | 写入 1 MiB × 3 份轮转的诊断日志（当前 + `.1` + `.2`）；缺省写 stderr。Godot 插件接线时传入 `EditorPaths.get_data_dir()/koharu/logs/runtime.log`。日志只记生命周期 / 握手 / 请求耗时 / 错误码等元数据，永不记 token、问句、回答、代码片段或会话正文 |
 | `--watch-stdin` | 父进程以管道拉起时开启：stdin 到 EOF 即自退（编辑器崩溃兜底）；无头手动运行不要开 |
 
 退出：收到 WS `shutdown` 后中止在飞请求、以 1001 关闭连接、≤1 秒退出；`SIGINT` / `SIGTERM` 同样触发停机。

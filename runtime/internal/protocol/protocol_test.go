@@ -53,22 +53,28 @@ func TestMarshalProducesEnvelopeWithObjectPayload(t *testing.T) {
 	}
 }
 
-func TestParseHelloRequiresTypedFields(t *testing.T) {
-	hello, err := ParseHello(json.RawMessage(`{"token":"tok","runtime":"0.1.0","protocol":1}`))
-	if err != nil {
-		t.Fatalf("ParseHello: %v", err)
+func TestProtocolVersionIsOne(t *testing.T) {
+	if ProtocolVersion != 1 {
+		t.Fatalf("ProtocolVersion = %d, want 1", ProtocolVersion)
 	}
-	if hello.Token != "tok" || hello.Runtime != "0.1.0" || hello.Protocol != 1 {
-		t.Fatalf("unexpected hello: %+v", hello)
+}
+
+func TestParseHelloAcceptsMissingFieldsAsZeroValues(t *testing.T) {
+	hello, err := ParseHello(json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("ParseHello empty object: %v", err)
+	}
+	if hello.Token != "" || hello.Runtime != "" || hello.Protocol != 0 {
+		t.Fatalf("unexpected zero hello: %+v", hello)
 	}
 	for _, raw := range []string{
-		`{}`,
-		`{"token":"tok","runtime":"0.1.0"}`,
+		`[]`,
 		`{"token":1,"runtime":"0.1.0","protocol":1}`,
 		`{"token":"tok","runtime":"0.1.0","protocol":"1"}`,
+		`{"token":"tok","runtime":2,"protocol":1}`,
 	} {
 		if _, err := ParseHello(json.RawMessage(raw)); err == nil {
-			t.Errorf("ParseHello(%s): expected error", raw)
+			t.Errorf("ParseHello(%s): expected shape error", raw)
 		}
 	}
 }
@@ -171,6 +177,13 @@ func TestCompareSemver(t *testing.T) {
 		{"0.1.0", "0.1.1", -1},
 		{"1.0.0", "0.99.99", 1},
 		{"0.10.0", "0.9.0", 1},
+		{"0.1.0-beta", "0.1.0", -1},
+		{"0.1.0", "0.1.0-beta", 1},
+		{"0.1.0-beta.2", "0.1.0-beta.11", -1},
+		{"0.1.0-alpha", "0.1.0-beta", -1},
+		{"0.1.0-alpha.1", "0.1.0-alpha", 1},
+		{"0.1.0+build.1", "0.1.0", 0},
+		{"0.1.0-rc.1+build", "0.1.0-rc.1", 0},
 	}
 	for _, c := range cases {
 		got, err := CompareSemver(c.a, c.b)
@@ -181,7 +194,7 @@ func TestCompareSemver(t *testing.T) {
 			t.Errorf("CompareSemver(%s,%s) = %d, want %d", c.a, c.b, got, c.want)
 		}
 	}
-	for _, bad := range []string{"", "1.0", "v0.1.0", "0.1.x", "0.1.0.0", "01.2.3"} {
+	for _, bad := range []string{"", "1.0", "v0.1.0", "0.1.x", "0.1.0.0", "01.2.3", "0.1.0-", "0.1.0-01", "0.1.0+", "0.1.0-beta..1"} {
 		if _, err := CompareSemver(bad, "0.1.0"); err == nil {
 			t.Errorf("CompareSemver(%q): expected error", bad)
 		}

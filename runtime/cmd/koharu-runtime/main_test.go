@@ -264,6 +264,22 @@ func TestProcessServesWSAndShutsDownWithinOneSecond(t *testing.T) {
 	}
 }
 
+func TestListenRejectsNonLoopbackAddress(t *testing.T) {
+	cmd := helperCommand(map[string]string{"KOHARU_RUNTIME_TOKEN": "tok"}, "--listen", "0.0.0.0:0")
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err == nil {
+		t.Fatal("binding a non-loopback address must fail")
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout must stay empty for invalid --listen, got %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "loopback") {
+		t.Fatalf("stderr should explain loopback requirement, got %q", stderr.String())
+	}
+}
+
 func TestWatchStdinEOFExitsCleanly(t *testing.T) {
 	cmd := helperCommand(map[string]string{"KOHARU_RUNTIME_TOKEN": "stdin-token"}, "--listen", "127.0.0.1:0", "--watch-stdin")
 	stdoutPipe, err := cmd.StdoutPipe()

@@ -14,12 +14,9 @@ if ! command -v go >/dev/null 2>&1; then
   echo "build-runtime: go not found; install Go >= 1.26" >&2
   exit 1
 fi
-GO_VERSION="$(go env GOVERSION)"
-GO_MINOR="$(printf '%s' "$GO_VERSION" | sed -nE 's/^go1\.([0-9]+).*/\1/p')"
-if [ -z "$GO_MINOR" ] || [ "$GO_MINOR" -lt 26 ]; then
-  echo "build-runtime: Go >= 1.26 required (found ${GO_VERSION:-unknown})" >&2
-  exit 1
-fi
+# shellcheck source=tools/go-version.sh
+source "$ROOT/tools/go-version.sh"
+require_go_126 || { echo "build-runtime: unsupported Go toolchain" >&2; exit 1; }
 
 VERSION="${1:-$(sed -nE 's/^var Version = "([^"]+)"/\1/p' "$RUNTIME_DIR/internal/version/version.go")}"
 if [ -z "$VERSION" ]; then

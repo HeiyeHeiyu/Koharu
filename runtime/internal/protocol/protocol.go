@@ -37,15 +37,29 @@ const (
 	ErrInternal             ErrorCode = "internal"
 )
 
+var errorMessages = map[ErrorCode]string{
+	ErrUnauthorized:         "handshake rejected",
+	ErrProtocolIncompatible: "protocol or runtime version mismatch",
+	ErrInvalidRequest:       "invalid request",
+	ErrUnavailable:          "adapter unavailable",
+	ErrTimeout:              "request timed out",
+	ErrCancelled:            "request cancelled",
+	ErrAgentFailed:          "agent failed",
+	ErrInternal:             "internal error",
+}
+
 // Valid 报告错误码是否在封闭集合内。
 func (c ErrorCode) Valid() bool {
-	switch c {
-	case ErrUnauthorized, ErrProtocolIncompatible, ErrInvalidRequest, ErrUnavailable,
-		ErrTimeout, ErrCancelled, ErrAgentFailed, ErrInternal:
-		return true
-	default:
-		return false
+	_, ok := errorMessages[c]
+	return ok
+}
+
+// DefaultMessage 返回错误码的安全诊断文案（不含任何用户内容，可直接给插件与日志）。
+func (c ErrorCode) DefaultMessage() string {
+	if message, ok := errorMessages[c]; ok {
+		return message
 	}
+	return errorMessages[ErrInternal]
 }
 
 // 消息类型。
@@ -83,16 +97,9 @@ func ParseEnvelope(data []byte) (Envelope, error) {
 		}
 		env.ID = id
 	}
-	typeRaw, err := requiredField(fields, "type", "message")
+	msgType, err := requiredString(fields, "type", "message", true)
 	if err != nil {
 		return Envelope{}, err
-	}
-	msgType, err := decodeString(typeRaw, "type")
-	if err != nil {
-		return Envelope{}, err
-	}
-	if strings.TrimSpace(msgType) == "" {
-		return Envelope{}, errors.New("protocol: type must be non-empty")
 	}
 	payloadRaw, err := requiredField(fields, "payload", "message")
 	if err != nil {
@@ -129,33 +136,28 @@ type HelloPayload struct {
 	Protocol int    `json:"protocol"`
 }
 
-// ParseHello 解析 hello 载荷；三个字段都必须存在且类型正确。
+// ParseHello 解析 hello 载荷：必须是 JSON 对象；字段类型错报错，字段缺失留零值（由握手校验分类：
+// 缺 token 归 unauthorized，缺 protocol / runtime 归 protocol_incompatible）。
 func ParseHello(payload json.RawMessage) (HelloPayload, error) {
 	fields, err := objectFields(payload, "hello payload")
 	if err != nil {
 		return HelloPayload{}, err
 	}
 	var hello HelloPayload
-	tokenRaw, err := requiredField(fields, "token", "hello")
-	if err != nil {
-		return HelloPayload{}, err
+	if raw, ok := fields["token"]; ok {
+		if hello.Token, err = decodeString(raw, "hello.token"); err != nil {
+			return HelloPayload{}, err
+		}
 	}
-	if hello.Token, err = decodeString(tokenRaw, "hello.token"); err != nil {
-		return HelloPayload{}, err
+	if raw, ok := fields["runtime"]; ok {
+		if hello.Runtime, err = decodeString(raw, "hello.runtime"); err != nil {
+			return HelloPayload{}, err
+		}
 	}
-	runtimeRaw, err := requiredField(fields, "runtime", "hello")
-	if err != nil {
-		return HelloPayload{}, err
-	}
-	if hello.Runtime, err = decodeString(runtimeRaw, "hello.runtime"); err != nil {
-		return HelloPayload{}, err
-	}
-	protocolRaw, err := requiredField(fields, "protocol", "hello")
-	if err != nil {
-		return HelloPayload{}, err
-	}
-	if err := json.Unmarshal(protocolRaw, &hello.Protocol); err != nil {
-		return HelloPayload{}, errors.New("protocol: hello.protocol must be an integer")
+	if raw, ok := fields["protocol"]; ok {
+		if err := json.Unmarshal(raw, &hello.Protocol); err != nil {
+			return HelloPayload{}, errors.New("protocol: hello.protocol must be an integer")
+		}
 	}
 	return hello, nil
 }
@@ -180,16 +182,9 @@ func ParseCancel(payload json.RawMessage) (CancelPayload, error) {
 	if err != nil {
 		return CancelPayload{}, err
 	}
-	targetRaw, err := requiredField(fields, "target", "cancel")
+	target, err := requiredString(fields, "target", "cancel", true)
 	if err != nil {
 		return CancelPayload{}, err
-	}
-	target, err := decodeString(targetRaw, "cancel.target")
-	if err != nil {
-		return CancelPayload{}, err
-	}
-	if target == "" {
-		return CancelPayload{}, errors.New("protocol: cancel.target must be non-empty")
 	}
 	return CancelPayload{Target: target}, nil
 }
@@ -276,16 +271,9 @@ func ParseDispatch(payload json.RawMessage) (DispatchRequest, error) {
 	if err != nil {
 		return DispatchRequest{}, err
 	}
-	anchorRefRaw, err := requiredField(top, "anchor_ref", "dispatch")
+	anchorRef, err := requiredString(top, "anchor_ref", "dispatch", true)
 	if err != nil {
 		return DispatchRequest{}, err
-	}
-	anchorRef, err := decodeString(anchorRefRaw, "dispatch.anchor_ref")
-	if err != nil {
-		return DispatchRequest{}, err
-	}
-	if anchorRef == "" {
-		return DispatchRequest{}, errors.New("protocol: dispatch.anchor_ref must be non-empty")
 	}
 	anchorRaw, err := requiredField(top, "anchor", "dispatch")
 	if err != nil {
@@ -295,16 +283,8 @@ func ParseDispatch(payload json.RawMessage) (DispatchRequest, error) {
 	if err != nil {
 		return DispatchRequest{}, err
 	}
-	editorRaw, err := requiredField(anchorFields, "editor", "dispatch.anchor")
-	if err != nil {
+	if _, err := requiredString(anchorFields, "editor", "dispatch.anchor", true); err != nil {
 		return DispatchRequest{}, err
-	}
-	editor, err := decodeString(editorRaw, "dispatch.anchor.editor")
-	if err != nil {
-		return DispatchRequest{}, err
-	}
-	if editor == "" {
-		return DispatchRequest{}, errors.New("protocol: dispatch.anchor.editor must be non-empty")
 	}
 	question, err := parseQuestion(top)
 	if err != nil {
@@ -336,16 +316,9 @@ func parseQuestion(top map[string]json.RawMessage) (Question, error) {
 	if err != nil {
 		return Question{}, err
 	}
-	textRaw, err := requiredField(fields, "text", "dispatch.question")
+	text, err := requiredString(fields, "text", "dispatch.question", true)
 	if err != nil {
 		return Question{}, err
-	}
-	text, err := decodeString(textRaw, "dispatch.question.text")
-	if err != nil {
-		return Question{}, err
-	}
-	if text == "" {
-		return Question{}, errors.New("protocol: dispatch.question.text must be non-empty")
 	}
 	question := Question{Text: text}
 	beatsRaw, ok := fields["beats"]
@@ -360,22 +333,15 @@ func parseQuestion(top map[string]json.RawMessage) (Question, error) {
 		return Question{}, fmt.Errorf("protocol: dispatch.question.beats has %d items, max %d", len(beats), MaxQuestionBeats)
 	}
 	for i, beat := range beats {
-		beatFields, err := objectFields(beat, fmt.Sprintf("dispatch.question.beats[%d]", i))
+		what := fmt.Sprintf("dispatch.question.beats[%d]", i)
+		beatFields, err := objectFields(beat, what)
 		if err != nil {
 			return Question{}, err
 		}
-		idRaw, err := requiredField(beatFields, "id", fmt.Sprintf("dispatch.question.beats[%d]", i))
-		if err != nil {
+		if _, err := requiredString(beatFields, "id", what, true); err != nil {
 			return Question{}, err
 		}
-		if _, err := decodeString(idRaw, fmt.Sprintf("dispatch.question.beats[%d].id", i)); err != nil {
-			return Question{}, err
-		}
-		beatTextRaw, err := requiredField(beatFields, "text", fmt.Sprintf("dispatch.question.beats[%d]", i))
-		if err != nil {
-			return Question{}, err
-		}
-		if _, err := decodeString(beatTextRaw, fmt.Sprintf("dispatch.question.beats[%d].text", i)); err != nil {
+		if _, err := requiredString(beatFields, "text", what, false); err != nil {
 			return Question{}, err
 		}
 	}
@@ -392,19 +358,11 @@ func parseContext(top map[string]json.RawMessage) (Context, error) {
 	if err != nil {
 		return Context{}, err
 	}
-	editorVersionRaw, err := requiredField(fields, "editor_version", "dispatch.context")
+	editorVersion, err := requiredString(fields, "editor_version", "dispatch.context", false)
 	if err != nil {
 		return Context{}, err
 	}
-	editorVersion, err := decodeString(editorVersionRaw, "dispatch.context.editor_version")
-	if err != nil {
-		return Context{}, err
-	}
-	projectNameRaw, err := requiredField(fields, "project_name", "dispatch.context")
-	if err != nil {
-		return Context{}, err
-	}
-	projectName, err := decodeString(projectNameRaw, "dispatch.context.project_name")
+	projectName, err := requiredString(fields, "project_name", "dispatch.context", false)
 	if err != nil {
 		return Context{}, err
 	}
@@ -415,15 +373,12 @@ func parseContext(top map[string]json.RawMessage) (Context, error) {
 			return Context{}, errors.New("protocol: dispatch.context.recent_actions must be an array")
 		}
 		for i, item := range actions {
-			itemFields, err := objectFields(item, fmt.Sprintf("dispatch.context.recent_actions[%d]", i))
+			what := fmt.Sprintf("dispatch.context.recent_actions[%d]", i)
+			itemFields, err := objectFields(item, what)
 			if err != nil {
 				return Context{}, err
 			}
-			nameRaw, err := requiredField(itemFields, "name", fmt.Sprintf("dispatch.context.recent_actions[%d]", i))
-			if err != nil {
-				return Context{}, err
-			}
-			if _, err := decodeString(nameRaw, fmt.Sprintf("dispatch.context.recent_actions[%d].name", i)); err != nil {
+			if _, err := requiredString(itemFields, "name", what, false); err != nil {
 				return Context{}, err
 			}
 		}
@@ -459,11 +414,7 @@ func parseOptions(top map[string]json.RawMessage) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	modeRaw, err := requiredField(fields, "mode", "dispatch.options")
-	if err != nil {
-		return 0, err
-	}
-	mode, err := decodeString(modeRaw, "dispatch.options.mode")
+	mode, err := requiredString(fields, "mode", "dispatch.options", true)
 	if err != nil {
 		return 0, err
 	}
@@ -484,7 +435,8 @@ func parseOptions(top map[string]json.RawMessage) (int, error) {
 	return timeoutMS, nil
 }
 
-// CompareSemver 比较两个 x.y.z 版本：返回 -1 / 0 / 1；不是纯 x.y.z 时返回错误。
+// CompareSemver 按 SemVer 2.0 优先级比较两个版本（含预发布标签，忽略 +build 元数据）：
+// 返回 -1 / 0 / 1；不是 x.y.z[-pre][+build] 时返回错误。
 func CompareSemver(a, b string) (int, error) {
 	va, err := parseSemver(a)
 	if err != nil {
@@ -495,38 +447,147 @@ func CompareSemver(a, b string) (int, error) {
 		return 0, err
 	}
 	for i := 0; i < 3; i++ {
-		if va[i] < vb[i] {
+		if va.core[i] < vb.core[i] {
 			return -1, nil
 		}
-		if va[i] > vb[i] {
+		if va.core[i] > vb.core[i] {
 			return 1, nil
 		}
 	}
-	return 0, nil
+	return comparePrerelease(va.pre, vb.pre), nil
 }
 
-func parseSemver(value string) ([3]int, error) {
-	var out [3]int
-	parts := strings.Split(value, ".")
+type semver struct {
+	core [3]int
+	pre  []string
+}
+
+func parseSemver(value string) (semver, error) {
+	var out semver
+	invalid := func() (semver, error) {
+		return semver{}, fmt.Errorf("protocol: invalid semver %q", value)
+	}
+	main := value
+	if idx := strings.IndexByte(main, '+'); idx >= 0 {
+		build := main[idx+1:]
+		main = main[:idx]
+		if build == "" || !validSemverIdentifiers(build, false) {
+			return invalid()
+		}
+	}
+	if idx := strings.IndexByte(main, '-'); idx >= 0 {
+		pre := main[idx+1:]
+		main = main[:idx]
+		if pre == "" || !validSemverIdentifiers(pre, true) {
+			return invalid()
+		}
+		out.pre = strings.Split(pre, ".")
+	}
+	parts := strings.Split(main, ".")
 	if len(parts) != 3 {
-		return out, fmt.Errorf("protocol: invalid semver %q", value)
+		return invalid()
 	}
 	for i, part := range parts {
 		if part == "" || (len(part) > 1 && part[0] == '0') {
-			return out, fmt.Errorf("protocol: invalid semver %q", value)
+			return invalid()
 		}
 		for _, r := range part {
 			if r < '0' || r > '9' {
-				return out, fmt.Errorf("protocol: invalid semver %q", value)
+				return invalid()
 			}
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil {
-			return out, fmt.Errorf("protocol: invalid semver %q", value)
+			return invalid()
 		}
-		out[i] = n
+		out.core[i] = n
 	}
 	return out, nil
+}
+
+func validSemverIdentifiers(value string, rejectLeadingZero bool) bool {
+	for _, ident := range strings.Split(value, ".") {
+		if ident == "" {
+			return false
+		}
+		numeric := true
+		for _, r := range ident {
+			if r < '0' || r > '9' {
+				numeric = false
+			}
+			if !(r >= '0' && r <= '9') && !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && r != '-' {
+				return false
+			}
+		}
+		if numeric && rejectLeadingZero && len(ident) > 1 && ident[0] == '0' {
+			return false
+		}
+	}
+	return true
+}
+
+func comparePrerelease(a, b []string) int {
+	if len(a) == 0 && len(b) == 0 {
+		return 0
+	}
+	if len(a) == 0 {
+		return 1
+	}
+	if len(b) == 0 {
+		return -1
+	}
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] == b[i] {
+			continue
+		}
+		aNum, bNum := isAllDigits(a[i]), isAllDigits(b[i])
+		switch {
+		case aNum && bNum:
+			av, _ := strconv.Atoi(a[i])
+			bv, _ := strconv.Atoi(b[i])
+			if av < bv {
+				return -1
+			}
+			return 1
+		case aNum:
+			return -1
+		case bNum:
+			return 1
+		default:
+			return strings.Compare(a[i], b[i])
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
+}
+
+func isAllDigits(value string) bool {
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func requiredString(fields map[string]json.RawMessage, key, what string, nonEmpty bool) (string, error) {
+	raw, err := requiredField(fields, key, what)
+	if err != nil {
+		return "", err
+	}
+	value, err := decodeString(raw, what+"."+key)
+	if err != nil {
+		return "", err
+	}
+	if nonEmpty && strings.TrimSpace(value) == "" {
+		return "", fmt.Errorf("protocol: %s.%s must be non-empty", what, key)
+	}
+	return value, nil
 }
 
 func objectFields(raw json.RawMessage, what string) (map[string]json.RawMessage, error) {

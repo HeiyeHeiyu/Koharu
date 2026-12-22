@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -203,7 +204,10 @@ func TestHandshakeRejectsBadCredentialsAndCloses(t *testing.T) {
 		wantCode protocol.ErrorCode
 	}{
 		{"wrong token", protocol.HelloPayload{Token: "wrong", Runtime: "0.1.0", Protocol: 1}, protocol.ErrUnauthorized},
+		{"missing token", protocol.HelloPayload{Runtime: "0.1.0", Protocol: 1}, protocol.ErrUnauthorized},
 		{"protocol mismatch", protocol.HelloPayload{Token: testToken, Runtime: "0.1.0", Protocol: 2}, protocol.ErrProtocolIncompatible},
+		{"missing protocol", protocol.HelloPayload{Token: testToken, Runtime: "0.1.0"}, protocol.ErrProtocolIncompatible},
+		{"missing runtime", protocol.HelloPayload{Token: testToken, Protocol: 1}, protocol.ErrProtocolIncompatible},
 		{"runtime too old", protocol.HelloPayload{Token: testToken, Runtime: "9.0.0", Protocol: 1}, protocol.ErrProtocolIncompatible},
 		{"runtime malformed", protocol.HelloPayload{Token: testToken, Runtime: "latest", Protocol: 1}, protocol.ErrProtocolIncompatible},
 	}
@@ -421,6 +425,117 @@ func TestShutdownCancelsInFlightAndClosesGoingAway(t *testing.T) {
 	err := expectReadError(t, conn)
 	if status := websocket.CloseStatus(err); status != websocket.StatusGoingAway {
 		t.Fatalf("close status = %d, want 1001 (err=%v)", status, err)
+	}
+}
+
+func TestMissingIDsAndDuplicateDispatchAreIgnored(t *testing.T) {
+	env := newTestEnv(t, nil, 0)
+	conn := handshake(t, env)
+
+	sendMsg(t, conn, "", protocol.TypePing, protocol.EmptyPayload{})
+	sendMsg(t, conn, "p1", protocol.TypePing, protocol.EmptyPayload{})
+	if reply := readMsg(t, conn); reply.Type != protocol.TypePong || reply.ID != "p1" {
+		t.Fatalf("ping without id must be ignored, got first reply %+v", reply)
+	}
+
+	sendMsg(t, conn, "", protocol.TypeDispatch, validDispatch())
+	sendMsg(t, conn, "p2", protocol.TypePing, protocol.EmptyPayload{})
+	if reply := readMsg(t, conn); reply.Type != protocol.TypePong || reply.ID != "p2" {
+		t.Fatalf("dispatch without id must be ignored, got first reply %+v", reply)
+	}
+
+	sendMsg(t, conn, "d1", protocol.TypeDispatch, validDispatch())
+	if reply := readMsg(t, conn); reply.Type != protocol.TypeError || reply.ID != "d1" {
+		t.Fatalf("first dispatch reply = %+v", reply)
+	}
+	sendMsg(t, conn, "d1", protocol.TypeDispatch, validDispatch())
+	sendMsg(t, conn, "p3", protocol.TypePing, protocol.EmptyPayload{})
+	if reply := readMsg(t, conn); reply.Type != protocol.TypePong || reply.ID != "p3" {
+		t.Fatalf("duplicate dispatch id must be ignored, got first reply %+v", reply)
+	}
+	logs := env.logs.String()
+	for _, want := range []string{"event=ping_invalid", "event=dispatch_invalid", "event=dispatch_duplicate"} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("logs missing %q:\n%s", want, logs)
+		}
+	}
+}
+
+func TestTimeoutTerminalSentEvenWhenAdapterIgnoresContext(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	adapter := adapterFunc(func(ctx context.Context, req protocol.DispatchRequest) (protocol.ResultPayload, error) {
+		if req.RequestID == "d1" {
+			close(started)
+			<-release // 故意忽略 ctx，验证运行时仍回 timeout 并释放单飞
+			return protocol.ResultPayload{}, errors.New("late failure")
+		}
+		return protocol.ResultPayload{
+			Output: protocol.Output{Kind: "hint", AnchorRef: req.AnchorRef, Payload: map[string]any{"text": "ok"}},
+		}, nil
+	})
+	env := newTestEnv(t, adapter, 0)
+	conn := handshake(t, env)
+	dispatch := validDispatch()
+	dispatch["options"] = map[string]any{"mode": "learn", "timeout_ms": 30}
+	sendMsg(t, conn, "d1", protocol.TypeDispatch, dispatch)
+	<-started
+	reply := readMsg(t, conn)
+	if reply.Type != protocol.TypeError || reply.ID != "d1" {
+		t.Fatalf("timeout reply = %+v", reply)
+	}
+	if got := decodePayload[protocol.ErrorPayload](t, reply); got.Code != protocol.ErrTimeout {
+		t.Fatalf("timeout code = %+v", got)
+	}
+	sendMsg(t, conn, "d2", protocol.TypeDispatch, validDispatch())
+	if reply := readMsg(t, conn); reply.Type != protocol.TypeResult || reply.ID != "d2" {
+		t.Fatalf("single-flight should be released after timeout, got %+v", reply)
+	}
+	close(release)
+	waitForLog(t, env, "event=response_ignored")
+}
+
+func TestCancelTerminalSentEvenWhenAdapterIgnoresContext(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	adapter := adapterFunc(func(ctx context.Context, req protocol.DispatchRequest) (protocol.ResultPayload, error) {
+		if req.RequestID == "d1" {
+			close(started)
+			<-release // 故意忽略 ctx，验证取消先回终态
+			return protocol.ResultPayload{}, errors.New("late failure")
+		}
+		return protocol.ResultPayload{
+			Output: protocol.Output{Kind: "hint", AnchorRef: req.AnchorRef, Payload: map[string]any{"text": "ok"}},
+		}, nil
+	})
+	env := newTestEnv(t, adapter, 0)
+	conn := handshake(t, env)
+	sendMsg(t, conn, "d1", protocol.TypeDispatch, validDispatch())
+	<-started
+	sendMsg(t, conn, "", protocol.TypeCancel, protocol.CancelPayload{Target: "d1"})
+	reply := readMsg(t, conn)
+	if reply.Type != protocol.TypeError || reply.ID != "d1" {
+		t.Fatalf("cancel reply = %+v", reply)
+	}
+	if got := decodePayload[protocol.ErrorPayload](t, reply); got.Code != protocol.ErrCancelled {
+		t.Fatalf("cancel code = %+v", got)
+	}
+	sendMsg(t, conn, "d2", protocol.TypeDispatch, validDispatch())
+	if reply := readMsg(t, conn); reply.Type != protocol.TypeResult || reply.ID != "d2" {
+		t.Fatalf("single-flight should be released after cancel, got %+v", reply)
+	}
+	close(release)
+	waitForLog(t, env, "event=response_ignored")
+}
+
+func waitForLog(t *testing.T, env *testEnv, substr string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(env.logs.String(), substr) {
+		if time.Now().After(deadline) {
+			t.Fatalf("logs missing %q:\n%s", substr, env.logs.String())
+		}
+		runtime.Gosched()
 	}
 }
 

@@ -122,6 +122,7 @@ type conn struct {
 	writeMu  sync.Mutex
 	flightMu sync.Mutex
 	active   *flight
+	seen     map[string]struct{}
 }
 
 func (s *Server) addConn(c *conn) {
@@ -145,7 +146,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(protocol.MaxMessageBytes)
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &conn{s: s, ws: ws, ctx: ctx, cancel: cancel}
+	c := &conn{s: s, ws: ws, ctx: ctx, cancel: cancel, seen: make(map[string]struct{})}
 	s.addConn(c)
 	defer s.removeConn(c)
 	defer cancel()
@@ -173,13 +174,13 @@ func (s *Server) serveConn(c *conn) {
 	hello, err := protocol.ParseHello(env.Payload)
 	if err != nil {
 		s.log.Info("handshake_rejected", logging.Str("reason", "malformed_hello"))
-		_ = c.send(env.ID, protocol.TypeError, protocol.ErrorPayload{Code: protocol.ErrInvalidRequest, Message: "malformed hello"})
+		_ = c.sendEnvError(env.ID, protocol.ErrInvalidRequest)
 		c.closeWithTimeout(websocket.StatusPolicyViolation, "handshake failed")
 		return
 	}
 	if failCode := s.checkHello(hello); failCode != "" {
 		s.log.Info("handshake_rejected", logging.Str("reason", string(failCode)))
-		_ = c.send(env.ID, protocol.TypeError, protocol.ErrorPayload{Code: failCode, Message: "handshake rejected"})
+		_ = c.sendEnvError(env.ID, failCode)
 		c.closeWithTimeout(websocket.StatusPolicyViolation, string(failCode))
 		return
 	}
@@ -197,6 +198,10 @@ func (s *Server) serveConn(c *conn) {
 		}
 		switch env.Type {
 		case protocol.TypePing:
+			if env.ID == "" {
+				s.log.Info("ping_invalid", logging.Str("reason", "missing_id"))
+				continue
+			}
 			if err := c.send(env.ID, protocol.TypePong, protocol.EmptyPayload{}); err != nil {
 				c.logReadEnd(err)
 				return
@@ -258,6 +263,10 @@ func (c *conn) send(id, msgType string, payload any) error {
 	return c.ws.Write(ctx, websocket.MessageText, data)
 }
 
+func (c *conn) sendEnvError(id string, code protocol.ErrorCode) error {
+	return c.send(id, protocol.TypeError, protocol.ErrorPayload{Code: code, Message: code.DefaultMessage()})
+}
+
 func (c *conn) logReadEnd(err error) {
 	switch {
 	case errors.Is(err, websocket.ErrMessageTooBig):
@@ -276,21 +285,25 @@ func (c *conn) logReadEnd(err error) {
 func (c *conn) handleDispatch(env protocol.Envelope) {
 	if env.ID == "" {
 		c.s.log.Info("dispatch_invalid", logging.Str("reason", "missing_id"))
-		_ = c.send("", protocol.TypeError, protocol.ErrorPayload{Code: protocol.ErrInvalidRequest, Message: "missing id"})
 		return
 	}
 	c.flightMu.Lock()
+	if _, duplicate := c.seen[env.ID]; duplicate {
+		c.flightMu.Unlock()
+		c.s.log.Info("dispatch_duplicate", logging.Str("id", env.ID))
+		return
+	}
+	c.seen[env.ID] = struct{}{}
 	active := c.active
 	c.flightMu.Unlock()
 	if active != nil {
-		_ = c.send(env.ID, protocol.TypeBusy, protocol.BusyPayload{ActiveID: active.id})
-		c.s.log.Info("dispatch_busy", logging.Str("id", env.ID))
+		c.replyBusy(env.ID, active.id)
 		return
 	}
 	req, err := protocol.ParseDispatch(env.Payload)
 	if err != nil {
 		c.s.log.Info("dispatch_invalid", logging.Str("id", env.ID))
-		_ = c.send(env.ID, protocol.TypeError, protocol.ErrorPayload{Code: protocol.ErrInvalidRequest, Message: "invalid dispatch"})
+		_ = c.sendEnvError(env.ID, protocol.ErrInvalidRequest)
 		return
 	}
 	req.RequestID = env.ID
@@ -302,8 +315,7 @@ func (c *conn) handleDispatch(env protocol.Envelope) {
 		otherID := c.active.id
 		c.flightMu.Unlock()
 		cancel()
-		_ = c.send(env.ID, protocol.TypeBusy, protocol.BusyPayload{ActiveID: otherID})
-		c.s.log.Info("dispatch_busy", logging.Str("id", env.ID))
+		c.replyBusy(env.ID, otherID)
 		return
 	}
 	c.active = f
@@ -311,39 +323,83 @@ func (c *conn) handleDispatch(env protocol.Envelope) {
 	go c.runDispatch(flightCtx, cancel, f, req)
 }
 
+func (c *conn) replyBusy(id, activeID string) {
+	_ = c.send(id, protocol.TypeBusy, protocol.BusyPayload{ActiveID: activeID})
+	c.s.log.Info("dispatch_busy", logging.Str("id", id))
+}
+
+type adapterResult struct {
+	outcome protocol.ResultPayload
+	err     error
+}
+
+// runDispatch 不依赖 adapter 配合：adapter 在独立 goroutine 跑，超时 / 取消 / 连接关闭由 ctx 触发并立刻给终态，
+// 之后 adapter 迟到的返回只记一条 response_ignored 日志。
 func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *flight, req protocol.DispatchRequest) {
 	startedAt := time.Now()
-	outcome, err := c.s.cfg.Adapter.Dispatch(ctx, req)
+	resultCh := make(chan adapterResult, 1)
+	go func() {
+		outcome, err := c.s.cfg.Adapter.Dispatch(ctx, req)
+		resultCh <- adapterResult{outcome: outcome, err: err}
+	}()
+
+	var (
+		res     adapterResult
+		viaCtx  bool
+		msgType string
+		payload any
+		code    protocol.ErrorCode
+		kind    string
+	)
+	select {
+	case res = <-resultCh:
+	case <-ctx.Done():
+		viaCtx = true
+	}
 	ctxErr := ctx.Err()
 	cancel()
 
-	var msgType string
-	var payload any
-	var code protocol.ErrorCode
-	switch {
-	case ctxErr == context.DeadlineExceeded:
-		msgType = protocol.TypeError
-		code = protocol.ErrTimeout
-		payload = protocol.ErrorPayload{Code: code, Message: safeErrorMessage(code)}
-	case ctxErr == context.Canceled:
-		if c.ctx.Err() != nil {
+	if viaCtx {
+		switch {
+		case ctxErr == context.DeadlineExceeded:
+			msgType = protocol.TypeError
+			code = protocol.ErrTimeout
+		case c.ctx.Err() != nil:
+			// 连接关闭 / 停机：不再回终态，直接释放单飞。
+			c.finishFlight(f)
+			c.waitLateResult(req.RequestID, resultCh)
+			return
+		default:
+			msgType = protocol.TypeError
+			code = protocol.ErrCancelled
+		}
+		c.waitLateResult(req.RequestID, resultCh)
+	} else {
+		switch {
+		case ctxErr == context.DeadlineExceeded:
+			msgType = protocol.TypeError
+			code = protocol.ErrTimeout
+		case ctxErr == context.Canceled && c.ctx.Err() != nil:
 			c.finishFlight(f)
 			return
+		case ctxErr == context.Canceled:
+			msgType = protocol.TypeError
+			code = protocol.ErrCancelled
+		case res.err != nil:
+			code = protocol.ErrInternal
+			var adapterErr *AdapterError
+			if errors.As(res.err, &adapterErr) && adapterErr.Code.Valid() {
+				code = adapterErr.Code
+			}
+			msgType = protocol.TypeError
+		default:
+			msgType = protocol.TypeResult
+			payload = res.outcome
+			kind = res.outcome.Output.Kind
 		}
-		msgType = protocol.TypeError
-		code = protocol.ErrCancelled
-		payload = protocol.ErrorPayload{Code: code, Message: safeErrorMessage(code)}
-	case err != nil:
-		code = protocol.ErrInternal
-		var adapterErr *AdapterError
-		if errors.As(err, &adapterErr) && adapterErr.Code.Valid() {
-			code = adapterErr.Code
-		}
-		msgType = protocol.TypeError
-		payload = protocol.ErrorPayload{Code: code, Message: safeErrorMessage(code)}
-	default:
-		msgType = protocol.TypeResult
-		payload = outcome
+	}
+	if msgType == protocol.TypeError {
+		payload = protocol.ErrorPayload{Code: code, Message: code.DefaultMessage()}
 	}
 	sendErr := c.send(req.RequestID, msgType, payload)
 	c.finishFlight(f)
@@ -352,7 +408,7 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 		logging.Int("duration_ms", time.Since(startedAt).Milliseconds()),
 	}
 	if msgType == protocol.TypeResult {
-		fields = append(fields, logging.Str("outcome", "result"), logging.Str("kind", outcome.Output.Kind))
+		fields = append(fields, logging.Str("outcome", "result"), logging.Str("kind", kind))
 	} else {
 		fields = append(fields, logging.Str("outcome", "error"), logging.Str("code", string(code)))
 	}
@@ -362,25 +418,18 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 	c.s.log.Info("request_end", fields...)
 }
 
-func safeErrorMessage(code protocol.ErrorCode) string {
-	switch code {
-	case protocol.ErrUnauthorized:
-		return "handshake rejected"
-	case protocol.ErrProtocolIncompatible:
-		return "protocol or runtime version mismatch"
-	case protocol.ErrInvalidRequest:
-		return "invalid request"
-	case protocol.ErrUnavailable:
-		return "adapter unavailable"
-	case protocol.ErrTimeout:
-		return "request timed out"
-	case protocol.ErrCancelled:
-		return "request cancelled"
-	case protocol.ErrAgentFailed:
-		return "agent failed"
-	default:
-		return "internal error"
-	}
+// waitLateResult 在已先发终态后等 adapter 迟到返回，只记元数据日志，结果本身丢弃。
+func (c *conn) waitLateResult(id string, resultCh <-chan adapterResult) {
+	go func() {
+		late := <-resultCh
+		fields := []logging.Field{logging.Str("id", id)}
+		if late.err != nil {
+			fields = append(fields, logging.Str("late", "error"))
+		} else {
+			fields = append(fields, logging.Str("late", "result"))
+		}
+		c.s.log.Info("response_ignored", fields...)
+	}()
 }
 
 func (c *conn) finishFlight(f *flight) {

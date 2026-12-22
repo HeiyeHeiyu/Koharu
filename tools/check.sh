@@ -164,13 +164,10 @@ if ! grep -q "All tests passed!" "$GUT_LOG"; then
 fi
 
 echo "== 5/5 go vet + go test =="
-if ! command -v go >/dev/null 2>&1; then
-  fail "go not found; install Go >= 1.26 to run runtime checks"
-fi
-GO_FULL_VERSION="$(go env GOVERSION 2>/dev/null || true)"
-GO_MINOR="$(printf '%s' "$GO_FULL_VERSION" | sed -nE 's/^go1\.([0-9]+).*/\1/p')"
-if [ -z "$GO_MINOR" ] || [ "$GO_MINOR" -lt 26 ]; then
-  fail "go >= 1.26 is required (found: ${GO_FULL_VERSION:-unknown}); install it and retry"
+# shellcheck source=tools/go-version.sh
+source "$ROOT/tools/go-version.sh"
+if ! require_go_126; then
+  fail "go >= 1.26 is required to run runtime checks"
 fi
 GO_VET_LOG="$ROOT/.godot/check-go-vet.log"
 GO_TEST_LOG="$ROOT/.godot/check-go-test.log"
