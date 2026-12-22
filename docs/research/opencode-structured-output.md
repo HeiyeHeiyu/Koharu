@@ -10,10 +10,10 @@
 
 ## 0. 给 Koharu 运行时的结论（TL;DR）
 
-1. **最终回答怎么拿**：`--format json` 的 `text` 是增量（delta），按 `(messageID, 到达顺序)` 分桶累积最稳；`part.id` 在实时流与收尾补偿（reconcile）之间**不稳定**（实时 `prt_<事件id>`，补偿 `prt_<消息id>_text-<序号>`，`noninteractive.ts#L701-L707`），不要把它当全局去重键。最终答案 ≈「最后一次 `tool_use` 之后、未被 `retry` 作废的 assistant 消息的 `text` 拼起来」。
+1. **最终回答怎么拿**：`--format json` 的 `text` 是增量（delta），按 `(messageID, 到达顺序)` 分桶累积最稳；`part.id` 在实时流与收尾补偿（reconcile）之间**不稳定**（实时 `prt_<事件id>`，补偿 `prt_<消息id>_text-<序号>`，`noninteractive.ts#L701-L707`），不要把它当全局去重键。最终答案 = 「不含 `tool_use`、未被 `retry` 作废的最后一段连续 assistant 消息」的 `text` 拼接（可能跨输出上限续写拆出的多条消息，见 §2.3）。
 2. **不要把所有 `text` 当答案**：工具调用前的说明也是 `text`；流式失败重试会先把失败草稿输出出来（#70764，open）；输出上限续写会把同一个答案拆到多条 assistant 消息；空回复会自动续写。截断与失败靠 `step_finish.part.reason`、`error` 事件、退出码一起判断。`--format default` 只适合人工看（每个增量都 `trim()` 后补换行，缩进、空行、代码块会被破坏），程序解析一律走 `--format json`。
 3. **V2 目前没有可用的结构化输出**：V1 SDK 曾有 `format: {type:"json_schema"}`（`StructuredOutput` 工具 + 校验重试）；V2 的 session prompt 输入只有 `{text, files?, agents?, skills?}`，`opencode run` 没有 schema / max-tokens / temperature 参数；#65530 是 open 的功能请求。所以只能「prompt 约束 + 客户端解析兜底」。
-4. **输出约束唯一稳定的落点是提示词**：内置 `plan` agent 的 system prompt 不可改；自定义 agent 的 `system` 才能在 V2 替换基础提示词，但它需要注入配置（能否临时注入由 #34 扩展调研定）。在 #34 定论前，五段式与「只输出一个 JSON 对象」的约束要写在运行时经 stdin 送入的 prompt 里。
+4. **输出约束唯一稳定的落点是提示词**：内置 `plan` agent 的默认 system prompt 不能经 CLI 参数修改（用户可在配置里同 ID 覆盖，运行时不应替用户改）；自定义 agent 的 `system` 才能在 V2 替换基础提示词，但它需要注入配置（能否临时注入由 #34 扩展调研定）。在 #34 定论前，五段式与「只输出一个 JSON 对象」的约束要写在运行时经 stdin 送入的 prompt 里。
 5. **五段式建议用 JSON 字段承载**（不是「JSON 里塞 Markdown 再二次解析」）：`explain` / `steps` 共用五个字段，`kind` 区分侧重；`beats` 作为可选字段（模型给得好就用，缺失/畸形由运行时从五段压缩补齐）；`hint` 承载降级纯文本。字段定名与 `hint` 的具体 payload 形状归 #38 拍板。
 6. **解析契约必须有分级兜底**：严格 JSON → 提取唯一 JSON 对象 → Markdown 五段识别 → `hint` 纯文本。宁可降级成 `hint` 也不能丢答案；截断（`reason == "length"`）且 JSON 解析失败时直接降 `hint`，不要在残缺 JSON 上硬补。
 7. **多一步让模型修正不建议进 60s 热路径**：另起一次 `run` 要再付冷启动 + 模型延迟 + 可能再挂起；`--continue` 会把草稿带进上下文；opencode 自身已有输出上限 / 空回复两类自动续写（各最多 2 次），已经会拉长单次调用。解析失败直接降级 `hint` 更可控。
@@ -25,10 +25,8 @@
 
 | 事实 | 来源 |
 | --- | --- |
-| 基线 `v2.6.7`（2026-12-22T10:06Z 发布）；Release Notes 明确修复「`opencode run` 在未唤醒的排队输入上挂起（2 秒宽限）」。 | <https://github.com/anomalyco/opencode/releases/tag/v2.6.7> |
-| 源码固定在 `dev` 提交 `3e1fc6144d7259b9b1e4669fd8cc4b202b88d537`（2026-12-22T16:10Z）。下文所有 `path#L…` 链接均指该提交。 | `gh api repos/anomalyco/opencode/commits/dev` |
+| 基线 `v2.6.7`（2026-12-22T10:06Z 发布）；Release Notes 明确修复「`opencode run` 在未唤醒的排队输入上挂起（2 秒宽限）」。源码固定在 `dev` 提交 `3e1fc6144d7259b9b1e4669fd8cc4b202b88d537`（2026-12-22T16:10Z），下文所有 `path#L…` 链接均指该提交。V2 文档索引里没有任何「structured output / JSON schema 输出」页面（V1 文档才有，见 §3.1）。 | <https://github.com/anomalyco/opencode/releases/tag/v2.6.7>；`gh api repos/anomalyco/opencode/commits/dev`；<https://opencode.ai/docs/llms.txt> |
 | V2 `run` 与输出相关的参数只有 `--format default\|json`、`--thinking`（「Show thinking blocks」）、`--agent`、`-m`、`--archived` 等；没有 `--schema` / `--max-tokens` / `--background`。 | <https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/cli/src/commands/commands.ts#L452-L470>；<https://opencode.ai/docs/cli/commands/> |
-| V2 文档索引里没有任何「structured output / JSON schema 输出」页面（V1 文档才有，见 §3.1）。 | <https://opencode.ai/docs/llms.txt> |
 
 ---
 
@@ -45,42 +43,45 @@
 
 ### 2.2 跨 step、多消息与「什么才算最终回答」
 
+事件对解析的作用一览：`step_start` 只作消息边界参考（可能缺失，靠补偿）；`step_finish` 不改答案文本，只提供 `reason`（`stop` / `length` / `tool-calls` / `content-filter` / `error` / `unknown`）、`tokens`、`cost` 与截断判断；`tool_use` 把所在消息标为非答案；`retry` 作废对应草稿桶；`background_wait` 仅诊断；`reasoning` 永不进答案；`error` 终止运行并丢弃本轮解析（即使之前已有部分 `text`）。
+
 | 情形 | 流里的样子（源码 / issue 依据） | 对拼答案的影响 |
 | --- | --- | --- |
-| 一次工具回合（常态） | 每条 assistant 消息有独立 `messageID`；第 1 步 `text`（「我先看一下…」）+ `tool_use`；第 2 步新的 `messageID` + 最终回答。 | **不能把全部 `text` 当答案**；取最后一次 `tool_use` 之后的消息。 |
-| 同一条消息里多个文本块 | 内容数组可交错 `text` / `tool` / `reasoning`；`ordinal` 只统计同类块（[message-updater.ts](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/message-updater.ts#L309-L316)）。流里没有 `ordinal` 字段，只能按到达顺序。 | 按 `messageID` 桶内到达顺序追加即可；不要按 `part.id` 重排。 |
+| 一次工具回合（常态） | 每条 assistant 消息有独立 `messageID`；第 1 步 `text`（「我先看一下…」）+ `tool_use`；第 2 步新的 `messageID` + 最终回答。 | **不能把全部 `text` 当答案**；取不含工具调用的最后一段连续消息（§2.3）。 |
+| 同一条消息里多个文本块 | 内容数组可交错 `text` / `tool` / `reasoning`；每个 `text-start` 追加一个文本块（[message-updater.ts#L309-L316](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/message-updater.ts#L309-L316)）。流里的 `part` 没有 `ordinal` 字段，只能按到达顺序。 | 按 `messageID` 桶内到达顺序追加即可；不要按 `part.id` 重排。 |
 | 流式失败后重试 | `Outcome.Retry({ freshAssistant: true })`（[step.ts#L405](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/runner/step.ts#L405)）：先发 `retry` 事件（`messageID` = 失败尝试的消息），随后换**新的** `assistantMessageID` 重来。 | 先输出的失败草稿（`text`）与成功回答会同时在流里（#70764，open，2026-12-13）。**收到 `retry` 后，把该 `messageID` 桶标为作废**。 |
 | 输出上限续写 | `step_finish.reason == "length"` → 运行器发合成续写提示并换新 `assistantMessageID` 继续（[llm.ts#L478-L507](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/runner/llm.ts#L478-L507)），最多 2 次；仍超限 → 以 `output-limit` 失败结束。 | 同一答案可能分在 2–3 条消息里，**需要拼接**；最后一步 `reason == "length"` / 错误类型 `output-limit` 视为截断。 |
 | 空回复自动续写 | `finish == "stop"` 且无可见输出 → 合成续写，最多 2 次；仍空 → 以 `empty-response` 失败（[llm.ts#L509-L528](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/runner/llm.ts#L509-L520)，[step.ts#L423](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/runner/step.ts#L423)）。「可见输出」包括 `tool` 调用。 | 空消息桶没有 `text`，跳过即可；仍空时是 `error` 事件（exit 1），不是 exit 0。 |
 | 子代理 / 后台任务 | `--format json` 不含子代理事件（#62380，open）、缺后台完成通知与 compaction 事件（#64851，open）；`background_wait` 只有 `jobs[{id,kind,title}]`。 | 子代理期间根会话可能长时间没有 `text`；只能等，或靠外部超时。 |
-| 自动压缩（历史） | 压缩摘要与合成续写提示一度以普通 `text` 事件出现（#42238，2026-10-19 closed）。 | V2.6.7 未再复现的报告；仍建议**忽略非 assistant 消息来源的文本**（无法从 JSON 判定时，至少不把它当唯一答案）。 |
+| 自动压缩（历史） | 压缩摘要与合成续写提示一度以普通 `text` 事件出现（#42238，2026-10-19 closed）。 | 已 closed，但 v2.6.7 的 JSON 渲染器未见按消息来源过滤，是否彻底消失待实测；仍建议不把异常来源的文本当唯一答案。 |
 | `reasoning` | 只有加 `--thinking` 才发 `reasoning` 事件（[L420](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/cli/src/run/noninteractive.ts#L420)）；类型是 `reasoning`，不混入 `text`。 | 永远不要把 `reasoning` 拼进答案。个别推理模型会把回复藏进 reasoning 或把思考泄漏进 text（#54861、#54599，open）→ 属于「空回答 / 脏文本」降级场景（待实测）。 |
 
 ### 2.3 建议的提取算法（给 #42 的参考实现）
 
 ```
-drafts = set()                 # 收到 retry 的 messageID
-buckets = OrderedMap<messageID, string>   # 按首次出现顺序，桶内按到达顺序追加 part.text
-lastToolMsg = null             # 最后一个 tool_use 的 part.messageID
-lastFinishReason = null        # 最后一个 step_finish.part.reason
+drafts = set()                  # 收到 retry 的 messageID（失败尝试，整桶作废）
+toolMsgs = set()                # 出现过 tool_use 的 messageID（该消息里的 text 是工具前说明）
+buckets = OrderedMap<messageID, string>   # 按首次出现顺序；桶内按到达顺序追加 part.text
+lastFinishReason = null         # 最后一个 step_finish.part.reason
 runError = null
 
-for event in NDJSON(stdout):   # 忽略空行与未知 type；行缓冲用大上限（#16 §8）
+for event in NDJSON(stdout):    # 忽略空行与未知 type；行缓冲用大上限（#16 §8）
   case step_finish: lastFinishReason = event.part.reason
   case text:        if event.part.type == "text": buckets[event.part.messageID] += event.part.text
-  case tool_use:    lastToolMsg = event.part.messageID
+  case tool_use:    toolMsgs.add(event.part.messageID)
   case retry:       drafts.add(event.messageID)
   case error:       runError = event.error
 
-valid = [m for m in buckets if m not in drafts]
-answerMsgs = [m in valid 且 m 首次出现晚于 lastToolMsg（若 lastToolMsg 为空则取全部）]
-answer = concat(buckets[m] for m in answerMsgs).strip()
-if not answer: answer = 最后一个非空 valid 桶        # 应对「最后一条消息只有工具/为空」(#56281)
+valid(m) = m not in drafts and m not in toolMsgs
+# 按首次出现顺序把 valid 的桶切成连续段；取最后一段（应对输出上限续写拆成多条消息、以及最后一条消息为空/#56281）
+answer = 最后一个「连续 valid 段」的 text 拼接（去首尾空白）；没有则 ""
 truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 ```
 
+- 为什么用「连续段」而不是「事件位置」：`tool_use` 与 `step_start` 漏发时会在收尾 `reconcile` 里按消息顺序补发（排在实时 `text` 之后），依赖流位置会误判；按「消息是否含工具调用 / 是否被重试作废」这个**集合判定**就不受补偿顺序影响。
 - 退出码 / `error` / 超时 / `background_wait` 的判定沿用 #16：`0` 成功、`1` 失败、`130/143` 取消、外部超时独立归一化；**只有 `exitCode == 0` 且无 `error` 事件才进入解析**。
 - `answer == ""` 且 `exitCode == 0` 是合法结果（模型只调工具、被 `steps` 上限卡住而没有文本等，#71929 open；#56281 报告的「最后一条消息无 text」），要按空回答降级，不能当异常崩溃。
+- 极限情况：模型把正文写进一段无工具调用的消息后又调了工具（当前运行器不会这样拆分步骤，理论上不会出现）；若真出现，前一段会被当作答案，按「遵守五段 + JSON 校验」仍能发现问题并降级。
 
 ### 2.4 `--format default` 与 `--format json` 的取舍
 
@@ -107,7 +108,7 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 
 ### 3.2 V2 现有可调项（agent / 模型）
 
-`opencode run --agent <id>` 可以指定内置 `plan` / `build` 或用户配置的自定义 agent。V2 agent 的字段见 [schema/agent.ts#L27-L43](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/schema/src/agent.ts#L27-L43) 与官方文档 <https://opencode.ai/docs/agents/>：
+`opencode run --agent <id>` 可以指定内置 `plan` / `build` 或用户配置的自定义 agent。内置 agent 可被同 ID 配置覆盖（文档「Override a built-in by using the same ID」），所以用户自己的 `agents.plan` 可能与出厂默认不同；运行时只读使用、不改写用户配置。自定义 agent 默认选主时排除 `subagent` 与 `hidden`（[agent.ts#L53-L55](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/agent.ts#L53-L55)）；`--agent` 显式指定 subagent 模式是否被接受仍是 #16 的待实测项。V2 agent 的字段见 [schema/agent.ts#L27-L43](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/schema/src/agent.ts#L27-L43) 与官方文档 <https://opencode.ai/docs/agents/>：
 
 | 字段 | 实际作用 | 对输出约束的用处 |
 | --- | --- | --- |
@@ -116,7 +117,7 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 | `steps` | 正数，限制一次用户输入内的模型步数；最后一步提示「tools won't run」并拒绝对话中途的工具调用（[step.ts#L130-L131](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/runner/step.ts#L130-L131)）。 | 设为 `1` 可近似「不调工具、直接回答」，但 #71929（open）报告最后一步模型仍可能调工具 → 被拒 → 以**无文本的成功**结束；且 `plan` agent 不该被架空。不建议依赖。 |
 | `request.{headers, body}` | 配置层会合并（[config/plugin/agent.ts#L91-L93](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/config/plugin/agent.ts#L91-L93)），**但文档明确警告 V2 会话运行器尚未把它们发给模型**；源码里也未见读取点。 | 不能用来塞 `response_format` / `temperature`。 |
 | 旧字段 `temperature` / `top_p` / `prompt` / `permission` / `tools` / `disable` / `maxSteps` | V2 忽略并在迁移时警告（#16 已记）。 | 不可用。 |
-| 模型 `variants` / provider `request.body` | 生成参数（如 `reasoningEffort`、`thinking`、`temperature`、`text`）挂在 provider / model / variant 配置上，不是每次 `run` 可传的参数。 | 运行时不要改用户配置；`-m provider/model#variant` 只能选已有 variant。 |
+| 模型 `variants` / provider `request.body` | 生成参数（如 `reasoningEffort`、`thinking`、`temperature` 等）挂在 provider / model / variant 配置上，不是每次 `run` 可传的参数。 | 运行时不要改用户配置；`-m provider/model#variant` 只能选已有 variant。 |
 
 **输出长度**（无 `--max-tokens` 类参数）：
 
@@ -143,8 +144,8 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 
 - **opencode 自带的续写不是修正**：输出上限与空回复的续写只是让模型接着写，不做 JSON 校验（V2 没有可供校验的 schema）。（[llm.ts#L478-L528](https://github.com/anomalyco/opencode/blob/3e1fc6144d7259b9b1e4669fd8cc4b202b88d537/packages/core/src/session/runner/llm.ts#L478-L528)）
 - **运行时再起一次 `run`（修正提示：把失败文本 + 格式要求发回去）**：技术上可行（`opencode run` 无状态、每次新会话；或 `--continue` / `-s` 续用同会话）。代价与风险：
-  - 延迟翻倍：一次调用已有冷启动/模型时间，可能在 60s 预算内把「先回答后修正」挤爆（#17 默认 60s 单飞）；单次 `run` 延迟分布「待实测」。
-  - 失败可能复现：同一模型对同一约束的服从度稳定，第二次仍可能带围栏或再截断。
+  - 多花一轮模型往返：若共享服务已在跑，冷启动成本小，但模型时间仍会再付一次，可能在 60s 预算内把「先回答后修正」挤爆（#17 默认 60s 单飞）；单次 / 两次调用的延迟分布「待实测」。
+  - 失败可能复现：模型输出有随机性，第二次仍可能带围栏、缺段或再截断。
   - `--continue` 会把第一次的完整输出放进上下文（超 4k 上下文预算、增加 token 费用；`step_finish.cost/tokens` 可核算）。
   - 仍受挂起 / 重试 / 后台等待影响（§6）。
 - **建议**：不在首版契约里做第二跳；解析失败直接降级 `hint`（#17 已定「解析失败降级 `hint` 纯文本」），把失败原因记进诊断日志。若以后要加，只作为可配置的离线增强，并受与首跳同一个总截止时间约束。
@@ -158,16 +159,16 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 - 五段式：① 概念定位（Godot 概念 + 为什么是这个节点）→ ② 编辑器位置（在哪设置 / 点什么）→ ③ 操作步骤 / 带注释的代码 → ④ 运行后要验证什么 → ⑤ 一个建议的下一步（`docs/design/06-runtime-agent-and-work-mode.md` §6）。
 - `explain` / `steps` 的 `payload` 采用五段式；解析失败降级 `kind: hint` 纯文本（#17 决议）；v3 自由回答把五段式当节拍文案骨架（#18 决议）。
 - 既有 schema：`output = {kind, anchor_ref, payload, undoable_actions?}`；`beat = {id, text, focus?, code_ref?}`（`additionalProperties: false`）；`beats[].text` 定义为「当前拍的手写短注文案（单句短句）」；`code_ref` 是「指向报错/锚定代码位置的引用」（`protocol/koharu.schema.json`）。
-- 节拍现状：v1 三档主题每档固定 **4 拍**，文案是 12–30 个汉字左右的单句（`addons/koharu/content/diagram_templates.json`；`docs/design/04-diagram-beats-and-memory.md`）。视图自动换行、无硬截断；漫画样式显示前 3 拍 + 收尾 1 拍（`addons/koharu/ui/koharu_diagram_view.gd` 的 `COMIC_PANEL_COUNT = 3`）。
+- 节拍现状：v1 三档主题每档固定 **4 拍**，文案是约 10–30 个汉字的单句（`addons/koharu/content/diagram_templates.json`；`docs/design/04-diagram-beats-and-memory.md`）。视图自动换行、无硬截断；漫画样式显示前 3 拍 + 收尾 1 拍（`addons/koharu/ui/koharu_diagram_view.gd` 的 `COMIC_PANEL_COUNT = 3`）。
 
 ### 4.2 用 JSON 字段承载，而不是「JSON 套 Markdown」
 
-建议模型只输出一个 JSON 对象，运行时校验后直接映射为 `payload`。五段式本身是文本段落，不适合再塞一次 Markdown 给客户端二次解析（多一层解析失败面）。给 #38 的候选形状（字段名待 #38 定）：
+建议模型只输出一个 JSON 对象（`kind` + 五段字段 + 可选 `beats`），运行时校验后直接映射为 `output.payload`；五段式本身是文本段落，不适合再塞一次 Markdown 给客户端二次解析（多一层解析失败面）。下面是归一化后的候选形状（模型不生成 `anchor_ref`，字段名待 #38 定）：
 
 ```json
 {
   "kind": "explain",
-  "anchor_ref": "…由运行时回填，不让模型生成…",
+  "anchor_ref": "（运行时回填）",
   "payload": {
     "concept": "概念定位：这个节点 / 报错是什么，为什么是它",
     "where": "编辑器位置：在哪个面板、点哪里、改哪个属性",
@@ -183,9 +184,9 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 ```
 
 - `kind`：`explain` 以概念 + 原理为主，五段齐全但第 3 段可以很短；`steps` 以第 2 / 3 段（在哪里点、按顺序做什么）为主，第 1 段压缩成一两句。两者共用同一套字段，**建议由运行时按请求期望决定最终 `kind`，不要完全信任模型自报**（模型自报只用于一致性检查，不符按解析失败处理或按期望覆盖，#38 定）。
-- `beats`：建议 3–5 拍，每拍一句短句（参考 v1 的 12–30 汉字量级）；五段每段压成一拍最自然（可把 ① 合并进 ①，或将 ③ 拆成两拍）。**把 `beats` 设计为可选**：模型给了且合格就用，缺失/超长/畸形由运行时从五段各取首句合成，并对每拍做长度上限截断（例如 40 字）。
+- `beats`：建议 3–5 拍，每拍一句短句（参考 v1 的 10–30 汉字量级）；五段每段压成一拍最自然（相邻两段可合并成一拍，或把第 3 段拆成两拍，总数仍落在 3–5 拍）。**把 `beats` 设计为可选**：模型给了且合格就用，缺失/超长/畸形由运行时从五段各取首句合成，并对每拍做长度上限截断（例如 40 字）。
 - `code_ref`：只在运行时能拿锚点校验（与 `anchor.script` 的行号 / 路径一致）时保留，否则丢弃，避免悬空引用。
-- `hint`：降级载荷建议 `payload = {text: <去围栏/去围栏外的清洁纯文本>}`，`kind: "hint"`；`anchor_ref` 永远由运行时回填。具体错误码与 `hint` 形状归 #38。
+- `hint`：降级载荷建议 `payload = {text: <去围栏后的清洁纯文本>}`，`kind: "hint"`；`anchor_ref` 永远由运行时回填。具体错误码与 `hint` 形状归 #38。
 - 理由：单一 JSON 少了「先解析 JSON 再解析 Markdown」的两级失败；`beats` 独立字段让节拍可播放、可截断而不破坏五段正文；`explain` / `steps` 同构让模型只学一种输出形状。
 
 ---
@@ -195,7 +196,7 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 - **自定义 agent / skills / commands / plugins 全貌见 #34 调研**（`research/opencode-extension-points`）。从输出约束角度看，只有三件事相关：
   1. 自定义 agent 的 `system` / `instructions` 能把输出契约放进 system 层（比塞在 user prompt 里更稳）；但 agent 定义要从全局 `~/.config/opencode/agents/`、项目 `.opencode/agents/` 或 `opencode.jsonc` 的 `agents` 注入 —— 能否用临时配置目录 / 环境变量注入而不污染用户配置，由 #34 回答。
   2. skills 到每个模型步骤只把「有 description 且未禁用的技能」的 id / name / description 列给模型，正文由模型调用 `skill` 工具加载（<https://opencode.ai/docs/skills/>）。也就是说技能会**额外占上下文**，且是否加载由模型决定；五段式约束不应依赖模型自愿去读某个技能。
-  3. 插件可以通过 `session.model.request` 等 hook 观察/改写请求（`packages/plugin/src/effect/session.ts#L85-L92`），但这属于「改 opencode 行为」，与 #34 的维护 / 安全结论绑定，本文不建议作为解析契约的依赖。
+  3. 插件可以通过 `session.model.request` 等 hook 观察/改写请求（`packages/plugin/src/effect/session.ts#L85-L92`）。理论上插件能注入类似 V1 的 `StructuredOutput` 工具或请求字段，但那要求用户安装并信任插件，且与 #34 的维护 / 安全结论绑定；**不列入首版解析契约的依赖**。
 - **上下文 ≤4k 是运行时送出的上限，不是整次调用的上限**：opencode 还会叠加自己的基础 system prompt（`packages/core/src/session/runner/prompt/system.txt`）、工具 schema、项目指令（`AGENTS.md` 等 instructions 来源）与技能描述。自定义 agent 的 `system` 只替换基础提示词，项目指令等仍追加（<https://opencode.ai/docs/agents/>）。没有 flag 能关掉这些；运行时能做的是**把自己的 prompt 写短**（锚点摘要 + 问题 + 输出契约，契约本身控制在几行以内）。
 - **prompt 长度**：长 prompt 走 stdin（#16）；Windows argv 约 32K 上限，五段式 + 输出契约远小于此，但仍建议统一 stdin。
 - **`--thinking`**：见 §3.2，只影响 `reasoning` 事件显示，不影响输出文本与模型行为。
@@ -213,9 +214,9 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 | 429 `retry-after` 很长时静默等待（有 13 小时例子） | closed（2026-10-19），模型重试机制存在 | 超时前可能只有 `retry` 事件、没有 `text`；`retry` 不能当作进度重置超时 | <https://github.com/anomalyco/opencode/issues/57049>；`noninteractive.ts` 的 `retry` 事件 |
 | MCP 启动固定等 2 秒，`timeout.startup` 不延长 | open（2026-11-11） | 冷启动延迟要多估；`--agent plan` 下加载的 MCP 会拖慢 | <https://github.com/anomalyco/opencode/issues/63310> |
 | 重试时失败草稿先写入输出 | **open**（2026-12-13，dev） | 必须按 `retry` 事件的 `messageID` 丢弃草稿桶；否则答案会变成「草稿 + 正解」 | <https://github.com/anomalyco/opencode/issues/70764> |
-| 最终 `step_finish` / 最后文本偶尔缺失 | closed（2026-10-04 / 10-12 / 10-30）；v2.6.7 由 `reconcile` 补发 | 不要假设 `step_finish` 一定存在；截断判定在缺失时退化为「解析失败 / 长度超限」 | <https://github.com/anomalyco/opencode/issues/50514>、<https://github.com/anomalyco/opencode/issues/59652> |
-| `run --format json` 间歇性 exit 0 但无输出 | closed（2026-10-11，修复即 reconcile） | 旧版本（< v2.1.x）仍可能；运行时不要仅凭 exit 0 认为有答案 | <https://github.com/anomalyco/opencode/issues/50514> |
-| 最后一条 assistant 消息没有 text（本轮正文在更早的消息里） | open（2026-10-17，TUI `/copy` 场景） | 最终答案提取要有「最后一桶为空 → 回退到最后一个非空有效桶」的兜底 | <https://github.com/anomalyco/opencode/issues/56281> |
+| 最终 `step_finish` / 最后文本偶尔缺失 | closed（2026-10-04 / 10-12 / 10-30；#53207、#54661、#59652）；v2.6.7 由 `reconcile` 补发 | 不要假设 `step_finish` 一定存在；截断判定在缺失时退化为「解析失败 / 长度超限」 | <https://github.com/anomalyco/opencode/issues/59652> |
+| `run --format json` 间歇性 exit 0 但无输出 | closed（2026-10-11，修复即 idle 后回读并补发） | 旧版本（< v2.1.x）仍可能；运行时不要仅凭 exit 0 认为有答案 | <https://github.com/anomalyco/opencode/issues/50514> |
+| 最后一条 assistant 消息没有 text（本轮正文在更早的消息里） | open（2026-10-17，TUI `/copy` 场景） | 最终答案提取不能只认「最后一条消息」；按 §2.3 的最后一段连续有效消息兜底（空消息桶不参与） | <https://github.com/anomalyco/opencode/issues/56281> |
 | agent `steps` 上限：最后一步仍发工具，模型调工具被拒后以**无文本的成功**结束 | open（2026-12-17，dev） | exit 0 且 `answer == ""` 是可能的；不要用 `steps` 作为输出格式保证 | <https://github.com/anomalyco/opencode/issues/71929> |
 | `--format json` 缺子代理事件 / 后台完成通知 / compaction 事件 | open（#62380、#64851） | 只承诺根会话级进度；子代理期间的等待只能用 `background_wait` + 外部超时 | <https://github.com/anomalyco/opencode/issues/62380>、<https://github.com/anomalyco/opencode/issues/64851> |
 | 推理模型把回复藏进 reasoning 或把思考写进 text | open（#54861、#54599；#73101） | 「空回答」与「掺思考的文本」都按解析失败 / 降级 `hint` 处理，不尝试猜 | <https://github.com/anomalyco/opencode/issues/54861>、<https://github.com/anomalyco/opencode/issues/54599> |
@@ -234,7 +235,7 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 | --- | --- | --- | --- | --- |
 | L0 运行层 | 子进程结束 | 按 §6 判定错误 / 超时 / 截断；提取最终回答文本（§2.3） | `exit == 0` 且无 `error` 事件 | 旧版空输出、`steps` 上限无文本 → 落到 L4 |
 | L1 严格 JSON | 整段答案 `trim()` 后 | 直接 `json.Unmarshal` 为单个对象；要求全文无尾随非空白；校验：五段字段均为非空字符串、`beats` 若存在为 1–6 项且每项 `text` 非空、可选 `code_ref` 为字符串、`kind` 若存在 ∈ {explain, steps} | 全部满足 → 生成 `payload`，按期望定 `kind` | 模型额外字段：忽略未知字段（向前兼容）还是拒绝，由 #38 定 |
-| L2 提取 JSON | L1 失败 | ① 整段被**单个**围栏块包住（可带 `json` 标签）→ 取块内再跑 L1；② 否则从首个 `{` 起做字符串感知的括号配对，若恰好只有一个顶层对象且其后无第二个 `{` 开头的候选 → 取其子串跑 L1 | 提取到的对象通过 L1 校验 | 正文里带花括号的代码示例可能被误抓 → 要求「恰好一个候选」；多于一个候选按失败处理，不猜 |
+| L2 提取 JSON | L1 失败 | ① 整段被**单个**围栏块包住（可带 `json` 标签）→ 取块内再跑 L1；② 否则从首个 `{` 起做字符串感知的括号配对：若**恰好只有一个**顶层平衡对象 → 取其子串跑 L1；出现第二个候选即按失败处理 | 提取到的对象通过 L1 校验 | 正文里带花括号的代码示例可能被误抓 → 只接受唯一候选，不猜 |
 | L3 Markdown 五段 | L1 / L2 均失败 | 按编号或标题关键词（概念 / 位置 / 步骤·代码 / 验证 / 下一步）切 5 段；要求 5 段齐全且非空 | 可映射成 `payload`；`beats` 由运行时各段取首句合成 | 标题词不固定、代码块里出现同名标题 → 需要只认行首标记；**此层可观测性最差，建议 #38 评估是否保留** |
 | L4 `hint` 降级 | 以上均失败，或截断且 JSON 无效，或空回答 | `kind: "hint"`；`payload.text` = 答案原文（去围栏、去首尾空白、去掉 `reasoning`，按上限截断） | 总能成功（除 L0 错误） | 丢失五段结构；截断的残缺 JSON 直接作为纯文本展示可能难看 → 截断时优先展示已可读的前文 |
 
@@ -245,15 +246,13 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 - **长度护栏**：`payload` 各段、每拍文案、`hint` 文本都设上限（例如每拍 ≤ 40 字、`hint` ≤ 2000 字），超长截断加省略号并记诊断。
 - **诊断信息**（不进协议 `output`，进运行时日志）：退出码、是否截断、`retry` 次数、`step_finish.tokens/cost`、走了哪一层、原始答案长度。取证不必保留全文（隐私）。
 - **prompt 侧的输出契约**（运行时拼进 stdin prompt 的固定尾巴，建议 ≤ 8 行）：只输出一个 JSON 对象、不要围栏、不要额外文字、键名固定、每段控制长度、不知道就写「不确定」而不是编造；若 #34 允许注入自定义 agent，把同一段放进 `system` 并保留 prompt 内短提示做双保险。
-- **`lint` 风险**：L1 的「全文即 JSON」要求对推理型模型偏严；如果 #36 实测发现它们总带围栏或前后语，可以不改分层，干脆默认 L2（提取）优先，但记录降级原因供观察。
+- **门槛可调**：L1 的「全文即 JSON」要求对推理型模型偏严；如果 #36 实测发现它们总带围栏或前后语，可以不改分层，干脆默认 L2（提取）优先，但记录降级原因供观察。
 
 ---
 
 ## 8. 给下游票的衔接点
 
-- **#38（协议 schema）**：定义 `explain_payload` / `steps_payload` / `hint_payload`（五段字段名、`beats` 是否必填、`hint` 的 `payload.text`、长度约束、错误码里「解析失败」是否独立于「运行失败」）。本文 §4.2 / §7 是候选。
-- **#42（适配器契约）**：采用 §2.3 的累积算法与 §7 的分层；超时 / 取消 / 错误的归一化沿用 #16；诊断记录 `finish reason`、`retry`、`tokens/cost`、降级层级。
-- **#36（实测）**：验证 §9 清单，尤其是真实模型的 JSON 服从率、截断表现、重试草稿与补偿尾段的实际形状。
+- **#38（协议 schema）**：定义 `explain_payload` / `steps_payload` / `hint_payload`（五段字段名、`beats` 是否必填、`hint` 的 `payload.text`、长度约束、错误码里「解析失败」是否独立于「运行失败」）。本文 §4.2 / §7 是候选。**#42（适配器契约）**：采用 §2.3 的累积算法与 §7 的分层；超时 / 取消 / 错误的归一化沿用 #16；诊断记录 `finish reason`、`retry`、`tokens/cost`、降级层级。**#36（实测）**：验证 §9 清单，尤其是真实模型的 JSON 服从率、截断表现、重试草稿与补偿尾段的实际形状。
 
 ---
 
@@ -264,8 +263,7 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 - [ ] `text` 是否经常只由 `reconcile` 在 idle 后补发；`part.id` 是否出现「实时 + 投影」两套；是否存在非前缀改写的丢字。
 - [ ] 流式失败重试（#70764）在真实 provider 断连下的流形状：`retry.messageID` 与草稿桶、成功桶的 `messageID` 对应关系。
 - [ ] 截断场景：超长输出触发 1–2 次续写时的消息拼接；两次后仍超限时的 `error.type` / 退出码 / 是否已有部分 `text`。
-- [ ] `steps: 1` 的自定义 agent 是否稳定产出「无工具文本」，还是复现 #71929（最后一步无文本成功）。
-- [ ] 自定义 agent 的 `request.body` 是否确实未下发（文档说法 vs 实际抓包）。
+- [ ] `steps: 1` 的自定义 agent 是否稳定产出「无工具文本」，还是复现 #71929；自定义 agent 的 `request.body` 是否确实未下发（文档说法 vs 实际抓包）。
 - [ ] `--thinking` 下 `reasoning` 事件体积与耗时；推理模型（DeepSeek / Gemini 等）是否出现回复藏在 reasoning 或思考泄漏进 `text`。
 - [ ] 后台任务 / 挂起类问题在 Windows 与 v2.6.7 下的复现：#66885、#65887、#62681、#57049（429 长等待）。
 - [ ] `AGENTS.md` / 项目指令 / skills 在只读学习目录里给单次调用额外增加多少 token（验证「≤4k 只是我方输入」的影响量级）。
@@ -276,52 +274,26 @@ truncated = (lastFinishReason == "length") or (runError?.type == "output-limit")
 
 官方文档（访问日期 2026-12-23；Markdown 版在 URL 后加 `.md`）：
 
-- <https://opencode.ai/docs/llms.txt> — V2 文档索引（无 structured output 页面）。
-- <https://opencode.ai/docs/agents/> — 自定义 agent：`system` 替换基础提示词、`instructions`、`steps`、`request.body` 暂不下发的警告、V1 旧字段弃用。
-- <https://opencode.ai/docs/skills/> — 技能列表只给 id/name/description，正文由 `skill` 工具加载。
-- <https://opencode.ai/docs/commands/> — 命令模板（未作为本次候选，仅参考）。
-- <https://opencode.ai/docs/cli/commands/> — `run` 命令参考。
-- <https://opencode.ai/docs/migrate-v1/> — V1 字段弃用清单（`temperature`、`top_p`、`prompt`、`tools`、`disable`、`maxSteps` 等）。
+- <https://opencode.ai/docs/llms.txt> — V2 文档索引（无 structured output 页面）；<https://opencode.ai/docs/agents/> — 自定义 agent 字段、`request.body` 暂不下发的警告、内置 agent 可同 ID 覆盖；<https://opencode.ai/docs/cli/commands/> — `run` 参考。
+- <https://opencode.ai/docs/skills/> — 技能只列 id/name/description，正文由 `skill` 工具加载；<https://opencode.ai/docs/commands/> — 命令模板；<https://opencode.ai/docs/migrate-v1/> — V1 字段弃用清单。
 
-源码（`anomalyco/opencode` @ `3e1fc6144d7259b9b1e4669fd8cc4b202b88d537`）：
+源码（`anomalyco/opencode` @ `3e1fc6144d7259b9b1e4669fd8cc4b202b88d537`，链接为 `blob/<sha>/<path>`）：
 
 - `packages/cli/src/run/noninteractive.ts` — `text()` 累计快照与增量（#L408-L441）、`emit`（#L396）、`reconcile`（#L629）、`partID` / `projectedPartID`（#L701-L707）、`finalError`（#L343）、`background()` 与 `INBOX_GRACE_MS`（#L56、#L192）、`retry` / `background_wait` / `error` 事件发射。
-- `packages/cli/src/commands/commands.ts#L452-L470` — `run` 的 `--format`、`--thinking`（「Show thinking blocks」）。
-- `packages/cli/src/run/run.ts` — `run` 输入组装（`thinking` 只传给渲染器）。
-- `packages/core/src/session/runner/llm.ts` — 步上限提示、`CONTINUE_AFTER_OUTPUT_LIMIT` / `CONTINUE_AFTER_EMPTY_RESPONSE`、`OutputLimit` / `EmptyResponse` 续写（#L478-L528）、`freshAssistant` 换消息（#L462-L477）。
-- `packages/core/src/session/runner/step.ts#L405`、`#L423` — 重试换新 assistant 消息；`finish=="stop"` 且无可见输出 → `EmptyResponse`；最后一步拒绝工具（#L130-L131）。
+- `packages/cli/src/commands/commands.ts#L452-L470` — `run` 的 `--format`、`--thinking`；`packages/cli/src/run/run.ts` — `thinking` 只透传给渲染器。
+- `packages/core/src/session/runner/llm.ts` — 步上限提示、`CONTINUE_AFTER_OUTPUT_LIMIT` / `CONTINUE_AFTER_EMPTY_RESPONSE`、`OutputLimit` / `EmptyResponse` 续写（#L478-L528）、失败重试换新消息（#L462-L477）。
+- `packages/core/src/session/runner/step.ts#L130-L131`、`#L405`、`#L423` — 最后一步拒绝工具；重试换新 assistant 消息；`finish=="stop"` 且无可见输出 → `EmptyResponse`。
 - `packages/core/src/session/model-request.ts#L61-L69`、`#L104-L116`、`#L508-L514` — 输出上限默认值（32k / 256k / 下限 1024）与 `maxTokens` 计算。
-- `packages/core/src/session/prompt.ts#L20-L28`、`packages/schema/src/prompt-input.ts#L28-L33` — V2 prompt 输入字段（无 `format`）。
-- `packages/schema/src/agent.ts#L27-L43`、`packages/schema/src/config/agent.ts` — V2 agent 字段。
-- `packages/core/src/config/plugin/agent.ts#L91-L93` — `request` 仅合并，未见下发点。
+- `packages/core/src/session/prompt.ts#L20-L28`、`packages/schema/src/prompt-input.ts#L28-L33` — V2 prompt 输入字段（无 `format`）；`packages/schema/src/agent.ts#L27-L43`、`packages/schema/src/config/agent.ts` — V2 agent 字段。
+- `packages/core/src/config/plugin/agent.ts#L91-L93` — `request` 仅合并、未见下发点；`packages/core/src/session/message-updater.ts#L309-L316` — 文本块按消息追加 / 更新。
 - `packages/schema/src/v1/session.ts#L44`、`#L65-L79`、`#L338`；`services/site/src/docs/v1/content/sdk.mdx` — V1 结构化输出（`format: {type:"json_schema"}`、`StructuredOutput` 工具、`StructuredOutputError`）。
-- `packages/ai/src/schema/options.ts#L415` — `structuredOutput?: boolean` 是端点兼容性描述。
-- `packages/plugin/src/effect/session.ts#L85-L92` — `session.model.request` hook（扩展面，详见 #34）。
-- `packages/core/src/session/message-updater.ts#L309-L316` — 文本块按消息追加 / 更新。
+- `packages/ai/src/schema/options.ts#L415` — `structuredOutput?: boolean` 是端点兼容性描述；`packages/plugin/src/effect/session.ts#L85-L92` — `session.model.request` hook（扩展面，详见 #34）。
 
-本仓库：
+本仓库：`docs/design/06-runtime-agent-and-work-mode.md` §3 / §6（#17 决议、五段式、降级 `hint`、上下文 ≤4k）；`docs/design/04-diagram-beats-and-memory.md`（节拍与 v1 固定 4 拍）；`protocol/koharu.schema.json`、`protocol/README.md`（`output` / `beat` / `diagram_payload`）；`addons/koharu/content/diagram_templates.json`、`addons/koharu/ui/koharu_diagram_view.gd`（v1 节拍文案量级与渲染约束）。
 
-- `docs/design/06-runtime-agent-and-work-mode.md` §3 / §6 — #17 决议、五段式、归一化降级 `hint`、上下文 ≤4k。
-- `docs/design/04-diagram-beats-and-memory.md` — 节拍交互与 v1 固定 4 拍。
-- `protocol/koharu.schema.json`、`protocol/README.md` — `output` / `beat` / `diagram_payload` 与版本表。
-- `addons/koharu/content/diagram_templates.json`、`addons/koharu/ui/koharu_diagram_view.gd` — v1 节拍文案量级与渲染约束。
+Release Notes / Issue（均为 `https://github.com/anomalyco/opencode/` 下的 `releases/tag/<tag>` 或 `issues/<n>`）：
 
-Release Notes / Issue：
-
-- <https://github.com/anomalyco/opencode/releases/tag/v2.6.7> — 2 秒收件箱宽限，修复 `run` 在未唤醒排队输入上挂起。
-- <https://github.com/anomalyco/opencode/releases/tag/v2.2.6> — 后台任务等待无时限、`--archived`、SIGTERM→143。
-- <https://github.com/anomalyco/opencode/issues/65530> — V2 Session API 结构化输出功能请求（open）。
-- <https://github.com/anomalyco/opencode/issues/70764> — 重试时失败草稿写入输出（open）。
-- <https://github.com/anomalyco/opencode/issues/71929> — `steps` 上限最后一步仍发工具、可能无回复（open）。
-- <https://github.com/anomalyco/opencode/issues/66885> — 后台任务无限等待（open）。
-- <https://github.com/anomalyco/opencode/issues/65887> — stdin 打开管道导致挂起（open）。
-- <https://github.com/anomalyco/opencode/issues/62681> — 首个 SSE 被缓冲时挂起（open）。
-- <https://github.com/anomalyco/opencode/issues/72070> — 空数组当真值导致收尾挂起（closed 2026-12-21）。
-- <https://github.com/anomalyco/opencode/issues/62380>、<https://github.com/anomalyco/opencode/issues/64851> — JSON 流缺子代理 / 后台完成 / compaction 事件（open）。
-- <https://github.com/anomalyco/opencode/issues/56281> — 最后一条 assistant 消息无 text（open）。
-- <https://github.com/anomalyco/opencode/issues/50514>、<https://github.com/anomalyco/opencode/issues/59652> — 空输出 / 缺最终 `step_finish`（closed）。
-- <https://github.com/anomalyco/opencode/issues/42238> — 压缩内部文本混入 `text` 事件（closed 2026-10-19）。
-- <https://github.com/anomalyco/opencode/issues/57049>、<https://github.com/anomalyco/opencode/issues/63310> — 重试等待 / MCP 启动等待（前 closed，后 open）。
-- <https://github.com/anomalyco/opencode/issues/46735>、<https://github.com/anomalyco/opencode/issues/67717> — V1 结构化输出的已知脆弱点（closed）。
-- <https://github.com/anomalyco/opencode/issues/54861>、<https://github.com/anomalyco/opencode/issues/54599>、<https://github.com/anomalyco/opencode/issues/73101> — reasoning 与 text 混淆（open）。
-- <https://github.com/anomalyco/opencode/issues/60278>、<https://github.com/anomalyco/opencode/issues/36441>、<https://github.com/anomalyco/opencode/issues/70356> — 回合边界 / 负载边界 / 超长 reasoning（open）。
+- 版本与结构化输出：v2.6.7（2 秒收件箱宽限，修复 `run` 在未唤醒排队输入上挂起）；v2.2.6（后台任务等待无时限、`--archived`、SIGTERM→143）；issues #65530（V2 结构化输出请求，open）；#46735、#67717（V1 结构化输出脆弱点，closed）。
+- 输出完整性与重试：#70764（失败草稿写入输出，open）；#50514（空输出，closed）；#53207、#54661、#59652（缺最终 `step_finish`，closed）；#42238（压缩文本混入 `text`，closed）；#56281（最后一条消息无 text，open）；#71929（`steps` 上限无回复，open）；#60278、#36441（回合 / 负载边界，open）。
+- 挂起与等待：#72070（空数组真值，closed 2026-12-21）；#66885（后台任务无限等待，open）；#65887（stdin 管道，open）；#62681（首个 SSE 缓冲，open）；#57049（429 长等待，closed）；#63310（MCP 2 秒，open）；#70356（超长 reasoning，open）。
+- 流内容缺失与推理：#62380、#64851（缺子代理 / 后台 / compaction 事件，open）；#54861、#54599、#73101（reasoning 与 text 混淆，open）。
