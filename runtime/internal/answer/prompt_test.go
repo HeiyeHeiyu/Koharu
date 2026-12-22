@@ -69,6 +69,7 @@ func TestBuildPromptRegionOnlyAnchorNote(t *testing.T) {
 	}{
 		{"approximate region only", `{"editor":"godot","confidence":"approximate","region":{"name":"inspector","control_class":"EditorInspector"}}`, true},
 		{"region only without confidence", `{"editor":"godot","region":{"name":"scene_tree"}}`, true},
+		{"region only marked exact still warns", `{"editor":"godot","confidence":"exact","region":{"name":"script_editor"}}`, true},
 		{"region plus script", `{"editor":"godot","confidence":"approximate","region":{"name":"script_editor"},"script":{"file":"res://a.gd","line":3}}`, false},
 		{"script only", `{"editor":"godot","script":{"file":"res://a.gd","line":3}}`, false},
 		{"scene only", `{"editor":"godot","scene":{"path":"res://main.tscn"}}`, false},

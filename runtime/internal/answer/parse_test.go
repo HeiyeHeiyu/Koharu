@@ -400,8 +400,26 @@ func TestParseTruncatedAndEmptyDegradeToHint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("truncated markdown NormalizeOutput: %v", err)
 	}
-	if parsed.Layer != LayerHint || out.Kind != "hint" || outputPayloadMap(t, out)["text"] != markdown {
-		t.Fatalf("truncated markdown must skip L3 and degrade to hint: layer=%q", parsed.Layer)
+	if parsed.Layer != LayerMarkdown || out.Kind != "explain" {
+		t.Fatalf("truncated but complete markdown should parse: layer=%q kind=%q", parsed.Layer, out.Kind)
+	}
+
+	incompleteMarkdown := "## 概念\nA\n## 位置\nB"
+	out, parsed, err = parseOutput(t, incompleteMarkdown, true)
+	if err != nil {
+		t.Fatalf("truncated incomplete markdown NormalizeOutput: %v", err)
+	}
+	if parsed.Layer != LayerHint || out.Kind != "hint" || outputPayloadMap(t, out)["text"] != incompleteMarkdown {
+		t.Fatalf("truncated incomplete markdown must degrade to hint: layer=%q", parsed.Layer)
+	}
+
+	extractable := "前缀 " + fiveFieldsNoBeats + " 尾巴"
+	out, parsed, err = parseOutput(t, extractable, true)
+	if err != nil {
+		t.Fatalf("truncated extractable NormalizeOutput: %v", err)
+	}
+	if parsed.Layer != LayerExtractedJSON || out.Kind != "explain" {
+		t.Fatalf("truncated but extractable JSON should parse: layer=%q kind=%q", parsed.Layer, out.Kind)
 	}
 
 	plain := "先看看第 12 行的赋值，再看它在哪儿被覆盖。"
@@ -463,8 +481,31 @@ func TestParseAllEmptyFiveSectionsGoesAgentFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("partial NormalizeOutput: %v", err)
 	}
-	if parsed.Layer != LayerHint || out.Kind != "hint" || outputPayloadMap(t, out)["text"] != partial {
-		t.Fatalf("partial sections must degrade to raw hint: layer=%q payload=%#v", parsed.Layer, outputPayloadMap(t, out))
+	if parsed.Layer != LayerStrictJSON || out.Kind != "explain" {
+		t.Fatalf("partial sections should stay a structured answer: layer=%q kind=%q", parsed.Layer, out.Kind)
+	}
+	payload := outputPayloadMap(t, out)
+	if payload["concept"] != "只有这一段" || payload["where"] != "" {
+		t.Fatalf("partial fields mismatch: %#v", payload)
+	}
+	if _, hasBeats := payload["beats"]; hasBeats {
+		t.Fatalf("fewer than 3 non-empty sections must omit beats instead of fabricating malformed 1-2 beats: %#v", payload)
+	}
+
+	twoSections := `{"concept":"甲","where":"乙","how":"","verify":"","next":"","beats":"坏"}`
+	out, parsed, err = parseOutput(t, twoSections, false)
+	if err != nil {
+		t.Fatalf("two sections NormalizeOutput: %v", err)
+	}
+	if parsed.Layer != LayerStrictJSON || out.Kind != "explain" {
+		t.Fatalf("two sections got layer=%q kind=%q", parsed.Layer, out.Kind)
+	}
+	payload = outputPayloadMap(t, out)
+	if payload["concept"] != "甲" || payload["where"] != "乙" {
+		t.Fatalf("two sections fields mismatch: %#v", payload)
+	}
+	if _, hasBeats := payload["beats"]; hasBeats {
+		t.Fatalf("two non-empty sections must omit beats: %#v", payload)
 	}
 }
 
@@ -524,6 +565,7 @@ func TestParseMalformedJSONShapesDegradeToHint(t *testing.T) {
 		`[1,2,3]`,
 		`null`,
 		`{}`,
+		`{"kind":"hint"}`,
 		`{"concept":1,"where":"B","how":"C","verify":"D","next":"E"}`,
 		`{"concept":"A","where":"B","how":"C","verify":"D"}`,
 		`{"kind":"explain","text":123}`,

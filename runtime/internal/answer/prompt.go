@@ -77,7 +77,9 @@ func formatAnchor(raw json.RawMessage) string {
 	return compact
 }
 
-// isRegionOnlyAnchor 按决议口径判断：锚点里有 region，且不存在其它语义锚点类型。
+// isRegionOnlyAnchor 按决议口径判断：锚点里有 region 对象，且不存在其它语义锚点类型
+// （scene / scene_node / resource / property / script / error）。region 本身是近似兜底锚点，
+// 判定只看「是否只有 region」；confidence 缺省或标为其它值也照加不得编造的注记（保守提醒，避免编造具体节点 / 属性）。
 func isRegionOnlyAnchor(fields map[string]json.RawMessage) bool {
 	region, ok := fields["region"]
 	if !ok || !isJSONObject(region) {

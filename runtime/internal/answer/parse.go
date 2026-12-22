@@ -8,10 +8,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/logging"
-	"github.com/HeiyeHeiyu/koharu/runtime/internal/protocol"
 )
 
-// Layer 记录回答走到的解析层（只用于诊断日志）。
+// Layer 记录回答最终落到的解析层（只用于诊断日志）：五段全空的空答案在解析阶段归入 hint。
 type Layer string
 
 const (
@@ -25,14 +24,26 @@ const (
 	LayerHint Layer = "hint"
 )
 
+// 回答种类（与 protocol.$defs/output.kind 一致）。
+const (
+	kindExplain = "explain"
+	kindSteps   = "steps"
+	kindHint    = "hint"
+)
+
 // ErrEmptyAnswer 表示回答没有任何可展示文本（空文本、五段全空或 hint 文本为空）；
 // 调用方（桥 adapter）按 agent_failed 处理，不发空白回答。
 var ErrEmptyAnswer = errors.New("answer: no displayable text")
 
+// 回答节拍数量上下限（对应 protocol.$defs/answer_payload.beats 的 minItems / maxItems）。
 const (
 	minAnswerBeats = 3
-	maxAnswerBeats = protocol.MaxQuestionBeats
+	maxAnswerBeats = 5
 )
+
+// answerFieldOrder 是五段式字段的唯一顺序（concept → where → how → verify → next），
+// 同时用于 JSON 字段校验、Markdown 五段顺序与兜底节拍。
+var answerFieldOrder = []string{"concept", "where", "how", "verify", "next"}
 
 // beat 是回答节拍（与 protocol.$defs/beat 一致；回答节拍永不带 focus）。
 type beat struct {
@@ -65,7 +76,8 @@ type Parsed struct {
 
 // ParseAnswer 按四级降级解析模型的原始回答文本：
 // 严格 JSON → 提取唯一 JSON → Markdown 五段 → hint。
-// truncated 表示模型输出被截断（finish == "length"）；截断且 JSON 解析失败时不去 Markdown 五段，直接降级 hint。
+// truncated 表示模型输出被截断（finish == "length"）：截断但 JSON/唯一对象或 Markdown 五段完整可解析时照常使用，
+// 截断且解析失败时降级 hint；截断优先降级只是诊断信息，不额外跳过 Markdown 层。
 // 诊断日志只记元数据（layer / kind / bytes / beats / reason），绝不记回答正文。
 func ParseAnswer(raw string, truncated bool, logger *logging.Logger) Parsed {
 	trimmed := strings.TrimSpace(raw)
@@ -76,7 +88,7 @@ func ParseAnswer(raw string, truncated bool, logger *logging.Logger) Parsed {
 
 func parseAnswer(trimmed string, truncated bool) (Parsed, string) {
 	if trimmed == "" {
-		return Parsed{Kind: "hint", Layer: LayerHint, payload: hintPayload{}}, "empty"
+		return Parsed{Kind: kindHint, Layer: LayerHint, payload: hintPayload{}}, "empty"
 	}
 	parsed, ok, reason := parseStrictJSON(trimmed)
 	if ok {
@@ -103,16 +115,14 @@ func parseAnswer(trimmed string, truncated bool) (Parsed, string) {
 		lastReason = extractReason
 	}
 
-	// L3：Markdown 五段识别；截断时跳过（半截 Markdown 不可靠）。
-	if !truncated {
-		if payload, ok := parseMarkdownFive(trimmed); ok {
-			return Parsed{Kind: "explain", Layer: LayerMarkdown, payload: payload}, ""
-		}
+	// L3：Markdown 五段识别；五段齐全且非空才算解析成功（截断但结构完整时照常接受）。
+	if payload, ok := parseMarkdownFive(trimmed); ok {
+		return Parsed{Kind: kindExplain, Layer: LayerMarkdown, payload: payload}, ""
 	}
 
 	// L4：降级 hint（清洁纯文本）；空文本/全空文本由 NormalizeOutput 拒绝为 ErrEmptyAnswer。
 	text := cleanHintText(trimmed)
-	return Parsed{Kind: "hint", Layer: LayerHint, payload: hintPayload{Text: text}}, fallbackReason(lastReason, truncated, text)
+	return Parsed{Kind: kindHint, Layer: LayerHint, payload: hintPayload{Text: text}}, fallbackReason(lastReason, truncated, text)
 }
 
 // extractUniqueJSON 从任意文本里找顶层平衡的 JSON 对象：
@@ -174,6 +184,7 @@ func extractUniqueJSON(text string) (string, bool, string) {
 	return found, true, ""
 }
 
+// sectionKeywords 是 Markdown 五段标题关键词（键与 answerFieldOrder 一致，顺序由 answerFieldOrder 决定）。
 var sectionKeywords = map[string][]string{
 	"concept": {"concept", "概念", "概念定位"},
 	"where":   {"where", "位置", "编辑器位置"},
@@ -182,13 +193,11 @@ var sectionKeywords = map[string][]string{
 	"next":    {"next", "下一步", "建议的下一步"},
 }
 
-var sectionOrder = []string{"concept", "where", "how", "verify", "next"}
-
 // parseMarkdownFive 按标题关键词（编号 / # 标题 / 加粗 / 冒号行）切五段；要求五段齐全且非空。
 // 代码围栏内的行不当作标题。
 func parseMarkdownFive(text string) (answerPayload, bool) {
 	lines := strings.Split(text, "\n")
-	sections := make(map[string][]string, len(sectionOrder))
+	sections := make(map[string][]string, len(answerFieldOrder))
 	current := ""
 	inCode := false
 	for _, line := range lines {
@@ -218,8 +227,8 @@ func parseMarkdownFive(text string) (answerPayload, bool) {
 			sections[current] = append(sections[current], line)
 		}
 	}
-	values := make(map[string]string, len(sectionOrder))
-	for _, key := range sectionOrder {
+	values := make(map[string]string, len(answerFieldOrder))
+	for _, key := range answerFieldOrder {
 		content := strings.TrimSpace(strings.Join(sections[key], "\n"))
 		if content == "" {
 			return answerPayload{}, false
@@ -234,7 +243,7 @@ func parseMarkdownFive(text string) (answerPayload, bool) {
 		Next:    values["next"],
 	}
 	beats := fallbackBeats(payload)
-	if len(beats) < 3 {
+	if len(beats) < minAnswerBeats {
 		return answerPayload{}, false
 	}
 	payload.Beats = beats
@@ -265,7 +274,7 @@ func matchSectionHeader(line string) (string, string, bool) {
 		return "", "", false
 	}
 	lowerHead := strings.ToLower(head)
-	for _, key := range sectionOrder {
+	for _, key := range answerFieldOrder {
 		for _, keyword := range sectionKeywords[key] {
 			if matchSectionKeyword(lowerHead, keyword) {
 				return key, strings.TrimLeft(inline, "*_ "), true
@@ -275,16 +284,26 @@ func matchSectionHeader(line string) (string, string, bool) {
 	return "", "", false
 }
 
+// matchSectionKeyword 判断清洗后的标题头是否命中关键词：
+// ASCII 关键词（英语）只做整词或前缀匹配；中文关键词额外允许反向包含，
+// 以兼容「位置」对应「编辑器位置」、「概念」对应「概念定位」这类写法。
 func matchSectionKeyword(head, keyword string) bool {
 	if head == keyword || strings.HasPrefix(head, keyword) {
 		return true
 	}
-	for _, r := range keyword {
+	if isASCII(keyword) {
+		return false
+	}
+	return strings.Contains(keyword, head)
+}
+
+func isASCII(value string) bool {
+	for _, r := range value {
 		if r > 127 {
-			return strings.Contains(keyword, head)
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func stripOrderedListMarker(s string) string {
@@ -342,7 +361,8 @@ func parseStrictJSON(text string) (Parsed, bool, string) {
 
 // validateJSONAnswer 校验一个已解析的 JSON 对象：
 //   - 五段式对象：concept/where/how/verify/next 五个字段必须都是字符串；kind（若有）必须是 explain 或 steps；
-//     beats 缺失或畸形时从五字段补齐（跳过空串、取字段原文、不改写、不带 focus）。
+//     beats 缺失或畸形时从五字段补齐（跳过空串、取字段原文、不改写、不带 focus）；
+//     非空段不足 3 个时不造 1–2 拍的畸形 beats（省略 beats，由插件按五字段兜底成拍）。
 //   - hint 对象：text 为字符串；kind（若有）必须是 hint。
 //   - 模型自报 kind 只作一致性检查，不符按解析失败处理；未自报时运行时默认 explain（五段）或 hint（text）。
 func validateJSONAnswer(fields map[string]json.RawMessage) (Parsed, bool, string) {
@@ -355,11 +375,10 @@ func validateJSONAnswer(fields map[string]json.RawMessage) (Parsed, bool, string
 		}
 	}
 
-	fieldNames := []string{"concept", "where", "how", "verify", "next"}
-	fiveValues := make(map[string]string, len(fieldNames))
+	fiveValues := make(map[string]string, len(answerFieldOrder))
 	fivePresent := 0
 	fiveStrings := true
-	for _, name := range fieldNames {
+	for _, name := range answerFieldOrder {
 		rawValue, ok := fields[name]
 		if !ok {
 			continue
@@ -372,7 +391,7 @@ func validateJSONAnswer(fields map[string]json.RawMessage) (Parsed, bool, string
 		}
 		fiveValues[name] = value
 	}
-	isFive := fivePresent == len(fieldNames) && fiveStrings
+	isFive := fivePresent == len(answerFieldOrder) && fiveStrings
 
 	hintText := ""
 	hintShape := false
@@ -385,9 +404,9 @@ func validateJSONAnswer(fields map[string]json.RawMessage) (Parsed, bool, string
 	}
 
 	if isFive {
-		kind := "explain"
+		kind := kindExplain
 		if hasKind {
-			if reportedKind != "explain" && reportedKind != "steps" {
+			if reportedKind != kindExplain && reportedKind != kindSteps {
 				return Parsed{}, false, "kind_mismatch"
 			}
 			kind = reportedKind
@@ -406,27 +425,29 @@ func validateJSONAnswer(fields map[string]json.RawMessage) (Parsed, bool, string
 		switch {
 		case len(beats) == 0:
 			// 五段全空（无任何可展示文本）：降级为空的 hint，由 NormalizeOutput 拒绝为 ErrEmptyAnswer。
-			return Parsed{Kind: "hint", Layer: LayerHint, payload: hintPayload{}}, true, "empty"
-		case len(beats) < minAnswerBeats:
-			// 少于 3 个非空段且没有合法规格节拍：不够组成 3–5 拍，按解析失败继续降级。
-			return Parsed{}, false, "insufficient_sections"
+			return Parsed{Kind: kindHint, Layer: LayerHint, payload: hintPayload{}}, true, "empty"
+		case len(beats) >= minAnswerBeats:
+			payload.Beats = beats
+		default:
+			// 非空段不足 3 个：不造 1–2 拍的畸形 beats；省略 beats 保留五字段原文（schema 允许 beats 缺省），
+			// 插件按五字段依次兜底成拍（空串字段跳过）。
+			payload.Beats = nil
 		}
-		payload.Beats = beats
 		return Parsed{Kind: kind, payload: payload}, true, ""
 	}
 
 	if hintShape {
-		if hasKind && reportedKind != "hint" {
+		if hasKind && reportedKind != kindHint {
 			return Parsed{}, false, "kind_mismatch"
 		}
 		text := cleanHintText(hintText)
 		if strings.TrimSpace(text) == "" {
-			return Parsed{Kind: "hint", Layer: LayerHint, payload: hintPayload{Text: text}}, true, "empty"
+			return Parsed{Kind: kindHint, Layer: LayerHint, payload: hintPayload{Text: text}}, true, "empty"
 		}
-		return Parsed{Kind: "hint", payload: hintPayload{Text: text}}, true, ""
+		return Parsed{Kind: kindHint, payload: hintPayload{Text: text}}, true, ""
 	}
 
-	if hasKind && reportedKind != "hint" && reportedKind != "explain" && reportedKind != "steps" {
+	if hasKind && reportedKind != kindHint && reportedKind != kindExplain && reportedKind != kindSteps {
 		return Parsed{}, false, "kind_mismatch"
 	}
 	return Parsed{}, false, "invalid_shape"
@@ -465,23 +486,31 @@ func parseModelBeats(raw json.RawMessage) ([]beat, bool) {
 				return nil, false
 			}
 		}
-		out = append(out, beat{ID: fmt.Sprintf("b%d", len(out)+1), Text: text, CodeRef: codeRef})
+		out = append(out, beat{ID: beatID(len(out)), Text: text, CodeRef: codeRef})
 	}
 	return out, true
+}
+
+func beatID(index int) string {
+	return fmt.Sprintf("b%d", index+1)
 }
 
 // fallbackBeats 按 concept → where → how → verify → next 各 1 拍补齐：
 // 文案取字段原文（不改写）、不套主题 kicker、不带 focus、空串字段跳过。
 func fallbackBeats(p answerPayload) []beat {
-	values := []string{p.Concept, p.Where, p.How, p.Verify, p.Next}
-	out := make([]beat, 0, len(values))
-	for _, value := range values {
+	out := make([]beat, 0, len(answerFieldOrder))
+	for _, value := range p.fieldValues() {
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		out = append(out, beat{ID: fmt.Sprintf("b%d", len(out)+1), Text: value})
+		out = append(out, beat{ID: beatID(len(out)), Text: value})
 	}
 	return out
+}
+
+// fieldValues 按 answerFieldOrder 返回五段字段的原文（不改写）。
+func (p answerPayload) fieldValues() [5]string {
+	return [5]string{p.Concept, p.Where, p.How, p.Verify, p.Next}
 }
 
 // cleanHintText 把 hint 文本清成可展示的纯文本：去首尾空白、去掉整段包裹的单层代码围栏。
