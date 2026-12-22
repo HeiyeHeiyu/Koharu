@@ -59,6 +59,7 @@
   - `explain` / `steps`：五字段 `{concept, where, how, verify, next}`（均必填字符串）+ 可选 `beats`（3 到 5 拍；缺失或畸形由运行时从五字段压缩补齐：每拍取对应字段原文、跳过空串、不套 kicker、不带 `focus`）。
   - `hint`：`{text}`（纯文本，单拍展示）。解析失败、截断且解析失败、空文本均降级 `hint`，不设 `parse_failed` 错误码，同时记诊断日志。
   - 五段全空（没有任何可展示文本）时走 `agent_failed`，不发空白回答（对「空文本降级 hint」的收紧）。
+- **`result.payload`**（`#/$defs/result_payload`）：`{output, session?}`。`session: {id, message_id?}` 是本次回答实际落到的 opencode 会话引用（来自桥的 `answer`），无会话时省略；插件据此写入 `record.session` 并展示「当前项目会话」。可选字段，不升协议号。
 - **错误码**（`#/$defs/error_payload`）：`error.payload = {code, message}`，`message` 只进日志、不直接展示给用户。8 个封闭错误码：`unauthorized` 门票不符 · `protocol_incompatible` 协议或版本不符 · `invalid_request` 请求校验不过 · `unavailable` 桥或桌面端未就绪、adapter 不可用 · `timeout` 运行时计时到点 · `cancelled` 被 cancel 或 shutdown 中止 · `agent_failed` agent 失败、非零退出、空回答或五段全空 · `internal` 其它运行时错误（未知码按 `internal` 处理）。`busy` 是独立响应类型，不混进错误码。
 
 ## v3 桥协议（`bridge: 1`）
@@ -91,7 +92,7 @@
 ## notes.json v3 增补
 
 - `record.answer`（`#/$defs/answer`）：仅 `question` 记录可选；`kind` 必填（`explain` / `steps` / `hint`）、`theme`（缺省或未知回退 `note`）、`beats`（`explain` / `steps` 必填非空；`hint` 不写）、`text`（仅 `hint` 必填）、`answered_at`（UTC ISO 8601）。只存可重放数据与元数据：不存 prompt、上下文、代码片段、模型名或来源、request id、token、凭证、五段式原文。
-- `record.session`（`#/$defs/session`）：仅 `question` 记录可选，`{id, message_id?}`；点「✎ 记下这个」时与 `answer` 一起写入，未记下不写。
+- `record.session`（`#/$defs/session`）：仅 `question` 记录可选，`{id, message_id?}`；来源是 `result.payload.session`，点「✎ 记下这个」时与 `answer` 一起写入，未记下不写。
 - `memory_anchor` 记录带 `answer` 或 `session` 视为不合法（schema 的 else 约束）。
 - 「已解答」是派生状态（记录带合法 `answer`），不加布尔字段；重问后点「记下这个」整对象覆盖旧 `answer`；未点记下不写盘。`notes_file.version` 保持 2（向后兼容，不升 3 不迁移）。
 

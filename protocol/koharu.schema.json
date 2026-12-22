@@ -356,7 +356,8 @@
       "required": ["output"],
       "additionalProperties": false,
       "properties": {
-        "output": { "$ref": "#/$defs/output" }
+        "output": { "$ref": "#/$defs/output" },
+        "session": { "$ref": "#/$defs/session", "description": "本次回答实际落到的 opencode 会话引用（来自桥 answer）；无会话时省略。插件据此写 record.session 与展示当前项目会话。" }
       }
     },
     "error_payload": {
