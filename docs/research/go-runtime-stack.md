@@ -118,7 +118,7 @@
 | --- | --- | --- | --- |
 | 1. 纯函数 / 事件归一化 | NDJSON 事件 → 内部事件/结果的映射、失败/退出码/非法行处理 | 把录制或手写的 NDJSON 行做成夹具，直接喂给解析函数或 `io.Reader`；不启子进程、不联网 | 是 |
 | 2. 适配器契约 | opencode 参数（`run --format json --agent plan`、不加 `--auto`、超时、取消）、请求组装 | `AgentAdapter` 接口 + 可替换的命令运行器接口（或构造函数注入 `runner`），断言参数与返回；假实现直接返回事件序列 | 是 |
-| 3. 进程级（Windows 重点） | 超时杀树、`WaitDelay`、stdin EOF、stderr 大量输出、并行/单飞 | 测试二进制自重新执行：`exec.Command(os.Args[0], ...)` 加环境变量守门（如 `GO_WANT_FAKE_ADAPTER=1`），假 adapter 按环境变量扮演「正常输出 NDJSON / 卡住不退 / 拉起孙进程占管道 / 写满 stderr」。本票 §3.1 的验证程序就是这种形态（实测可行），不必额外编译假 exe | 是（用短超时控制耗时） |
+| 3. 进程级（Windows 重点） | 超时杀树、`WaitDelay`、stdin EOF、stderr 大量输出、并行/单飞 | 测试二进制自重新执行：`exec.Command(os.Args[0], ...)` 加环境变量守门（如 `GO_WANT_FAKE_ADAPTER=1`），假 adapter 按环境变量扮演「正常输出 NDJSON / 卡住不退 / 拉起孙进程占管道 / 写满 stderr」。本票 §3.1 的验证程序正是「同一可执行文件按参数自重新执行」充当父/中/孙进程（实测可行），不必额外编译假 exe | 是（用短超时控制耗时） |
 | 4. 真实 opencode 集成 | 版本门槛、真实事件流、登录态 | 手动或专用任务（#36）跑；需要本机已登录 opencode，不进日常闸门 | 否 |
 
 **接入 `tools/check.sh` 的要点**
