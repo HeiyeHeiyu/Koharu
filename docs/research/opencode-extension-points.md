@@ -14,7 +14,7 @@
 4. **临时注入的边界条件（关键）**：配置由 **server 进程**读取。
    - `opencode run` 的源码（`handlers/run.ts`、`server-connection.ts`）：共享后台服务已健康时直接连它；`autostart:false` 且发现不到服务时，**当场起一个仅本次命令存活的私有 server**（`serve --stdio --port 0`，stdin EOF 即退出）。也就是说 `run` **不保证走用户已在运行的共享服务**。
    - 因此：对「已在运行的共享服务」设置环境变量注入配置/插件是否生效、还是被忽略（服务环境在它自己启动时已定），**待实测**；以 `--standalone` 起的一次性私有 server 会继承调用方环境（且强制覆盖 `OPENCODE_PASSWORD`），该路径下临时注入机制上成立，但它不是共享服务。
-5. **Desktop 不是 CLI**：V2 Desktop 已用 Rust（Rune）重写（`packages/desktop/README.md`：没 Electron、没 DOM）。它自己不解析 prompt，而是解析/暂存一个真正的 `opencode-cli[.exe]`（由 `@opencode/cli-<os>-<cpu>` 改名而来）并以 `opencode serve --service` 拉起共享后台服务；也可直接沿用已在运行的服务。Windows 官方 Desktop 的捆绑位置在源码里是 `%LOCALAPPDATA%\Programs\OpenCode\resources\opencode-cli.exe`（Beta / Dev 同理），暂存副本在 Electron `userData\cli\<版本>\opencode-cli.exe`。**本机 `@opencode-aidesktop` 的 `OpenCode.exe` 是哪种布局、是否带 `opencode-cli.exe`，未实测**。
+5. **Desktop 不是 CLI**：仓库 `dev` 的 `packages/desktop` 是用 Rust（Rune）重写的 Desktop（README：没 Electron、没 DOM）；稳定渠道已安装的 Desktop 可能仍是 Electron 版（源码保留了官方 Electron Desktop 的 userData 与暂存/捆绑 CLI 回退路径）。两版都靠自己解析或暂存的真正 CLI 可执行文件 `opencode-cli[.exe]`（由 `@opencode/cli-<os>-<cpu>` 改名而来）来跑 `opencode serve --service`，或直接接管已运行的共享服务。Windows 官方 Desktop 的捆绑位置在源码里是 `%LOCALAPPDATA%\Programs\OpenCode\resources\opencode-cli.exe`（Beta / Dev 同理），暂存副本在 Electron `userData\cli\<版本>\opencode-cli.exe`。**本机 `@opencode-aidesktop` 的 `OpenCode.exe` 是哪种布局、是否带 `opencode-cli.exe`，未实测**。
 6. **服务与鉴权**：每用户共享一个后台服务；注册文件（状态目录 `service.json`）含 `{id, version, url, pid, password}`，password 为首次启动生成的随机值（32 字节 base64url），并保存在私有服务配置 `service.json` 里；HTTP 鉴权为 **Basic，用户名 `opencode`、密码为上述 password**（或配对链接签发的会话 token）。外部 runtime 要直连共享服务就必须**读含密码的注册文件**，触犯「运行时不碰密钥」红线；合规复用路径是**让用户已有的 `opencode` CLI 自己完成服务发现与鉴权**（即 #16 的 `opencode run` 路线），或由用户显式配置受支持的接入面。
 7. **为什么「改服务」会演变成另起独立服务 / 重复安装**：客户端与 Desktop 都以注册文件里的 `version / url / pid / password` 识别并**接管或替换**服务；版本不匹配的会被要求重启/替换。自行改鉴权、自己起 `serve`、或打包一份不同版本的二进制，都会产生第二个服务、端口/版本竞争或再一份安装。受支持的复用面只有：CLI 自身（`run` / `serve --service` / `service` 系列命令）、共享服务注册与 Basic 鉴权、以及配置里的扩展声明。
 
@@ -55,7 +55,7 @@
 
 ### 1.4 维护、权限与安全模型
 
-- **无沙箱**：Policies 文档明确「They also do not sandbox plugin code」；server 插件运行在 OpenCode server 进程内，能力等同该进程（可读写文件、起子进程、联网等，取决于代码）。安装第三方插件等于授予其本机用户级代码执行。
+- **无沙箱**：Policies 文档明确「They also do not sandbox plugin code」；server 插件运行在 OpenCode server 进程内（官方 overview 的定位），按此推断其能力等同该进程（文件、子进程、网络等取决于插件代码；未实测具体运行时限制）。安装第三方插件等于授予其本机用户级代码执行。
 - **策略可拦截加载**：机构/托管策略 `policies` 中 `{ "action": "plugin.use", "resource": "<包名或绝对路径>", "effect": "deny" }` 会让插件**不加载**，无论配置来自哪里；资源匹配规则（Git/URL 需精确、本地按绝对路径）见 Policies 文档。策略只收紧、不授予；`plugin.use` 需客户端 ≥ 2.2.3。注意策略不能限制已加载插件的代码行为。
 - **权限模型 ≠ 插件权限**：`permissions` 管的是模型可用的工具动作（`read/edit/shell/subagent/skill/...`，含插件注册的工具与命令引入的行为）；插件自己可用 `ctx.permission.assert(...)` 走用户权限提示，也可写 session 级规则，但这是插件自觉，不是平台对插件的约束。
 - **维护面**：官方插件文档、`@opencode/plugin` 包与迁移指南存在；但 API 存在标注 experimental 的部分；V2 初期仍有 V1→V2 断代；Desktop GUI 插件标 `gui-experimental`。
@@ -73,7 +73,17 @@
 | MCP | `opencode.json(c)` 的 `mcp.servers.<name>`：`type: "local"`（`command` + 可选 `cwd`、`environment`）或 `"remote"`（`url`、`headers`、`oauth`），可选 `disabled`、`codemode`、`timeout`、`protocol`、`pool`；工具暴露为 `<server>_<tool>`，默认 Code Mode；权限按该名匹配；MCP skills 以 `<server>:<skill>` 接入。CLI `opencode mcp add ...` 默认写项目配置，`--global` 写全局。 | 机制上可把 `mcp.servers` 写进临时配置内联/额外文件；共享服务下的生效问题同 §0-4。 | 协议与工具定义是 agent 无关的（MCP），但这份配置是 opencode 自己的；它让 opencode 获得外部工具，不等于让外部 runtime 驱动 opencode。 |
 | 插件 | 见 §1 | 见 §1.1 与 §0-4；绝对路径目录可指向随 runtime 分发的只读目录，**无需**写用户全局/项目文件，前提是临时配置送到实际运行的 server。 | 最深、也最 opencode 专属；需随 OpenCode 版本维护。 |
 
-### 2.1 配置分层与环境变量（与注入相关）
+- **插件与工具 / MCP 的协作**：server 插件通过 `ctx.tool.transform` 注册或改写工具，通过 `ctx.tool.hook("execute.before" | "execute.after")` 包裹工具执行，工具调用再受 `permissions` 与 `policies.tool.use` 约束；MCP 工具以 `<server>_<tool>` 出现在同一工具面，并可被 `permissions` 按名拒绝。插件也能用 `ctx.mcp.transform` 增删 MCP server 配置，或用 `ctx.session.hook("context")` 给每次模型请求注入/裁剪 system、messages、tools 与请求选项。
+
+### 2.1 必须写用户文件 / 改用户配置的入口（按票面：不可接受或需用户同意）
+
+- `opencode plugin add/remove`：写**全局** `opencode.json(c)`；`opencode plugin update` 也会更新全局配置 / 已装包缓存。
+- `opencode mcp add` 默认写**项目**配置，`--global` 写全局；Desktop 的 **Settings > Extensions > Plugins** 读取全局或**已获用户批准**的项目配置，并在全局配置目录加载本地 GUI 插件文件夹（如 `~/.config/opencode/plugins`）。
+- `opencode auth login`、`/connect`、`opencode mcp auth`：把凭证写入服务端 SQLite 数据库，属用户账号动作。
+- `opencode service set env|password|cors` / `service restart`：修改用户私有服务配置并停止运行中的共享服务，下次启动生效。
+- 项目 `.opencode/` 下的 `agents/`、`skills/`、`commands/`、`plugins/` 由 opencode 自动发现；runtime 若往用户项目目录写这些文件，属于改用户项目，需用户同意。
+
+### 2.2 配置分层与环境变量（与注入相关）
 
 - **文件层**（低 → 高）：`~/.config/opencode/opencode.json(c)` → 从远到近各目录的 `opencode.json(c)` → 各目录 `.opencode/opencode.json(c)`（后者覆盖前者，且每层 `.opencode` 覆盖同层直接文件）→ 系统目录（`/etc/opencode`、`/Library/Application Support/opencode`、Windows `%ProgramData%\opencode`）→ MDM / Windows 注册表 `HKLM\SOFTWARE\Policies\opencode` 的 `Config`。系统目录同构加载 `agents/`、`commands/`、`skills/`、`plugins/`。策略（`policies`）按相反方向评估，托管策略最优先。多个 `skills`、`plugins` 数组合并而非替换。（<https://opencode.ai/docs/config/>、<https://opencode.ai/docs/policies/#precedence>）
 - **环境变量**（`packages/cli/src/server-process.ts#L123-L140` 映射进 Config；`packages/cli/src/env.ts`）：
@@ -85,7 +95,8 @@
 | `OPENCODE_CONFIG_DIR` | 替换全局配置目录（Service config 路径与 `<配置目录>/plugins` 发现都随之改变）。 | 改它会让用户全局 `opencode.json` 与全局插件“消失”，但数据库/登录态在 data/state 目录，不受影响（据 `util/global.ts` 仅 config 用此变量）。 |
 | `OPENCODE_CONFIG_PROJECT_DISABLE` / `OPENCODE_DISABLE_PROJECT_CONFIG` | 关闭项目级配置发现（`project: false`）。 | 若不想让 `.opencode` 影响调用可用；对共享服务同样是启动时环境。 |
 | `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`、`OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`（及 `OPENCODE_DISABLE_CLAUDE_CODE` 总开关） | 不读 `.claude` 的 skills / prompt 来源。 | 可能连带影响用户惯用的 `.claude/skills`。 |
-| `OPENCODE_PASSWORD`（遗留名 `OPENCODE_SERVER_PASSWORD`） | 客户端连显式 `--server` 时发送的密码；手动运行 / standalone 的 server 会采用它。 | **属凭证**；runtime 不应设置、读取或转发。 |
+| `OPENCODE_PASSWORD`（遗留名 `OPENCODE_SERVER_PASSWORD`） | 客户端连显式 `--server` 时发送的密码；手动运行 / standalone 的 server 会采用它（managed 共享服务改为取私有服务配置里的 `password`，没有则首次监听时生成并持久化）。 | **属凭证**；runtime 不应设置、读取或转发。被管理的共享服务启动后会把这两个变量从自身环境删除，避免工具子进程继承。 |
+| `OPENCODE_CLI_CONFIG_CONTENT`（仅 CLI 设置） | 内联 CLI/TUI 设置（`cli.json` 的内容），只影响终端客户端，不参与 server 配置或插件加载。 | 见 <https://opencode.ai/docs/cli/config/#inline-config>。 |
 | `OPENCODE_DB` | 覆盖数据库位置。 | — |
 
 - **重要限制**：以上配置/环境由 **server 进程**解析。对已经运行的共享后台服务，调用 `opencode run ...` 的客户端进程新设的变量是否被 server 看到，文档与源码都没有给出路径；只有被本次命令拉起的私有 server（`--standalone` 或共享服务缺失时 `run` 的自动回退）明确继承调用方环境。**需在实测票验证**：共享服务在跑时设 `OPENCODE_CONFIG_CONTENT`（如加一个临时 plugin / agent）是否对 `opencode run` 生效；`opencode service set env ...` 写入的是共享服务的托管环境（会先停服务、下次启动生效，属修改用户服务配置，需用户同意）。
@@ -94,7 +105,7 @@
 
 | 事实 | 来源 |
 | --- | --- |
-| V2 Desktop 用 Rust（Rune）自研引擎重写，README 写「No Electron, no DOM, no Chromium at startup」；内置浏览器、Office 预览等是**按需下载的 sidecar**，与「opencode 服务端 CLI」不是一回事。 | `packages/desktop/README.md`、`packages/desktop/ARCHITECTURE.md` @ `3e1fc614` |
+| 仓库 `dev` 的 `packages/desktop` 用 Rust（Rune）自研引擎重写（README 写「No Electron, no DOM, no Chromium at startup」）；同时保留官方 Electron Desktop 的 userData / 暂存 CLI 兼容逻辑，说明稳定渠道用户装的仍可能是 Electron 版 Desktop。内置浏览器、Office 预览等是**按需下载的 sidecar**，与「opencode 服务端 CLI」不是一回事。 | `packages/desktop/README.md`、`packages/desktop/ARCHITECTURE.md`、`apps/desktop/src/workspace/system/dirs.rs` @ `3e1fc614` |
 | Desktop 自己**不是 CLI**：`workspace/servers/sidecar/mod.rs` 描述它启动时先探测注册的共享服务（`service.json`），兼容则直接接管；否则通过 `service::ensure` 以 `opencode serve --service` 拉起后台服务；每个窗口共享同一次连接尝试，服务变更时自动切换 origin / 密码。 | `packages/desktop/apps/desktop/src/workspace/servers/sidecar/mod.rs` |
 | Desktop 解析的 CLI 是可执行文件 `opencode-cli[.exe]`（由官方 `@opencode/cli-<os>-<cpu>` 二进制改名并附 `opencode-cli.version`，`scripts/fetch-cli.mjs`）。解析顺序：`OPENCODE_DESKTOP_CLI_DEV`（仅开发构建）→ 随 app 捆绑的 `opencode-cli[.exe]`（Windows 为 exe 同目录；macOS 为 `Contents/Resources`）→ 用户系统安装（PATH 里的 `opencode.exe`，Windows 退回 `opencode.cmd`/`opencode.bat` 经 `cmd.exe /c`；以及 `~/.opencode/bin`、`~/.bun/bin`、`~/.local/bin`）→ 官方 OpenCode Desktop 暂存 CLI → 官方 OpenCode Desktop 应用内捆绑 CLI（Windows：`%LOCALAPPDATA%\Programs\OpenCode\resources\opencode-cli.exe`，以及 `OpenCode Beta`、`OpenCode Dev`）。 | `packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs` |
 | 「官方 OpenCode Desktop 暂存 CLI」在 Electron `userData/cli/<最新>/opencode-cli[.exe]` 查找；桌面端代码把官方 Electron userData 记作 `ai.opencode.desktop`（stable）、`ai.opencode.desktop.beta`、`ai.opencode.desktop.dev`（Windows 对应 `%APPDATA%\ai.opencode.desktop*`，据 `workspace/system/dirs.rs` 注释）。Rune 打包版也把捆绑 CLI 暂存到 `<data>/cli/<version>-<arch>-<fingerprint>/opencode-cli[.exe]`；`cli.rs` 头注释写明「Until release packaging bundles opencode-cli, resolution falls back…」，即 Rune 发行包当前是否随包附带 CLI 以实际安装为准。 | 同上；`workspace/system/dirs.rs`；`scripts/fetch-cli.mjs` |
