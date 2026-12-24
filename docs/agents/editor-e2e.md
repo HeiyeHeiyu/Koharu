@@ -87,6 +87,14 @@
 - **浅色主题设置窗口**：用 `window.get_texture().get_image()` 单独截窗口；浅色种子只改编辑器主主题，自定义 `KoharuSettingsPanel` 的外框底色仍按 Godot 默认暗色绘制（给 `Window.theme` 或根节点 `root.theme` 设 editor theme 不会改变外框），此项已列 README 已知限制，别为它改代码或反复重试配色。窗口内按钮 / 文案仍跟随 editor theme。
 - **首轮 FAIL 先分口径**：#26 首轮 `FAIL`（焦点断言、内置冲突提示）都是探针口径不是插件缺陷；修探针在干净隔离 `APPDATA` 复跑出 192/192 后再判回归，并保留首轮失败说明在验收记录里。
 
+## 实测补充（#51 进程托管 / 运行时 e2e）
+
+- **数据目录与 `user://` 分开**：隔离 `APPDATA` 下 `EditorInterface.get_editor_paths().get_data_dir()` 是 `%APPDATA%/Godot`——`koharu/settings.cfg`、`koharu/notes.json`、`koharu/logs/runtime.log` 与托管运行时 fixture `koharu/runtime/<semver>/koharu-runtime(.exe)` 都在这里；`user://` 文件（GUT 临时输出、探针保存的截图 PNG）在 `%APPDATA%/Godot/app_userdata/Koharu 小春/`。fixture 放错层会表现为「未安装运行时」。
+- **托管 fixture 用真构建**：从 `runtime/` 构建 `koharu-runtime.exe`（加 `-H=windowsgui` 也照常被 `execute_with_pipe` 拉起并输出 stdout 就绪行）放到上述托管路径；假 runtime fixture 也要带合法可执行文件头（PE / ELF / Mach-O），#51 起托管副本会做文件头与 Unix 执行位预检。
+- **探针入口加环境变量门控**（如 `KOHARU_E51_RUN=1` 才执行断言）：否则 `--headless --import` 也会加载探针并进入帧等待 / `quit()`，干扰导入；真实 GUI 运行再开门控。探针内可读 `plugin.get("_runtime_host")` / `_config` 等内部引用做状态断言（仅限临时探针，不入库）。
+- **等待按条件轮询**：真实编辑器未聚焦时帧率可能很低，固定 600 帧的循环能拖到 40 秒以上；用「条件 `await` + 短上限（如 240 帧）+ 失败快速汇总 `quit(1)`」，整体 `timeout` 留余量。
+- **运行日志断言放停用后**：Go 运行时仍持有 `runtime.log` 时，Godot `FileAccess.get_file_as_string()` 可能读到空 / 滞后内容；等取消接入、子进程退出后再读日志校验 `event=ready` / `event=handshake_ok` / `event=stop` 与「token 不落日志」。
+
 ## 不写进自动化测试的部分
 
 SubViewport 透明背景、光照融合、自绘像素外观、真实焦点 / 鼠标穿透、设置窗口布局——靠上面的真实编辑器截图核对；GUT 只测行为与布局查询。

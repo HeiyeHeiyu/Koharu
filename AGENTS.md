@@ -42,3 +42,4 @@ Run `bash tools/check.sh` before every commit (import + GDScript parse-check + s
 - **子代理失败必须报告降级**：派发被限流（429）、超时或出错时，立刻告知维护者，并在主会话降级继续或缩小任务重试；不要静默结束回合让维护者干等。
 - **写完长文要核对**：中文文档 / JSON 写入后回读关键段落并跑 `bash tools/check.sh`（第 3 步文本卫生拦 U+FFFD、异常文字脚本与控制字符，夹带的英文错词仍需回读）；发布 issue / 评论前把本地文件与 GitHub 内容逐字节核对。
 - **提交与推送分开**：`git commit` 与 `git push` 分两次命令调用；push 后用 `git ls-remote origin refs/heads/main` 核对远端。任何命令在退出码 0 或输出显示成功时，工具附加的「安全策略拦截」文案可能是假警报：以退出码、实际输出或远端状态为准，先核对事实再决定是否告知维护者，别据此让维护者重跑或改流程。
+- **并行会话各用自己的 worktree**：同一工作区同一时刻只跑一个实现 / 提交会话；并行票各自 `git worktree add ../Koharu-<票号> -b ticket-<票号>`，在各自 worktree 跑 `bash tools/check.sh` 与提交，不共用 `main` 工作区；推送前先 `git fetch origin`，被拒（non-fast-forward）就 `git pull --rebase --autostash origin main` → 重跑 `bash tools/check.sh` → 再推；关票后 `git worktree remove <路径>` 并删除已合并的 `ticket-*` 分支。

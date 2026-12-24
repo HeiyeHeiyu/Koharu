@@ -48,6 +48,15 @@
   - 检查器：`EditorInspector.get_selected_path()` 只有选中过属性才有值；悬停属性只能从命中的 `EditorProperty` 行沿父链 `get_edited_property()` 取（近似来源）；多选时 `get_edited_object()` 可能是内部 `MultiNodeEdit`（用 `get_class()` 识别，不能强转 Node/Resource）。
   - 脚本编辑器：`EditorInterface.edit_script(...)` 返回 void，单独调用不一定让编辑器可见；实机先 `EditorInterface.set_main_screen_editor("Script")` 等 ~15 帧再 `edit_script` 等 ~30 帧，`get_script_editor().get_current_editor().get_base_editor()` 才是可见 `CodeEdit`。`TextEdit.get_line_column_at_pos(pos)` 返回 `Vector2i(x=列, y=行)`（0-based，与 `get_rect_at_line_column(line, column)` 一致）。
 
+- **子进程与管道（#51 实测）——`OS.execute_with_pipe(path, args, false)`**：
+  - 返回 `{"stdio": FileAccess, "stderr": FileAccess, "pid": int}`，`stdio` 不是 `StreamPeer`；非阻塞读 stdout 用 `get_length()`（取当前可用字节数）→ `get_buffer(n)`，不要用阻塞的 `get_line()` / `get_as_text()`。
+  - 子进程退出或管道关闭后再调 `get_length()` 会打印引擎 `ERROR: Condition "!PeekNamedPipe(...)"`；每次读前先 `OS.is_process_running(pid)`，退出后不再碰管道；`OS.kill(pid)` 硬杀。
+  - 关闭 `stdio`（`FileAccess.close()`）等于给子进程 stdin 发 EOF：`--watch-stdin` 的 runtime 会据此干净退出（#51 停用/退出兜底）；`get_process_exit_code(pid)` 被杀后可能返回 -1，别依赖它判成功。
+  - 拉起前先校验目标：不存在的路径或非可执行文件调用 `execute_with_pipe` 会打印引擎 `ERROR: Could not create child process` 并返回空 dict；`KoharuRuntimeHost.is_executable_file` 用文件头（PE `MZ` / ELF / Mach-O）+ 非 Windows 执行位（`FileAccess.get_unix_permissions(path) & 0x49`）预检。
+  - **无按子进程传环境的参数**：`OS.set_environment` 是进程全局的，拉起前写入白名单 + token、拉起后恢复原值，但子进程仍会继承编辑器其余环境变量（无法从插件侧剥离；#51 已知限制，见 `koharu_runtime_spawner.gd` 注释）。
+  - **`JSON.parse_string` 失败会打印引擎 `ERROR: Parse JSON failed...`**（GUT 日志闸门会拦）：解析入站 / 不可信文本用 `JSON.new().parse(text) == OK`（见 `KoharuBridgeClient.parse_json`）；`FileAccess.get_file_as_string` 读运行时仍持有可能为空/不完整，等进程退出后再读。
+  - **`EditorPaths.get_data_dir()`（隔离 `APPDATA` 下）= `%APPDATA%/Godot`**：`koharu/settings.cfg`、`koharu/notes.json`、`koharu/logs/`、托管运行时 `koharu/runtime/<semver>/koharu-runtime(.exe)` 都在这里；`user://` 则是 `Godot/app_userdata/<项目名>/`（GUT 临时输出、截图 PNG 在这里），别把两处混用。
+
 ## 配方：无头编辑器实机冒烟（Logger / 快捷键 / 图示生命周期）
 
 不改主仓库，复制到临时目录插一个临时 probe 插件：
