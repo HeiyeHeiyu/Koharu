@@ -4,13 +4,16 @@ extends PanelContainer
 
 ## 找功能输入 / 候选卡（非模态 `PanelContainer` / `Control`，不是 `Window`）：
 ## 上方单行自动聚焦输入框 + 紧贴下方的候选列表（最多 5 条）或空态建议词。
-## 候选每行含中文名 + 英文 UI 名 + 用途 + 入口摘要 + 来源标记；模态带路候选附「会打开编辑器自带的设置窗口」提示。
-## 鼠标点击候选立即选择；键盘 ↑↓ 进入导航态后 Enter 选当前项、数字 1–5 快选；未进导航态时数字键照常输入文字。
-## 输入法组合期（`has_ime_text()`）不拦截 Enter、不发出搜索。绝不自动选择或自动带路。
-## 关闭时焦点还给打开前的控件；颜色只走 `KoharuTheme` token，度量随 `_ui_scale` 重排。
+## 候选每行含中文名 + 英文 UI 名 + 用途 + 入口摘要 + 来源标记；模态带路候选附模态提示。
+## 鼠标点击候选立即选择；键盘 ↑↓ 进入导航态后 Enter 选当前项、数字 1–5 快选（输入框失焦时数字也直接快选）；
+## 未进导航态且输入框有焦点时数字键照常输入文字（保证能搜「2D」「3D」）。输入法组合期不拦截 Enter、不搜索。
+## 绝不自动选择或自动带路；Esc 交给插件全局路由统一处理；关闭时还焦点给打开前的控件。
+## 颜色只走 `KoharuTheme` token，度量随 `_ui_scale` 重排。
 
 signal search_requested(query: String)
 signal candidate_chosen(entry: Dictionary)
+
+const Planner := preload("res://addons/koharu/core/koharu_finder_planner.gd")
 
 const BASE_WIDTH := 560.0
 const BASE_PADDING := 12.0
@@ -21,24 +24,27 @@ const BASE_FOCUS_BORDER_WIDTH := 2.0
 const BASE_INPUT_FONT_SIZE := 16
 const BASE_INPUT_HEIGHT := 34.0
 const BASE_INPUT_PAD_X := 8.0
+const BASE_INPUT_PAD_Y := 3.0
+const BASE_INPUT_RADIUS := 5.0
 const BASE_ROW_FONT_SIZE := 13
 const BASE_ROW_PAD_X := 10.0
 const BASE_ROW_PAD_Y := 6.0
+const BASE_ROW_RADIUS := 6.0
 const BASE_ROW_GAP := 5.0
+const BASE_ROW_BG_BORDER_ALPHA := 0.12
 const BASE_HINT_FONT_SIZE := 12
 const BASE_CHIP_FONT_SIZE := 12
 const BASE_CHIP_HEIGHT := 26.0
 const BASE_CHIP_RADIUS := 8.0
 const BASE_CHIP_PAD_X := 9.0
 const BASE_CHIP_GAP := 6.0
-const BASE_BOTTOM_GAP := 10.0
 
 const INPUT_BG_ALPHA := 0.06
 const PLACEHOLDER_ALPHA := 0.5
 const SELECTION_ALPHA := 0.3
 const ROW_BG_ALPHA := 0.04
 const ROW_HOVER_ALPHA := 0.12
-const ROW_PRESS_ALPHA := 0.22
+const ROW_PRESS_ALPHA := 0.24
 const HINT_ALPHA := 0.7
 const MUTED_ALPHA := 0.85
 
@@ -62,14 +68,12 @@ var _empty_box: VBoxContainer
 var _empty_title: Label
 var _empty_hint: Label
 var _chips_box: HFlowContainer
-var _bottom_row: HBoxContainer
 var _bottom_label: Label
 var _retry_button: Button
 
 var _row_buttons: Array[Button] = []
 var _row_normal_styles: Array[StyleBoxFlat] = []
 var _row_cursor_styles: Array[StyleBoxFlat] = []
-var _suggestion_buttons: Array[Button] = []
 var _entries: Array[Dictionary] = []
 var _cursor: int = -1
 var _nav_mode: bool = false
@@ -112,17 +116,15 @@ func open_input(text: String, select_all_text: bool = false) -> void:
 	_refresh_size()
 
 
+## `local_fallback` 仅纯本地路径显示底部「换个说法看看分类」行（#72：AI 路径不显示，留 F4 传 false）。
 func show_candidates(entries: Array, local_fallback: bool = true) -> void:
 	if _rows_box == null:
 		return
-	_clear_rows()
+	_clear_candidates()
 	_entries.clear()
 	for raw: Variant in entries:
 		if raw is Dictionary and _entries.size() < 5:
 			_entries.append((raw as Dictionary).duplicate())
-	_cursor = -1
-	_nav_mode = false
-
 	for i: int in range(_entries.size()):
 		_make_row(_entries[i], i)
 	_rows_box.visible = not _entries.is_empty()
@@ -178,16 +180,6 @@ func cursor_index() -> int:
 	return _cursor
 
 
-func query_text() -> String:
-	return _input_edit.text if _input_edit != null else ""
-
-
-func input_selected_all() -> bool:
-	if _input_edit == null or _input_edit.text.is_empty():
-		return false
-	return _input_edit.get_selection_from_column() == 0 and _input_edit.get_selection_to_column() == _input_edit.text.length()
-
-
 func has_focus_in_card() -> bool:
 	if not visible or not is_inside_tree() or get_viewport() == null:
 		return false
@@ -195,27 +187,30 @@ func has_focus_in_card() -> bool:
 	return owner != null and (owner == self or is_ancestor_of(owner))
 
 
-func get_row_texts() -> PackedStringArray:
-	var out := PackedStringArray()
-	for b: Button in _row_buttons:
-		out.append(b.text)
-	return out
-
-
-func get_row_buttons() -> Array[Button]:
-	return _row_buttons.duplicate()
-
-
 func is_empty_state_visible() -> bool:
 	return visible and _empty_box != null and _empty_box.visible
 
 
-func get_suggestion_buttons() -> Array[Button]:
-	return _suggestion_buttons.duplicate()
-
-
-func bottom_hint_text() -> String:
-	return _bottom_label.text if _bottom_label != null and _bottom_label.visible else ""
+## 候选导航按键决策纯函数：↑↓ 总是移光标；`action_ready`（导航态或输入框无焦点）时 Enter / 数字 1–5 选候选；
+## 输入法组合期（ime_active）不拦截 Enter / 数字；非就绪态数字留给输入框打字（避免挡住搜「2D」）。
+static func nav_action_for_key(key: int, no_mod: bool, action_ready: bool, cursor: int, count: int, ime_active: bool) -> Dictionary:
+	var none := {"handled": false, "kind": "", "index": -1}
+	if not no_mod or count <= 0:
+		return none
+	if key == KEY_UP or key == KEY_DOWN:
+		var next_idx := 0 if cursor < 0 else posmod(cursor + 1, count)
+		if key == KEY_UP:
+			next_idx = (count - 1) if cursor < 0 else posmod(cursor - 1, count)
+		return {"handled": true, "kind": "move", "index": next_idx}
+	if key == KEY_ENTER or key == KEY_KP_ENTER:
+		if action_ready and not ime_active and cursor >= 0 and cursor < count:
+			return {"handled": true, "kind": "choose", "index": cursor}
+		return none
+	if key >= KEY_1 and key <= KEY_5 and action_ready and not ime_active:
+		var index := int(key - KEY_1)
+		if index < count:
+			return {"handled": true, "kind": "choose", "index": index}
+	return none
 
 
 func _input(event: InputEvent) -> void:
@@ -226,29 +221,19 @@ func _input(event: InputEvent) -> void:
 		return
 	var key := key_event.keycode if key_event.keycode != KEY_NONE else key_event.physical_keycode
 	var no_mod := not key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.meta_pressed and not key_event.shift_pressed
-	if not no_mod:
+	var ime_active := _input_edit != null and _input_edit.has_ime_text()
+	var ready := _nav_mode or (_input_edit != null and not _input_edit.has_focus())
+	var decision := nav_action_for_key(key, no_mod, ready, _cursor, _entries.size(), ime_active)
+	if not bool(decision.get("handled", false)):
 		return
-	if (key == KEY_UP or key == KEY_DOWN) and not _entries.is_empty():
-		_nav_mode = true
-		if key == KEY_DOWN:
-			_cursor = 0 if _cursor < 0 else posmod(_cursor + 1, _entries.size())
-		else:
-			_cursor = (_entries.size() - 1) if _cursor < 0 else posmod(_cursor - 1, _entries.size())
-		_refresh_cursor_highlight()
-		get_viewport().set_input_as_handled()
-		return
-	if key == KEY_ENTER or key == KEY_KP_ENTER:
-		if _nav_mode and _cursor >= 0 and _cursor < _entries.size():
-			if _input_edit != null and _input_edit.has_ime_text():
-				return
-			get_viewport().set_input_as_handled()
-			choose_index(_cursor)
-		return
-	if _nav_mode and key >= KEY_1 and key <= KEY_5:
-		var index := int(key - KEY_1)
-		if index < _entries.size():
-			get_viewport().set_input_as_handled()
-			choose_index(index)
+	get_viewport().set_input_as_handled()
+	match str(decision.get("kind", "")):
+		"move":
+			_nav_mode = true
+			_cursor = int(decision["index"])
+			_refresh_cursor_highlight()
+		"choose":
+			choose_index(int(decision["index"]))
 
 
 func _build_ui() -> void:
@@ -299,21 +284,21 @@ func _build_ui() -> void:
 	_chip_hover_style = StyleBoxFlat.new()
 	_chip_pressed_style = StyleBoxFlat.new()
 
-	_bottom_row = HBoxContainer.new()
-	_bottom_row.name = "BottomRow"
-	_bottom_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_layout.add_child(_bottom_row)
+	var bottom_row := HBoxContainer.new()
+	bottom_row.name = "BottomRow"
+	bottom_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layout.add_child(bottom_row)
 	_bottom_label = Label.new()
 	_bottom_label.name = "BottomHint"
 	_bottom_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bottom_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bottom_row.add_child(_bottom_label)
+	bottom_row.add_child(_bottom_label)
 	_retry_button = Button.new()
 	_retry_button.name = "RetryButton"
 	_retry_button.focus_mode = Control.FOCUS_NONE
 	_retry_button.text = str(_copy.get("button_retry", ""))
 	_retry_button.pressed.connect(_on_retry_pressed)
-	_bottom_row.add_child(_retry_button)
+	bottom_row.add_child(_retry_button)
 
 
 func _make_row(entry: Dictionary, index: int) -> void:
@@ -332,10 +317,10 @@ func _make_row(entry: Dictionary, index: int) -> void:
 	var title_part := name_zh if name_en.is_empty() or name_en == name_zh else name_zh + "  " + name_en
 	var badge := str(_copy.get("badge_bring" if str(entry.get("navigation", "")) == "bring" else "badge_guide_only", ""))
 	var text := "%d. %s  [%s]\n%s" % [index + 1, title_part, badge, str(entry.get("purpose", ""))]
-	var summary := _entry_summary(entry)
+	var summary := Planner.entry_summary(entry)
 	if not summary.is_empty():
 		text += "\n" + summary
-	if _is_modal(entry):
+	if Planner.is_modal_bring(entry):
 		text += "\n" + str(_copy.get("modal_notice", ""))
 	btn.text = text
 	btn.pressed.connect(choose_index.bind(index))
@@ -349,16 +334,14 @@ func _make_row(entry: Dictionary, index: int) -> void:
 	btn.add_theme_stylebox_override("pressed", pressed_style)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
-	_apply_row_style_metrics(normal_style)
-	_apply_row_style_metrics(hover_style)
-	_apply_row_style_metrics(pressed_style)
-	_apply_row_style_metrics(cursor_style)
+	for s: StyleBoxFlat in [normal_style, hover_style, pressed_style, cursor_style]:
+		_apply_row_style_metrics(s)
 	btn.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_ROW_FONT_SIZE) * _ui_scale), 1))
 	if _theme != null:
 		var ink := _theme.color(KoharuTheme.TOKEN_INK)
 		var accent := _theme.color(KoharuTheme.TOKEN_ACCENT)
 		normal_style.bg_color = KoharuUiKit.with_alpha(ink, ROW_BG_ALPHA)
-		normal_style.border_color = KoharuUiKit.with_alpha(ink, 0.12)
+		normal_style.border_color = KoharuUiKit.with_alpha(ink, BASE_ROW_BG_BORDER_ALPHA)
 		hover_style.bg_color = KoharuUiKit.with_alpha(accent, ROW_HOVER_ALPHA)
 		hover_style.border_color = accent
 		pressed_style.bg_color = KoharuUiKit.with_alpha(accent, ROW_PRESS_ALPHA)
@@ -380,7 +363,7 @@ func _apply_row_style_metrics(s: StyleBoxFlat) -> void:
 	s.content_margin_right = BASE_ROW_PAD_X * ui
 	s.content_margin_top = BASE_ROW_PAD_Y * ui
 	s.content_margin_bottom = BASE_ROW_PAD_Y * ui
-	s.set_corner_radius_all(int(round(6.0 * ui)))
+	s.set_corner_radius_all(int(round(BASE_ROW_RADIUS * ui)))
 	s.set_border_width_all(maxi(int(round(BASE_BORDER_WIDTH * ui)), 1))
 
 
@@ -388,7 +371,6 @@ func _build_suggestions() -> void:
 	for child: Node in _chips_box.get_children():
 		_chips_box.remove_child(child)
 		child.queue_free()
-	_suggestion_buttons.clear()
 	_empty_title.text = str(_copy.get("empty_title", ""))
 	_empty_hint.text = str(_copy.get("empty_hint", ""))
 	var raw_suggestions: Variant = _copy.get("empty_suggestions", [])
@@ -398,7 +380,7 @@ func _build_suggestions() -> void:
 			if word.is_empty():
 				continue
 			var chip := Button.new()
-			chip.name = "Suggestion_%d" % _suggestion_buttons.size()
+			chip.name = "Suggestion_%d" % _chips_box.get_child_count()
 			chip.text = word
 			chip.focus_mode = Control.FOCUS_NONE
 			chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -413,7 +395,6 @@ func _build_suggestions() -> void:
 					chip.add_theme_color_override(cname, _theme.color(KoharuTheme.TOKEN_INK))
 			chip.pressed.connect(_on_suggestion_pressed.bind(word))
 			_chips_box.add_child(chip)
-			_suggestion_buttons.append(chip)
 
 
 func _apply_metrics() -> void:
@@ -438,9 +419,9 @@ func _apply_metrics() -> void:
 	for input_style: StyleBoxFlat in [_input_normal_style, _input_focus_style]:
 		input_style.content_margin_left = BASE_INPUT_PAD_X * ui
 		input_style.content_margin_right = BASE_INPUT_PAD_X * ui
-		input_style.content_margin_top = 3.0 * ui
-		input_style.content_margin_bottom = 3.0 * ui
-		input_style.set_corner_radius_all(int(round(5.0 * ui)))
+		input_style.content_margin_top = BASE_INPUT_PAD_Y * ui
+		input_style.content_margin_bottom = BASE_INPUT_PAD_Y * ui
+		input_style.set_corner_radius_all(int(round(BASE_INPUT_RADIUS * ui)))
 	_input_normal_style.set_border_width_all(maxi(int(round(BASE_BORDER_WIDTH * ui)), 1))
 	_input_focus_style.set_border_width_all(maxi(int(round(BASE_FOCUS_BORDER_WIDTH * ui)), 1))
 
@@ -458,9 +439,11 @@ func _apply_metrics() -> void:
 	_retry_button.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_HINT_FONT_SIZE) * ui), 1))
 	_chips_box.add_theme_constant_override("h_separation", int(round(BASE_CHIP_GAP * ui)))
 	_chips_box.add_theme_constant_override("v_separation", int(round(BASE_CHIP_GAP * ui)))
-	for chip: Button in _suggestion_buttons:
-		chip.custom_minimum_size = Vector2(0.0, BASE_CHIP_HEIGHT * ui)
-		chip.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_CHIP_FONT_SIZE) * ui), 1))
+	for chip_node: Node in _chips_box.get_children():
+		if chip_node is Button:
+			var chip := chip_node as Button
+			chip.custom_minimum_size = Vector2(0.0, BASE_CHIP_HEIGHT * ui)
+			chip.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_CHIP_FONT_SIZE) * ui), 1))
 	for s: StyleBoxFlat in [_chip_normal_style, _chip_hover_style, _chip_pressed_style]:
 		s.content_margin_left = BASE_CHIP_PAD_X * ui
 		s.content_margin_right = BASE_CHIP_PAD_X * ui
@@ -487,8 +470,7 @@ func _apply_colors() -> void:
 	_input_edit.add_theme_color_override("caret_color", accent)
 	_input_edit.add_theme_color_override("selection_color", KoharuUiKit.with_alpha(accent, SELECTION_ALPHA))
 	_input_edit.add_theme_color_override("font_selected_color", ink)
-	if _input_edit != null:
-		_input_edit.placeholder_text = str(_copy.get("placeholder", ""))
+	_input_edit.placeholder_text = str(_copy.get("placeholder", ""))
 
 	_empty_title.add_theme_color_override("font_color", ink)
 	_empty_hint.add_theme_color_override("font_color", KoharuUiKit.with_alpha(ink, MUTED_ALPHA))
@@ -510,34 +492,27 @@ func _refresh_cursor_highlight() -> void:
 
 
 func _clear_candidates() -> void:
-	_clear_rows()
+	if _rows_box != null:
+		for child: Node in _rows_box.get_children():
+			_rows_box.remove_child(child)
+			child.queue_free()
+	if _chips_box != null:
+		for chip: Node in _chips_box.get_children():
+			_chips_box.remove_child(chip)
+			chip.queue_free()
+	_row_buttons.clear()
+	_row_normal_styles.clear()
+	_row_cursor_styles.clear()
 	_entries.clear()
-	_suggestion_buttons.clear()
 	if _empty_box != null:
 		_empty_box.visible = false
 	_cursor = -1
 	_nav_mode = false
 
 
-func _clear_rows() -> void:
-	if _rows_box == null:
-		return
-	for child: Node in _rows_box.get_children():
-		_rows_box.remove_child(child)
-		child.queue_free()
-	_row_buttons.clear()
-	_row_normal_styles.clear()
-	_row_cursor_styles.clear()
-	if _chips_box != null:
-		for chip: Node in _chips_box.get_children():
-			_chips_box.remove_child(chip)
-			chip.queue_free()
-
-
 func _refresh_size() -> void:
-	if _layout == null:
-		return
-	size = get_combined_minimum_size()
+	if _layout != null:
+		size = get_combined_minimum_size()
 
 
 func _capture_focus_outside_card() -> void:
@@ -546,14 +521,6 @@ func _capture_focus_outside_card() -> void:
 	var owner := get_viewport().gui_get_focus_owner()
 	if owner != null and owner != _input_edit and not is_ancestor_of(owner):
 		_previous_focus = owner
-
-
-static func _entry_summary(entry: Dictionary) -> String:
-	return preload("res://addons/koharu/core/koharu_finder_planner.gd").entry_summary(entry)
-
-
-static func _is_modal(entry: Dictionary) -> bool:
-	return preload("res://addons/koharu/core/koharu_finder_planner.gd").is_modal_bring(entry)
 
 
 func _on_text_submitted(text: String) -> void:

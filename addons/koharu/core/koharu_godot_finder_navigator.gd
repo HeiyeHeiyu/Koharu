@@ -9,6 +9,9 @@ extends RefCounted
 ## `TabContainer.current_tab` 与分区 Tree `select` + `cell_selected`。
 ## 绝不合成鼠标键盘输入、绝不改选中 / 检查器对象 / 脚本光标 / 设置值 / 项目文件，绝不关闭编辑器窗口。
 
+const Catalog := preload("res://addons/koharu/core/koharu_finder_catalog.gd")
+const Planner := preload("res://addons/koharu/core/koharu_finder_planner.gd")
+
 const MENU_EDITOR_SETTINGS_PREFIX := "Editor Settings"
 const MENU_PROJECT_SETTINGS_PREFIX := "Project Settings"
 
@@ -16,13 +19,13 @@ const MENU_PROJECT_SETTINGS_PREFIX := "Project Settings"
 ## 供纯规划器 `plan` 使用的编辑器状态快照（`state` 字典）。
 func preflight_state(actions: Array) -> Dictionary:
 	return {
-		"has_exclusive_window": has_exclusive_window(),
-		"missing_targets": missing_targets(actions),
+		"has_exclusive_window": _has_exclusive_window(),
+		"missing_targets": _missing_targets(actions),
 	}
 
 
 ## 当前是否已有编辑器独占（exclusive）窗口开着（设置、项目设置、命令面板、快速打开等）。
-func has_exclusive_window() -> bool:
+func _has_exclusive_window() -> bool:
 	var base := _base()
 	if base == null or not base.is_inside_tree():
 		return false
@@ -41,25 +44,25 @@ func has_exclusive_window() -> bool:
 
 
 ## 计算 actions 里当前编辑器里找不到目标的原语 key 列表（交给纯规划器降级）。
-func missing_targets(actions: Array) -> Array[String]:
+func _missing_targets(actions: Array) -> Array[String]:
 	var missing: Array[String] = []
 	for a: Variant in actions:
 		if not a is Dictionary:
 			continue
 		var action: Dictionary = a
-		var key := _target_key(action)
+		var key := Planner.target_key_for_action(action)
 		if key.is_empty() or missing.has(key):
 			continue
 		var found := true
 		match str(action.get("type", "")):
-			"main_screen":
+			Catalog.ACTION_MAIN_SCREEN:
 				var btn := _find_main_screen_button(str(action.get("name", "")))
 				found = btn != null and btn.is_visible()
-			"open_dock":
+			Catalog.ACTION_OPEN_DOCK:
 				found = _find_dock(str(action.get("dock_class", ""))) != null
-			"open_editor_settings":
+			Catalog.ACTION_OPEN_EDITOR_SETTINGS:
 				found = not _find_menu_item(MENU_EDITOR_SETTINGS_PREFIX).is_empty()
-			"open_project_settings":
+			Catalog.ACTION_OPEN_PROJECT_SETTINGS:
 				found = not _find_menu_item(MENU_PROJECT_SETTINGS_PREFIX).is_empty()
 		if not found:
 			missing.append(key)
@@ -87,7 +90,7 @@ func make_dock_visible(dock_class: String) -> bool:
 
 
 func open_editor_settings(tab: String, section: String) -> bool:
-	if has_exclusive_window():
+	if _has_exclusive_window():
 		return false
 	if not _trigger_menu_item(MENU_EDITOR_SETTINGS_PREFIX):
 		return false
@@ -102,7 +105,7 @@ func open_editor_settings(tab: String, section: String) -> bool:
 
 
 func open_project_settings(tab: String, section: String) -> bool:
-	if has_exclusive_window():
+	if _has_exclusive_window():
 		return false
 	if not _trigger_menu_item(MENU_PROJECT_SETTINGS_PREFIX):
 		return false
@@ -136,7 +139,7 @@ func highlight_rect_for(target: Dictionary, base_control: Control) -> Rect2:
 		"menu_bar":
 			var mb := _find_menu_bar()
 			if mb != null and mb.is_visible_in_tree():
-				return _to_base_rect(mb, base_control)
+				return _menu_title_rect_in_base(mb, str(target.get("top_menu", "")), base_control)
 		"named_panel":
 			return _named_panel_rect(str(target.get("panel_name", "")), base_control)
 	return Rect2()
@@ -148,8 +151,26 @@ static func _to_base_rect(ctrl: Control, base_control: Control) -> Rect2:
 	return base_control.get_global_transform().affine_inverse() * ctrl.get_global_rect()
 
 
-static func _target_key(action: Dictionary) -> String:
-	return preload("res://addons/koharu/core/koharu_finder_planner.gd").target_key_for_action(action)
+static func _menu_title_rect_in_base(mb: MenuBar, top_menu: String, base_control: Control) -> Rect2:
+	var idx := -1
+	var widths := PackedFloat64Array()
+	var font := mb.get_theme_font("font")
+	var fs := mb.get_theme_font_size("font_size")
+	var sb := mb.get_theme_stylebox("normal")
+	var pad_x := (sb.get_margin(SIDE_LEFT) + sb.get_margin(SIDE_RIGHT)) if sb != null else 0.0
+	var total_count := mb.get_menu_count()
+	for i: int in range(total_count):
+		var title := mb.get_menu_title(i)
+		if title.is_empty():
+			title = str(mb.get_menu_popup(i).name) if mb.get_menu_popup(i) != null else ""
+		var w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + pad_x if font != null else (mb.size.x / maxf(float(total_count), 1.0))
+		widths.append(w)
+		if title == top_menu or str(mb.get_menu_popup(i).name) == top_menu:
+			idx = i
+	var seg := Planner.menu_tab_segment_rect(widths, idx, mb.size.y)
+	if seg.size.x <= 0.0:
+		return _to_base_rect(mb, base_control)
+	return base_control.get_global_transform().affine_inverse() * mb.get_global_transform() * seg
 
 
 static func _base() -> Control:

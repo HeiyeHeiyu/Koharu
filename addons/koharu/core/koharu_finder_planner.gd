@@ -267,3 +267,22 @@ static func _step_label(action: Dictionary, labels: Dictionary) -> String:
 static func _sub_dict(parent: Dictionary, key: String) -> Dictionary:
 	var value: Variant = parent.get(key, {})
 	return value if value is Dictionary else {}
+
+
+## Esc 优先级（仅找功能内部）：输入/候选卡先收，其次讲解卡；都不开返回空串交还全局路由。
+static func escape_layer(finder_input_open: bool, finder_explain_open: bool) -> String:
+	if finder_input_open:
+		return "input"
+	if finder_explain_open:
+		return "explain"
+	return ""
+
+
+## 菜单栏某个标题项的分段矩形（MenuBar 本地坐标）：按各菜单项占用宽度累加偏移，供 `top_menu` 精确高亮。
+static func menu_tab_segment_rect(widths: PackedFloat64Array, index: int, height: float) -> Rect2:
+	if index < 0 or index >= widths.size() or height <= 0.0:
+		return Rect2()
+	var x := 0.0
+	for i: int in range(index):
+		x += widths[i]
+	return Rect2(x, 0.0, widths[index], height)

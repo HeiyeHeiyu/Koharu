@@ -23,7 +23,13 @@ const BASE_BODY_FONT_SIZE := 14
 const BASE_BUTTON_FONT_SIZE := 12
 const BASE_BUTTON_HEIGHT := 28.0
 const BASE_BUTTON_PAD_X := 10.0
+const BASE_BUTTON_PAD_Y := 3.0
+const BASE_BUTTON_RADIUS := 6.0
 const BASE_BUTTON_GAP := 8.0
+const BASE_REASON_PAD_X := 8.0
+const BASE_REASON_PAD_Y := 5.0
+const BASE_REASON_RADIUS := 6.0
+const BASE_REASON_BORDER_ALPHA := 0.35
 
 const MUTED_ALPHA := 0.72
 const REASON_BG_ALPHA := 0.08
@@ -32,7 +38,6 @@ const BTN_BG_ALPHA := 0.06
 const BTN_HOVER_ALPHA := 0.14
 const BTN_PRESS_ALPHA := 0.24
 
-var _copy: Dictionary = {}
 var _theme: KoharuTheme
 var _font_names: PackedStringArray = PackedStringArray()
 var _ui_scale: float = 1.0
@@ -69,8 +74,7 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_NONE
 
 
-func setup(copy: Dictionary, koharu_theme: KoharuTheme, font_names: PackedStringArray = PackedStringArray(), ui_scale: float = 1.0, editor_theme: Theme = null) -> void:
-	_copy = copy.duplicate(true)
+func setup(koharu_theme: KoharuTheme, font_names: PackedStringArray = PackedStringArray(), ui_scale: float = 1.0, editor_theme: Theme = null) -> void:
 	_theme = koharu_theme
 	_font_names = font_names
 	_ui_scale = maxf(ui_scale, 0.1)
@@ -132,37 +136,15 @@ func set_ui_scale(factor: float) -> void:
 		size = get_combined_minimum_size()
 
 
-func title_text() -> String:
-	return _title.text if _title != null else ""
-
-
-func body_text() -> String:
-	if _layout == null:
-		return ""
-	var parts := PackedStringArray()
-	parts.append(_meta_label.text)
-	if _reason_panel.visible:
-		parts.append(_reason_label.text)
-	for l: Label in _section_labels:
-		if l.visible:
-			parts.append(l.text)
-	for l: Label in _body_labels:
-		if l.visible:
-			parts.append(l.text)
-	parts.append(_retry_button.text)
-	parts.append(_close_button.text)
-	return "\n".join(parts)
-
-
-## 按内容宽度用字体多行测量显式设定每个 Label 的最小高度，避免 autowrap 在容器未排好宽度前
+## 按内容宽度用字体多行测量显式设定每个 Label 的最小高度与宽度，避免 autowrap 在容器未排好宽度前
 ## 把逐字换行高度缓存进 `get_combined_minimum_size()` 导致卡片被虚高放大。
 func _refresh_label_min_heights() -> void:
 	if _layout == null or _body_labels.is_empty():
 		return
 	var ui := _ui_scale
 	var content_width := maxf(BASE_WIDTH * ui - BASE_PADDING * 2.0 * ui, 1.0)
-	_meta_label.custom_minimum_size = Vector2(content_width, 0.0)
 	_title.custom_minimum_size = Vector2(content_width, 0.0)
+	_meta_label.custom_minimum_size = Vector2(content_width, 0.0)
 	_measure_label_height(_title, content_width)
 	_measure_label_height(_meta_label, content_width)
 	for l: Label in _section_labels:
@@ -171,7 +153,7 @@ func _refresh_label_min_heights() -> void:
 	for l: Label in _body_labels:
 		l.custom_minimum_size = Vector2(content_width, 0.0)
 		_measure_label_height(l, content_width)
-	var reason_w := maxf(content_width - 16.0 * ui, 1.0)
+	var reason_w := maxf(content_width - BASE_REASON_PAD_X * 2.0 * ui, 1.0)
 	_reason_panel.custom_minimum_size = Vector2(content_width, 0.0)
 	_reason_label.custom_minimum_size = Vector2(reason_w, 0.0)
 	_measure_label_height(_reason_label, reason_w)
@@ -220,18 +202,18 @@ func _build_ui() -> void:
 	_reason_label = _make_label("ReasonLabel")
 	_reason_panel.add_child(_reason_label)
 
-	var captions: Array = _add_section("WhatSection", "WhatBody", false)
-	_what_label = captions[0]
-	_what_body = captions[1]
-	captions = _add_section("EntrySection", "EntryBody", false)
-	_entry_label = captions[0]
-	_entry_body = captions[1]
-	captions = _add_section("HowSection", "HowBody", false)
-	_how_label = captions[0]
-	_how_body = captions[1]
-	captions = _add_section("CautionsSection", "CautionsBody", false)
-	_cautions_label = captions[0]
-	_cautions_body = captions[1]
+	var pair := _add_section("WhatSection", "WhatBody")
+	_what_label = pair[0]
+	_what_body = pair[1]
+	pair = _add_section("EntrySection", "EntryBody")
+	_entry_label = pair[0]
+	_entry_body = pair[1]
+	pair = _add_section("HowSection", "HowBody")
+	_how_label = pair[0]
+	_how_body = pair[1]
+	pair = _add_section("CautionsSection", "CautionsBody")
+	_cautions_label = pair[0]
+	_cautions_body = pair[1]
 
 	_buttons_row = HBoxContainer.new()
 	_buttons_row.name = "BottomButtons"
@@ -269,12 +251,10 @@ func _make_label(node_name: String) -> Label:
 	return l
 
 
-func _add_section(label_name: String, body_name: String, _bold_body: bool) -> Array:
+func _add_section(label_name: String, body_name: String) -> Array:
 	var l := _make_label(label_name)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_layout.add_child(l)
 	var b := _make_label(body_name)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_layout.add_child(b)
 	_section_labels.append(l)
 	_body_labels.append(b)
@@ -296,11 +276,11 @@ func _apply_metrics() -> void:
 	var content_width := maxf(BASE_WIDTH * ui - padding * 2.0, 1.0)
 	_layout.add_theme_constant_override("separation", int(round(BASE_SEPARATION * ui)))
 
-	_reason_style.content_margin_left = 8.0 * ui
-	_reason_style.content_margin_right = 8.0 * ui
-	_reason_style.content_margin_top = 5.0 * ui
-	_reason_style.content_margin_bottom = 5.0 * ui
-	_reason_style.set_corner_radius_all(int(round(6.0 * ui)))
+	_reason_style.content_margin_left = BASE_REASON_PAD_X * ui
+	_reason_style.content_margin_right = BASE_REASON_PAD_X * ui
+	_reason_style.content_margin_top = BASE_REASON_PAD_Y * ui
+	_reason_style.content_margin_bottom = BASE_REASON_PAD_Y * ui
+	_reason_style.set_corner_radius_all(int(round(BASE_REASON_RADIUS * ui)))
 
 	_title.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_TITLE_FONT_SIZE) * ui), 1))
 	_meta_label.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_META_FONT_SIZE) * ui), 1))
@@ -309,8 +289,6 @@ func _apply_metrics() -> void:
 		l.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_SECTION_FONT_SIZE) * ui), 1))
 	for l: Label in _body_labels:
 		l.add_theme_font_size_override("font_size", maxi(roundi(float(BASE_BODY_FONT_SIZE) * ui), 1))
-		l.custom_minimum_size = Vector2(content_width, 0.0)
-	_reason_label.custom_minimum_size = Vector2(content_width - 16.0 * ui, 0.0)
 
 	_buttons_row.add_theme_constant_override("separation", int(round(BASE_BUTTON_GAP * ui)))
 	for btn: Button in [_retry_button, _close_button]:
@@ -319,10 +297,10 @@ func _apply_metrics() -> void:
 	for s: StyleBoxFlat in [_btn_normal_style, _btn_hover_style, _btn_pressed_style]:
 		s.content_margin_left = BASE_BUTTON_PAD_X * ui
 		s.content_margin_right = BASE_BUTTON_PAD_X * ui
-		s.content_margin_top = 3.0 * ui
-		s.content_margin_bottom = 3.0 * ui
-		s.set_corner_radius_all(int(round(6.0 * ui)))
-		s.set_border_width_all(maxi(int(round(ui)), 1))
+		s.content_margin_top = BASE_BUTTON_PAD_Y * ui
+		s.content_margin_bottom = BASE_BUTTON_PAD_Y * ui
+		s.set_corner_radius_all(int(round(BASE_BUTTON_RADIUS * ui)))
+		s.set_border_width_all(maxi(int(round(BASE_BORDER_WIDTH * ui)), 1))
 
 
 func _apply_colors() -> void:
@@ -337,7 +315,7 @@ func _apply_colors() -> void:
 	_panel_style.bg_color = surface
 	_panel_style.border_color = line
 	_reason_style.bg_color = KoharuUiKit.with_alpha(warn, REASON_BG_ALPHA)
-	_reason_style.border_color = KoharuUiKit.with_alpha(warn, 0.35)
+	_reason_style.border_color = KoharuUiKit.with_alpha(warn, BASE_REASON_BORDER_ALPHA)
 	_title.add_theme_color_override("font_color", accent)
 	_meta_label.add_theme_color_override("font_color", KoharuUiKit.with_alpha(ink, MUTED_ALPHA))
 	_reason_label.add_theme_color_override("font_color", ink)

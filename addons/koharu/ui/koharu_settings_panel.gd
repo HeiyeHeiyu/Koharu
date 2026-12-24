@@ -355,6 +355,7 @@ func _overlay_labels() -> PackedStringArray:
 
 
 func _action_label(action: String) -> String:
+	# #73 契约：找功能动作名在 settings.json 的 shortcut_finder，其余动作名在 diagram_templates.json 的 shortcuts。
 	if action == KoharuDiagramKeys.ACTION_FINDER:
 		return _settings.copy("shortcut_finder")
 	return str(_builder.shortcut_labels().get(action, action))

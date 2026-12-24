@@ -2,6 +2,7 @@ extends GutTest
 
 const Planner := preload("res://addons/koharu/core/koharu_finder_planner.gd")
 const Catalog := preload("res://addons/koharu/core/koharu_finder_catalog.gd")
+const FinderCard := preload("res://addons/koharu/ui/koharu_finder_card.gd")
 
 
 class FakeNavigator:
@@ -129,7 +130,6 @@ func test_execute_plan_guide_only_never_calls_navigator() -> void:
 
 
 func test_highlight_targets_from_completed_steps_and_no_dialog_overlay() -> void:
-	var plan_data := {"navigation": "bring", "steps": []}
 	var res_both := {"status": "brought", "completed_actions": [
 		_action("main_screen", {"name": "3D"}),
 		_action("open_dock", {"dock_class": "EditorLog"}),
@@ -146,7 +146,7 @@ func test_highlight_targets_from_completed_steps_and_no_dialog_overlay() -> void
 
 	var res_partial := {"status": "partial", "completed_actions": [
 		_action("main_screen", {"name": "2D"}),
-	], "failed_action": _action("open_dock", {"dock_class": "EditorLog"})}
+	]}
 	var ptargets := Planner.highlight_targets(res_partial, {})
 	assert_eq(ptargets.size(), 1)
 	assert_eq(str(ptargets[0]["kind"]), "main_screen_button", "partial highlight only completed steps")
@@ -156,7 +156,39 @@ func test_highlight_targets_from_completed_steps_and_no_dialog_overlay() -> void
 	assert_eq(g_targets.size(), 1)
 	assert_eq(str(g_targets[0]["kind"]), "menu_bar")
 	assert_eq(str(g_targets[0]["top_menu"]), "Scene")
-	assert_not_null(plan_data)
+
+
+func test_escape_layer_pure_routing_order() -> void:
+	assert_eq(Planner.escape_layer(true, false), "input")
+	assert_eq(Planner.escape_layer(true, true), "input", "even if both somehow open, first Esc only closes input card")
+	assert_eq(Planner.escape_layer(false, true), "explain", "second Esc closes explain card")
+	assert_eq(Planner.escape_layer(false, false), "", "no finder layer means Esc falls through to other overlays")
+
+
+func test_nav_action_decision_pure_table() -> void:
+	var cases: Array[Dictionary] = [
+		{"key": KEY_DOWN, "no_mod": true, "nav": false, "cursor": -1, "count": 3, "ime": false, "expect_handled": true, "expect_kind": "move", "expect_index": 0},
+		{"key": KEY_UP, "no_mod": true, "nav": false, "cursor": -1, "count": 3, "ime": false, "expect_handled": true, "expect_kind": "move", "expect_index": 2},
+		{"key": KEY_ENTER, "no_mod": true, "nav": true, "cursor": 1, "count": 3, "ime": false, "expect_handled": true, "expect_kind": "choose", "expect_index": 1},
+		{"key": KEY_ENTER, "no_mod": true, "nav": true, "cursor": 1, "count": 3, "ime": true, "expect_handled": false, "expect_kind": "", "expect_index": -1},
+		{"key": KEY_ENTER, "no_mod": true, "nav": false, "cursor": -1, "count": 3, "ime": false, "expect_handled": false, "expect_kind": "", "expect_index": -1},
+		{"key": KEY_2, "no_mod": true, "nav": true, "cursor": 0, "count": 3, "ime": false, "expect_handled": true, "expect_kind": "choose", "expect_index": 1},
+		{"key": KEY_2, "no_mod": true, "nav": false, "cursor": 0, "count": 3, "ime": false, "expect_handled": false, "expect_kind": "", "expect_index": -1},
+		{"key": KEY_5, "no_mod": true, "nav": true, "cursor": 0, "count": 3, "ime": false, "expect_handled": false, "expect_kind": "", "expect_index": -1},
+		{"key": KEY_DOWN, "no_mod": false, "nav": false, "cursor": -1, "count": 3, "ime": false, "expect_handled": false, "expect_kind": "", "expect_index": -1},
+	]
+	for c: Dictionary in cases:
+		var got: Dictionary = FinderCard.nav_action_for_key(int(c["key"]), bool(c["no_mod"]), bool(c["nav"]), int(c["cursor"]), int(c["count"]), bool(c["ime"]))
+		assert_eq(bool(got["handled"]), bool(c["expect_handled"]), "handled for key %d" % c["key"])
+		if bool(c["expect_handled"]):
+			assert_eq(str(got["kind"]), str(c["expect_kind"]), "kind for key %d" % c["key"])
+			assert_eq(int(got["index"]), int(c["expect_index"]), "index for key %d" % c["key"])
+
+
+func test_menu_tab_segment_rect_pure_geometry() -> void:
+	var rect: Rect2 = Planner.menu_tab_segment_rect(PackedFloat64Array([50.0, 60.0, 70.0]), 1, 28.0)
+	assert_eq(rect, Rect2(50.0, 0.0, 60.0, 28.0))
+	assert_eq(Planner.menu_tab_segment_rect(PackedFloat64Array([50.0]), -1, 28.0), Rect2())
 
 
 func test_explain_view_uses_local_catalog_text_and_copy_labels() -> void:
