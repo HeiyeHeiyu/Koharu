@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	goruntime "runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -129,16 +130,43 @@ func Run(opts Options) int {
 	triggerShutdown := func() {
 		shutdownOnce.Do(func() { close(shutdownCh) })
 	}
+	projectDir := server.NormalizeProjectDir(getenv("KOHARU_PROJECT_DIR"))
 	srv := server.New(server.Config{
 		Token:          token,
 		RuntimeVersion: semver,
-		Adapter:        opts.Adapter,
+		Adapter:        opts.Adapter, // nil 时 server.New 默认接 /bridge 桥适配器
 		Logger:         logger,
+		ProjectDir:     projectDir,
 		OnShutdown:     triggerShutdown,
 	})
 	httpServer := &http.Server{Handler: srv.Handler()}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()
+
+	// 发现文件在 KOHARU_READY 之前写好，保证插件拿到端口后去匹配时已能读到；
+	// 正常退出删除，且绝不写发现文件 / token / project_dir 相关日志。
+	discoveryPath := ""
+	if projectDir != "" {
+		dir, dirErr := server.BridgeDiscoveryDir(goruntime.GOOS, getenv)
+		if dirErr == nil {
+			discoveryPath, dirErr = server.WriteBridgeDiscovery(dir, server.BridgeDiscovery{
+				Port:       tcpAddr.Port,
+				Token:      srv.BridgeToken(),
+				Bridge:     server.BridgeVersion,
+				Runtime:    semver,
+				PID:        os.Getpid(),
+				ProjectDir: projectDir,
+			})
+		}
+		if dirErr != nil {
+			discoveryPath = ""
+		}
+		defer func() {
+			if discoveryPath != "" {
+				_ = os.Remove(discoveryPath)
+			}
+		}()
+	}
 
 	ready, err := json.Marshal(readyLine{Port: tcpAddr.Port, Runtime: semver, Protocol: protocol.ProtocolVersion})
 	if err != nil {

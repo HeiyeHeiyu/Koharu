@@ -29,6 +29,12 @@ type Adapter interface {
 	Dispatch(ctx context.Context, req protocol.DispatchRequest) (protocol.ResultPayload, error)
 }
 
+// FlightCanceller 是适配器的可选接口：runDispatch 在给 Godot 发完 timeout / cancelled 终态并释放
+// /ws 单飞后调用（桥断开 / 停机无回执时也在释放单飞后调用），保证「先回 Godot、再向桥 cancel」的顺序。
+type FlightCanceller interface {
+	CancelFlight(godotRequestID string)
+}
+
 // AdapterError 让适配器给出协议错误码；Message 只作诊断，不直接展示给用户。
 type AdapterError struct {
 	Code    protocol.ErrorCode
@@ -61,24 +67,34 @@ type Config struct {
 	Logger         *logging.Logger
 	HelloTimeout   time.Duration
 	OnShutdown     func()
+
+	// BridgeToken 是 /bridge 专用门票（与 Godot Token 分开）；留空自动生成。
+	BridgeToken string
+	// ProjectDir 是 KOHARU_PROJECT_DIR 传入的规范化项目根。
+	ProjectDir string
+	// MinBridgePluginVersion 是桥插件最低版本（缺省 0.1.0）。
+	MinBridgePluginVersion string
+	// BridgeHeartbeatInterval / BridgeHeartbeatTimeout 缺省 15s / 30s，测试可缩短。
+	BridgeHeartbeatInterval time.Duration
+	BridgeHeartbeatTimeout  time.Duration
 }
 
-// Server 持有连接集合与停机回调；Handler 提供 /ws 端点。
+// Server 持有连接集合与停机回调；Handler 提供 /ws 与 /bridge 端点。
 type Server struct {
 	cfg          Config
 	log          *logging.Logger
+	bridge       *bridgeHub
 	mu           sync.Mutex
 	conns        map[*conn]struct{}
 	shutdownOnce sync.Once
 }
 
-// New 创建服务器并补齐默认值。
+// New 创建服务器并补齐默认值。Adapter 为 nil 时默认接 /bridge 桥适配器（桥未就绪回 unavailable）。
 func New(cfg Config) *Server {
-	if cfg.Adapter == nil {
-		cfg.Adapter = UnavailableAdapter{}
-	}
+	s := &Server{cfg: cfg, log: cfg.Logger, conns: make(map[*conn]struct{})}
 	if cfg.Logger == nil {
 		cfg.Logger = logging.New(io.Discard)
+		s.log = cfg.Logger
 	}
 	if cfg.HelloTimeout <= 0 {
 		cfg.HelloTimeout = defaultHelloTimeout
@@ -86,13 +102,24 @@ func New(cfg Config) *Server {
 	if cfg.RuntimeVersion == "" {
 		cfg.RuntimeVersion = "0.0.0"
 	}
-	return &Server{cfg: cfg, log: cfg.Logger, conns: make(map[*conn]struct{})}
+	s.cfg = cfg
+	s.bridge = newBridgeHub(s, cfg)
+	if s.cfg.Adapter == nil {
+		s.cfg.Adapter = s.bridge
+	}
+	return s
 }
 
-// Handler 返回只挂 /ws 的 HTTP 处理器；默认 Origin 校验由 WebSocket 库保留。
+// BridgeToken 返回本次运行 /bridge 的专用随机门票（供发现文件使用；不写日志）。
+func (s *Server) BridgeToken() string {
+	return s.bridge.tokenValue()
+}
+
+// Handler 返回挂 /ws 与 /bridge 的 HTTP 处理器；默认 Origin 校验由 WebSocket 库保留。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", s.handleWS)
+	mux.HandleFunc("/bridge", s.handleBridgeWS)
 	return mux
 }
 
@@ -106,6 +133,9 @@ func (s *Server) CloseConnections() {
 	s.mu.Unlock()
 	for _, c := range conns {
 		c.closeGoingAway()
+	}
+	if s.bridge != nil {
+		s.bridge.closeAll()
 	}
 }
 
@@ -365,8 +395,9 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 			msgType = protocol.TypeError
 			code = protocol.ErrTimeout
 		case c.ctx.Err() != nil:
-			// 连接关闭 / 停机：不再回终态，直接释放单飞。
+			// 连接关闭 / 停机：不再回终态，直接释放单飞，并尽力向桥 cancel。
 			c.finishFlight(f)
+			c.s.cancelAdapterFlight(req.RequestID)
 			c.waitLateResult(req.RequestID, resultCh)
 			return
 		default:
@@ -381,6 +412,7 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 			code = protocol.ErrTimeout
 		case ctxErr == context.Canceled && c.ctx.Err() != nil:
 			c.finishFlight(f)
+			c.s.cancelAdapterFlight(req.RequestID)
 			return
 		case ctxErr == context.Canceled:
 			msgType = protocol.TypeError
@@ -401,8 +433,13 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 	if msgType == protocol.TypeError {
 		payload = protocol.ErrorPayload{Code: code, Message: code.DefaultMessage()}
 	}
-	sendErr := c.send(req.RequestID, msgType, payload)
+	// 先释放 /ws 单飞槽再写终态：否则客户端收到 result / error 立刻发下一笔时，
+	// 可能撞上 active 尚未清掉的窗口收到 busy。
 	c.finishFlight(f)
+	sendErr := c.send(req.RequestID, msgType, payload)
+	if msgType == protocol.TypeError && (code == protocol.ErrTimeout || code == protocol.ErrCancelled) {
+		c.s.cancelAdapterFlight(req.RequestID)
+	}
 	fields := []logging.Field{
 		logging.Str("id", req.RequestID),
 		logging.Int("duration_ms", time.Since(startedAt).Milliseconds()),
@@ -430,6 +467,12 @@ func (c *conn) waitLateResult(id string, resultCh <-chan adapterResult) {
 		}
 		c.s.log.Info("response_ignored", fields...)
 	}()
+}
+
+func (s *Server) cancelAdapterFlight(requestID string) {
+	if fc, ok := s.cfg.Adapter.(FlightCanceller); ok {
+		fc.CancelFlight(requestID)
+	}
 }
 
 func (c *conn) finishFlight(f *flight) {
@@ -483,13 +526,5 @@ func (c *conn) closeGoingAway() {
 // closeWithTimeout 发起关闭握手并最多等 closeWait；不等待对端回应完也不重复强制断开，
 // 超时后交给调用方返回（连接会在处理器退出时由 CloseNow 收尾）。
 func (c *conn) closeWithTimeout(code websocket.StatusCode, reason string) {
-	done := make(chan struct{})
-	go func() {
-		_ = c.ws.Close(code, reason)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(closeWait):
-	}
+	closeWSWithTimeout(c.ws, code, reason)
 }

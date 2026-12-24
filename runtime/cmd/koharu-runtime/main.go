@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/app"
-	"github.com/HeiyeHeiyu/koharu/runtime/internal/server"
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/version"
 )
 
@@ -13,7 +12,6 @@ func main() {
 	os.Exit(app.Run(app.Options{
 		Program: version.DefaultProgram,
 		Version: version.Version,
-		Adapter: server.UnavailableAdapter{},
 		Args:    os.Args[1:],
 		Getenv:  os.Getenv,
 		Stdin:   os.Stdin,
