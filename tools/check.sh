@@ -16,6 +16,9 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 
+# shellcheck source=tools/text-pattern.sh
+source "$ROOT/tools/text-pattern.sh"
+
 GODOT="${GODOT:-D:/GodotHub/Godot_v4.7-stable_mono_win64/Godot_v4.7-stable_mono_win64_console.exe}"
 if [ ! -f "$GODOT" ]; then
   echo "check: FAIL - Godot console binary not found: $GODOT" >&2
@@ -127,7 +130,6 @@ fi
 TEXT_FILES="$(git ls-files --cached --others --exclude-standard -- '*.md' '*.gd' '*.json' '*.sh' '*.cfg' '*.tscn' '*.tres' '*.txt' '*.yml' '*.yaml' '*.gdshader' '*.uid' 2>/dev/null | grep -v '^addons/gut/' | grep -v '^node_3d/' || true)"
 GARBLED=""
 if [ -n "$TEXT_FILES" ]; then
-  GARBLE_PATTERN='[\x{FFFD}\p{Arabic}\p{Devanagari}\p{Cyrillic}\p{Hebrew}\p{Thai}\p{Hangul}\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'
   TEXT_BATCH=()
   flush_text_batch() {
     if [ "${#TEXT_BATCH[@]}" -gt 0 ]; then
