@@ -103,6 +103,8 @@ const SCORE_ALIAS_PREFIX := 90
 const SCORE_NAME_SUBSTRING := 80
 const SCORE_ALIAS_SUBSTRING := 70
 const SCORE_CATEGORY := 50
+const SCORE_NAME_PARTIAL := 40
+const SCORE_ALIAS_PARTIAL := 35
 const SCORE_BODY := 30
 const MIN_SCORE := 25
 const SCORE_BODY_PARTIAL := 15
@@ -189,8 +191,13 @@ static func _is_separator_char(code: int) -> bool:
 	return code == 0x00B7 or code == 0x30FB
 
 
-## #66 目录校验：返回错误列表（空数组 = 通过）；`category_labels` 缺省读 `finder.json` 的 `categories`。
-static func validate_catalog(data: Dictionary, category_labels: Dictionary = {}) -> PackedStringArray:
+static func _category_labels() -> Dictionary:
+	var raw_cats: Variant = load_copy().get("categories", {})
+	return raw_cats if raw_cats is Dictionary else {}
+
+
+## #66 目录校验：返回错误列表（空数组 = 通过）；别名不得与 `finder.json` 分类标签或英文分类名重复。
+static func validate_catalog(data: Dictionary) -> PackedStringArray:
 	var errors := PackedStringArray()
 	var version_value: Variant = data.get("version")
 	if not (version_value is int or version_value is float) or float(version_value) != float(CATALOG_VERSION):
@@ -199,12 +206,10 @@ static func validate_catalog(data: Dictionary, category_labels: Dictionary = {})
 	if not raw_entries is Array or (raw_entries as Array).is_empty():
 		errors.append("root.entries must be a non-empty array")
 		return errors
-	if category_labels.is_empty():
-		var copy := load_copy()
-		var raw_cats: Variant = copy.get("categories", {})
-		if raw_cats is Dictionary:
-			category_labels = raw_cats
 	var label_norms: Array[String] = []
+	for cat_name: String in CATEGORIES:
+		label_norms.append(normalize_text(cat_name))
+	var category_labels := _category_labels()
 	for key: Variant in category_labels.keys():
 		var label_norm := normalize_text(str(category_labels[key]))
 		if not label_norm.is_empty():
@@ -480,16 +485,12 @@ static func _validate_version_overrides(value: Variant, present: bool, label: St
 
 ## 本地目录匹配（#66）：返回过线条目的浅拷贝列表（分数降序，同分按 category 枚举序再按传入顺序），
 ## 最多 5 条，不过线返回空；不修改入参、不自动选择、不维护索引缓存。
-static func match_catalog(entries: Array, query: String, category_labels: Dictionary = {}) -> Array[Dictionary]:
+static func match_catalog(entries: Array, query: String) -> Array[Dictionary]:
 	var q := normalize_text(query)
 	var results: Array[Dictionary] = []
 	if q.is_empty():
 		return results
-	if category_labels.is_empty():
-		var copy := load_copy()
-		var raw_cats: Variant = copy.get("categories", {})
-		if raw_cats is Dictionary:
-			category_labels = raw_cats
+	var category_labels := _category_labels()
 	var q_compact := q.replace(" ", "")
 	var has_cjk := _has_cjk(q)
 	var q_words := q.split(" ", false)
@@ -528,22 +529,22 @@ static func match_catalog(entries: Array, query: String, category_labels: Dictio
 static func _entry_score(entry: Dictionary, q: String, q_compact: String, has_cjk: bool, q_words: PackedStringArray, category_labels: Dictionary) -> int:
 	var best := 0
 	for name_field: String in ["name_zh", "name_en"]:
-		best = maxi(best, _tier_score(normalize_text(str(entry.get(name_field, ""))), q, q_compact, has_cjk, SCORE_NAME_EXACT, SCORE_NAME_PREFIX, SCORE_NAME_SUBSTRING))
+		best = maxi(best, _tier_score(normalize_text(str(entry.get(name_field, ""))), q, q_compact, has_cjk, q_words, SCORE_NAME_EXACT, SCORE_NAME_PREFIX, SCORE_NAME_SUBSTRING, SCORE_NAME_PARTIAL))
 	var aliases_value: Variant = entry.get("aliases", [])
 	if aliases_value is Array:
 		for a: Variant in (aliases_value as Array):
 			var alias_norm := normalize_text(str(a))
 			if alias_norm.length() < 2:
 				continue
-			best = maxi(best, _tier_score(alias_norm, q, q_compact, has_cjk, SCORE_ALIAS_EXACT, SCORE_ALIAS_PREFIX, SCORE_ALIAS_SUBSTRING))
+			best = maxi(best, _tier_score(alias_norm, q, q_compact, has_cjk, q_words, SCORE_ALIAS_EXACT, SCORE_ALIAS_PREFIX, SCORE_ALIAS_SUBSTRING, SCORE_ALIAS_PARTIAL))
 
 	var cat_key := str(entry.get("category", ""))
-	if category_labels.has(cat_key):
-		var label_norm := normalize_text(str(category_labels[cat_key]))
-		if _full_field_match(label_norm, q, q_compact, has_cjk):
-			best = maxi(best, SCORE_CATEGORY)
-	elif cat_key == q:
+	if cat_key == q:
 		best = maxi(best, SCORE_CATEGORY)
+	elif category_labels.has(cat_key):
+		var label_norm := normalize_text(str(category_labels[cat_key]))
+		if _contains_phrase(label_norm, q, q_compact, has_cjk):
+			best = maxi(best, SCORE_CATEGORY)
 
 	# 正文（purpose / how_to / notes）低权重：整句（或词边界短语）命中给 SCORE_BODY；
 	# 多词英文查询只命中部分词给 SCORE_BODY_PARTIAL（低于 MIN_SCORE，用于拦截弱噪声）。
@@ -559,7 +560,7 @@ static func _entry_score(entry: Dictionary, q: String, q_compact: String, has_cj
 		var body_norm := normalize_text(body_raw)
 		if body_norm.is_empty():
 			continue
-		if _full_field_match(body_norm, q, q_compact, has_cjk):
+		if _contains_phrase(body_norm, q, q_compact, has_cjk):
 			body_full = true
 			break
 		if not has_cjk and q_words.size() > 1:
@@ -576,7 +577,7 @@ static func _entry_score(entry: Dictionary, q: String, q_compact: String, has_cj
 	return best
 
 
-static func _tier_score(field_norm: String, q: String, q_compact: String, has_cjk: bool, exact_w: int, prefix_w: int, substr_w: int) -> int:
+static func _tier_score(field_norm: String, q: String, q_compact: String, has_cjk: bool, q_words: PackedStringArray, exact_w: int, prefix_w: int, substr_w: int, partial_w: int) -> int:
 	if field_norm.is_empty():
 		return 0
 	var field_compact := field_norm.replace(" ", "")
@@ -584,12 +585,22 @@ static func _tier_score(field_norm: String, q: String, q_compact: String, has_cj
 		return exact_w
 	if field_norm.begins_with(q) or (has_cjk and field_compact.begins_with(q_compact)):
 		return prefix_w
-	if _full_field_match(field_norm, q, q_compact, has_cjk):
+	if _contains_phrase(field_norm, q, q_compact, has_cjk):
 		return substr_w
+	if not has_cjk and q_words.size() > 1:
+		var matched := 0
+		for w: String in q_words:
+			if _contains_word_boundary(field_norm, w):
+				matched += 1
+		if matched == q_words.size():
+			return substr_w
+		if matched * 2 >= q_words.size():
+			return partial_w
 	return 0
 
 
-static func _full_field_match(field_norm: String, q: String, q_compact: String, has_cjk: bool) -> bool:
+## 字段里是否包含完整查询短语：中文去空格后子串包含；英文连续词边界短语匹配。
+static func _contains_phrase(field_norm: String, q: String, q_compact: String, has_cjk: bool) -> bool:
 	if field_norm.is_empty() or q.is_empty():
 		return false
 	if has_cjk:
@@ -657,13 +668,12 @@ static func entry_for_version(entry: Dictionary, godot_version: String) -> Dicti
 
 ## 带路前纯规划：`guide_only` 永不产生步骤；`bring` 在 `min_version` 不满足、4.5 依赖 `open_dock`（无 EditorDock）
 ## 或 `state.has_exclusive_window` 为真时降级为只指路并给出原因文案与步骤空数组；文案来自 `finder.json`。
-static func plan_bring(entry: Dictionary, godot_version: String, state: Dictionary = {}, reason_templates: Dictionary = {}) -> Dictionary:
+static func plan_bring(entry: Dictionary, godot_version: String, state: Dictionary = {}) -> Dictionary:
 	var copy := load_copy()
-	var templates := reason_templates
-	if templates.is_empty():
-		var raw_reasons: Variant = copy.get("reasons", {})
-		if raw_reasons is Dictionary:
-			templates = raw_reasons
+	var templates := {}
+	var raw_reasons: Variant = copy.get("reasons", {})
+	if raw_reasons is Dictionary:
+		templates = raw_reasons
 	var badges := {"bring": str(copy.get("badge_bring", "")), "guide_only": str(copy.get("badge_guide_only", ""))}
 	var resolved_entry := entry_for_version(entry, godot_version)
 

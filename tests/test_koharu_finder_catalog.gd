@@ -41,10 +41,6 @@ func _valid_doc() -> Dictionary:
 	return {"version": 1, "entries": [_bring_entry(), _guide_entry()]}
 
 
-func _category_labels() -> Dictionary:
-	return {"menu": "菜单", "panel": "面板", "editor_settings": "编辑器设置"}
-
-
 func test_normalize_text_nfkc_lower_punctuation_and_whitespace() -> void:
 	var cases := [
 		{"input": "  Ｅｄｉｔｏｒ　Ｓｅｔｔｉｎｇｓ．．． ", "expected": "editor settings"},
@@ -59,7 +55,7 @@ func test_normalize_text_nfkc_lower_punctuation_and_whitespace() -> void:
 
 
 func test_validate_accepts_minimal_valid_catalog() -> void:
-	var errors: PackedStringArray = FinderCatalog.validate_catalog(_valid_doc(), _category_labels())
+	var errors: PackedStringArray = FinderCatalog.validate_catalog(_valid_doc())
 	assert_eq(errors.size(), 0, "expected valid fixture, got: %s" % ", ".join(errors))
 
 
@@ -74,7 +70,7 @@ func test_validate_rejects_bad_root_and_entry_shapes() -> void:
 	var empty_entries := {"version": 1, "entries": []}
 	cases.append({"label": "empty entries", "doc": empty_entries})
 	for c: Dictionary in cases:
-		assert_gt(FinderCatalog.validate_catalog(c["doc"], _category_labels()).size(), 0, str(c["label"]))
+		assert_gt(FinderCatalog.validate_catalog(c["doc"]).size(), 0, str(c["label"]))
 
 
 func test_validate_rejects_id_rule_and_duplicates() -> void:
@@ -86,17 +82,17 @@ func test_validate_rejects_id_rule_and_duplicates() -> void:
 	for m: Dictionary in mutations:
 		var doc := _valid_doc()
 		doc["entries"][0][str(m["field"])] = m["value"]
-		assert_gt(FinderCatalog.validate_catalog(doc, _category_labels()).size(), 0, str(m["label"]))
+		assert_gt(FinderCatalog.validate_catalog(doc).size(), 0, str(m["label"]))
 	var dup_id := _valid_doc()
 	dup_id["entries"][1]["id"] = "panel.output"
-	assert_gt(FinderCatalog.validate_catalog(dup_id, _category_labels()).size(), 0, "duplicate id")
+	assert_gt(FinderCatalog.validate_catalog(dup_id).size(), 0, "duplicate id")
 
 
 func test_validate_rejects_missing_or_bad_required_fields() -> void:
 	for field: String in ["id", "category", "name_zh", "name_en", "purpose", "how_to", "aliases", "navigation", "entry", "sources", "verification"]:
 		var doc := _valid_doc()
 		doc["entries"][0].erase(field)
-		assert_gt(FinderCatalog.validate_catalog(doc, _category_labels()).size(), 0, "missing %s" % field)
+		assert_gt(FinderCatalog.validate_catalog(doc).size(), 0, "missing %s" % field)
 	for bad in [
 		{"category": "unknown"},
 		{"navigation": "auto"},
@@ -112,25 +108,25 @@ func test_validate_rejects_missing_or_bad_required_fields() -> void:
 		var doc := _valid_doc()
 		for key: Variant in (bad as Dictionary).keys():
 			doc["entries"][0][key] = bad[key]
-		assert_gt(FinderCatalog.validate_catalog(doc, _category_labels()).size(), 0, "bad field case %s" % str(bad))
+		assert_gt(FinderCatalog.validate_catalog(doc).size(), 0, "bad field case %s" % str(bad))
 
 
 func test_validate_guide_only_and_bring_action_rules() -> void:
 	var g1 := _valid_doc()
 	g1["entries"][1].erase("guide_reason")
-	assert_gt(FinderCatalog.validate_catalog(g1, _category_labels()).size(), 0, "guide_only missing guide_reason")
+	assert_gt(FinderCatalog.validate_catalog(g1).size(), 0, "guide_only missing guide_reason")
 	var g2 := _valid_doc()
 	g2["entries"][1]["guide_reason"] = "weird"
-	assert_gt(FinderCatalog.validate_catalog(g2, _category_labels()).size(), 0, "bad guide_reason enum")
+	assert_gt(FinderCatalog.validate_catalog(g2).size(), 0, "bad guide_reason enum")
 	var g3 := _valid_doc()
 	g3["entries"][1]["actions"] = []
-	assert_gt(FinderCatalog.validate_catalog(g3, _category_labels()).size(), 0, "guide_only must not carry actions")
+	assert_gt(FinderCatalog.validate_catalog(g3).size(), 0, "guide_only must not carry actions")
 	var b0 := _valid_doc()
 	b0["entries"][0]["actions"] = []
-	assert_gt(FinderCatalog.validate_catalog(b0, _category_labels()).size(), 0, "bring needs >=1 action")
+	assert_gt(FinderCatalog.validate_catalog(b0).size(), 0, "bring needs >=1 action")
 	var b1 := _valid_doc()
 	b1["entries"][0]["guide_reason"] = "execute"
-	assert_gt(FinderCatalog.validate_catalog(b1, _category_labels()).size(), 0, "bring must not carry guide_reason")
+	assert_gt(FinderCatalog.validate_catalog(b1).size(), 0, "bring must not carry guide_reason")
 
 	var bad_actions: Array = [
 		[{"type": "execute_command", "command": "editor/new_scene"}],
@@ -147,57 +143,60 @@ func test_validate_guide_only_and_bring_action_rules() -> void:
 	for actions: Array in bad_actions:
 		var doc := _valid_doc()
 		doc["entries"][0]["actions"] = actions
-		assert_gt(FinderCatalog.validate_catalog(doc, _category_labels()).size(), 0, "bad actions %s" % str(actions))
+		assert_gt(FinderCatalog.validate_catalog(doc).size(), 0, "bad actions %s" % str(actions))
 
 
 func test_validate_aliases_uniqueness_and_length_rules() -> void:
 	var short_alias := _valid_doc()
 	short_alias["entries"][0]["aliases"] = ["窗"]
-	assert_gt(FinderCatalog.validate_catalog(short_alias, _category_labels()).size(), 0, "single-char alias forbidden")
+	assert_gt(FinderCatalog.validate_catalog(short_alias).size(), 0, "single-char alias forbidden")
 	var cross_alias := _valid_doc()
 	cross_alias["entries"][1]["aliases"] = ["控制台日志"]
-	assert_gt(FinderCatalog.validate_catalog(cross_alias, _category_labels()).size(), 0, "alias shared across entries")
+	assert_gt(FinderCatalog.validate_catalog(cross_alias).size(), 0, "alias shared across entries")
 	var punct_dup := _valid_doc()
 	punct_dup["entries"][1]["aliases"] = ["Console-Log"]
 	punct_dup["entries"][0]["aliases"] = ["console log"]
-	assert_gt(FinderCatalog.validate_catalog(punct_dup, _category_labels()).size(), 0, "normalized alias collision")
+	assert_gt(FinderCatalog.validate_catalog(punct_dup).size(), 0, "normalized alias collision")
 	var alias_vs_name := _valid_doc()
 	alias_vs_name["entries"][1]["aliases"] = ["输出面板"]
-	assert_gt(FinderCatalog.validate_catalog(alias_vs_name, _category_labels()).size(), 0, "alias collides with other entry name")
+	assert_gt(FinderCatalog.validate_catalog(alias_vs_name).size(), 0, "alias collides with other entry name")
 	var alias_vs_cat := _valid_doc()
 	alias_vs_cat["entries"][0]["aliases"] = ["控制台", "面板"]
-	assert_gt(FinderCatalog.validate_catalog(alias_vs_cat, _category_labels()).size(), 0, "alias must not equal category label")
+	assert_gt(FinderCatalog.validate_catalog(alias_vs_cat).size(), 0, "alias must not equal category label")
+	var alias_vs_en_cat := _valid_doc()
+	alias_vs_en_cat["entries"][0]["aliases"] = ["快捷键大全", "panel"]
+	assert_gt(FinderCatalog.validate_catalog(alias_vs_en_cat).size(), 0, "alias must not equal English category enum name")
 	var within_dup := _valid_doc()
 	within_dup["entries"][0]["aliases"] = ["Console Log", "console   log"]
-	assert_gt(FinderCatalog.validate_catalog(within_dup, _category_labels()).size(), 0, "duplicate alias within entry")
+	assert_gt(FinderCatalog.validate_catalog(within_dup).size(), 0, "duplicate alias within entry")
 
 
 func test_validate_sources_min_version_and_optional_fields() -> void:
 	for bad_source in ["editor/editor_log.cpp:488", "4.5-stable:editor/editor_log.cpp:488", "4.7-stable:editor/editor_log.cpp:0", "https://docs.godotengine.org/en/stable/", "https://example.com/en/4.7/x"]:
 		var doc := _valid_doc()
 		doc["entries"][0]["sources"] = [bad_source]
-		assert_gt(FinderCatalog.validate_catalog(doc, _category_labels()).size(), 0, "bad source %s" % bad_source)
+		assert_gt(FinderCatalog.validate_catalog(doc).size(), 0, "bad source %s" % bad_source)
 	for bad_min in ["4.4", "4.8", "5.0", ""]:
 		var doc := _valid_doc()
 		doc["entries"][0]["min_version"] = bad_min
-		assert_gt(FinderCatalog.validate_catalog(doc, _category_labels()).size(), 0, "bad min_version %s" % bad_min)
+		assert_gt(FinderCatalog.validate_catalog(doc).size(), 0, "bad min_version %s" % bad_min)
 	var ok_doc := _valid_doc()
 	ok_doc["entries"][0]["min_version"] = "4.6"
 	ok_doc["entries"][0]["version_overrides"] = {"4.5": {"setting_key": "old/key", "shortcut_text": "Alt+O"}}
 	ok_doc["entries"][0]["shortcuts"] = {"default": "Alt+O", "macos": "Cmd+O"}
 	ok_doc["entries"][0]["notes"] = "注意重启"
 	ok_doc["entries"][0]["derived_from_docs"] = true
-	assert_eq(FinderCatalog.validate_catalog(ok_doc, _category_labels()).size(), 0, "valid optional fields accepted")
+	assert_eq(FinderCatalog.validate_catalog(ok_doc).size(), 0, "valid optional fields accepted")
 
 	var bad_override := _valid_doc()
 	bad_override["entries"][0]["version_overrides"] = {"4.7": {"setting_key": "x"}}
-	assert_gt(FinderCatalog.validate_catalog(bad_override, _category_labels()).size(), 0, "version_overrides only 4.5/4.6")
+	assert_gt(FinderCatalog.validate_catalog(bad_override).size(), 0, "version_overrides only 4.5/4.6")
 	var bad_shortcut := _valid_doc()
 	bad_shortcut["entries"][0]["shortcuts"] = {"macos": "Cmd+O"}
-	assert_gt(FinderCatalog.validate_catalog(bad_shortcut, _category_labels()).size(), 0, "shortcuts requires default")
+	assert_gt(FinderCatalog.validate_catalog(bad_shortcut).size(), 0, "shortcuts requires default")
 	var icon_field := _valid_doc()
 	icon_field["entries"][0]["icon"] = "res://icon.svg"
-	assert_gt(FinderCatalog.validate_catalog(icon_field, _category_labels()).size(), 0, "icon field not in contract")
+	assert_gt(FinderCatalog.validate_catalog(icon_field).size(), 0, "icon field not in contract")
 
 
 func _load_real_copy() -> Dictionary:
@@ -424,9 +423,10 @@ func test_match_catalog_category_fallback() -> void:
 	var settings: Array = FinderCatalog.match_catalog(entries, "设置")
 	assert_gt(settings.size(), 0, "设置 on real catalog returns results")
 	assert_lte(settings.size(), 5)
-	var custom_labels: Dictionary = {"panel": "小工具箱"}
-	var labeled: Array = FinderCatalog.match_catalog(synthetic, "小工具箱", custom_labels)
-	assert_eq(labeled.size(), 5, "explicit category_labels argument works too")
+	var english_cat: Array = FinderCatalog.match_catalog(synthetic, "panel")
+	assert_eq(english_cat.size(), 5, "English category enum key also triggers category fallback")
+	for r: Dictionary in english_cat:
+		assert_eq(str(r["category"]), "panel")
 
 
 func test_match_catalog_limit_five_and_category_order_tiebreak() -> void:
@@ -544,11 +544,33 @@ func test_plan_bring_exclusive_window_downgrades_with_reason() -> void:
 		assert_eq(str(p2["navigation"]), "bring")
 
 
-func test_plan_bring_custom_reason_templates_override() -> void:
-	var custom := _bring_entry("custom.min2")
-	custom["min_version"] = "4.7"
-	var p: Dictionary = FinderCatalog.plan_bring(custom, "4.5", {}, {"min_version": "自定义原因 {min_version}"})
-	assert_eq(str(p["reason"]), "自定义原因 4.7")
+func test_match_catalog_english_multi_word_and_official_zh_name() -> void:
+	var entries: Array = FinderCatalog.load_catalog()["entries"]
+	for q: String in ["window size", "editor theme", "window_size"]:
+		var res: Array = FinderCatalog.match_catalog(entries, q)
+		assert_gt(res.size(), 0, "english multi-word query '%s' must not return empty" % q)
+		if res.size() > 0:
+			var expected := "settings.project.window" if q != "editor theme" else "settings.editor.theme"
+			assert_eq(str(res[0]["id"]), expected, "top result for '%s'" % q)
+	var non_contig := _match_entry("wc", "panel", "窗模式", "Window Mode", ["窗模别名"])
+	var matched: Array = FinderCatalog.match_catalog([non_contig], "mode window")
+	assert_eq(matched.size(), 1, "all query words matching word-boundary in any order counts as word match")
+	assert_eq(str(_real_entry("settings.editor.theme")["name_zh"]), "颜色预设", "official zh_Hans translation of Color Preset")
+
+
+func test_version_shortcut_override_leaves_no_conflicting_carrier() -> void:
+	var vp3 := _real_entry("guide.viewport_3d")
+	var at45 := FinderCatalog.entry_for_version(vp3, "4.5")
+	assert_false(at45.has("shortcuts"), "multi-tool summary entry omits single-binding shortcuts field")
+	assert_true(str((at45["entry"] as Dictionary)["shortcut_text"]).begins_with("Q"))
+
+
+func test_extra_degrade_and_step_failure_copy_keys_and_jargon_free_reasons() -> void:
+	var copy := _load_real_copy()
+	var reasons: Dictionary = copy["reasons"]
+	assert_true(reasons.get("target_unavailable") is String and not str(reasons.get("target_unavailable", "")).is_empty(), "target_unavailable reason key")
+	assert_true(reasons.get("step_failed") is String and str(reasons.get("step_failed", "")).contains("{step}"), "step_failed template with {step}")
+	assert_false(str(reasons["no_editor_dock"]).contains("EditorDock"), "user-facing reason must not expose internal class name EditorDock")
 
 
 func test_load_catalog_missing_file_returns_errors_and_empty_entries() -> void:

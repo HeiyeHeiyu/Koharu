@@ -37,11 +37,13 @@
   "button_retry": "再找一次",
   "button_close_hint": "Esc 收起",
   "reasons": {
-    "execute": "这个功能会直接执行操作或改动项目，只给你入口和快捷键。",
-    "context": "这个功能要看当前选中的对象或所在视口，先看好前提再操作。",
-    "unsupported": "这个功能走菜单或对话框入口，暂不支持自动带路，给你路径和快捷键。",
-    "min_version": "这个功能需要 Godot {min_version} 或更新版本，当前版本只给你入口和快捷键。",
-    "no_editor_dock": "Godot 4.5 没有 EditorDock，不能自动打开面板，给你入口和快捷键。",
-    "exclusive_window": "已经有设置或其他独占窗口开着，先关掉它再试，这次只给你指路。"
+    "execute": "会直接执行操作或改动项目，给你入口和快捷键。",
+    "context": "要看当前选中的对象或所在视口，给你入口和前提。",
+    "unsupported": "暂不支持自动带路，给你菜单路径和快捷键。",
+    "min_version": "需要 Godot {min_version} 或更新版本，当前只给你入口。",
+    "no_editor_dock": "当前版本还不能自动打开这个面板，给你入口和快捷键。",
+    "exclusive_window": "有设置或其他独占窗口开着，先关掉它，这次只指路。",
+    "target_unavailable": "目标面板或分区现在找不到，给你手动入口和路径。",
+    "step_failed": "做到「{step}」时停下了，已完成的保留不回滚，入口在这里。"
   }
 }

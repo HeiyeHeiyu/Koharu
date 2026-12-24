@@ -72,7 +72,7 @@
       "navigation": "guide_only",
       "guide_reason": "unsupported",
       "entry": {"menu_path": ["Scene", "Quick Open..."], "shortcut_text": "Alt+Shift+O / Ctrl+P"},
-      "shortcuts": {"default": "Alt+Shift+O / Ctrl+P"},
+      "shortcuts": {"default": "Alt+Shift+O"},
       "notes": "只搜场景可用 Ctrl+Shift+O，只搜脚本可用 Ctrl+Alt+O；会弹出编辑器自带的模态窗口。",
       "sources": ["4.7-stable:editor/editor_node.cpp:8024", "4.7-stable:editor/editor_node.cpp:8948"],
       "verification": "runtime"
@@ -498,14 +498,14 @@
     {
       "id": "settings.editor.theme",
       "category": "editor_settings",
-      "name_zh": "编辑器主题",
+      "name_zh": "颜色预设",
       "name_en": "Color Preset",
       "purpose": "切换编辑器深色或浅色配色（如 Light 浅色预设）与界面样式。",
       "how_to": [
         "打开 Editor Settings > General，在 Interface > Theme 分区找 Color Preset。",
         "下拉选 Light（浅色）或 Default 等深色预设；也可在顶部筛选框搜 theme。"
       ],
-      "aliases": ["换编辑器主题", "浅色主题", "深色主题", "亮色模式", "暗色模式"],
+      "aliases": ["换编辑器主题", "编辑器主题", "浅色主题", "深色主题", "亮色模式", "暗色模式", "editor theme"],
       "navigation": "bring",
       "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "Interface > Theme"},
       "setting_key": "interface/theme/color_preset",
@@ -563,7 +563,7 @@
         "打开 Project Settings > General 的 Display > Window 分区（可搜 viewport 或 stretch）。",
         "Viewport Width / Height 改游戏基准分辨率，Window Width Override 改实际窗口大小。"
       ],
-      "aliases": ["改窗口大小", "分辨率", "画面拉伸", "像素风拉伸"],
+      "aliases": ["改窗口大小", "分辨率", "画面拉伸", "像素风拉伸", "window size"],
       "navigation": "bring",
       "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Display > Window"},
       "setting_key": "display/window/size/viewport_width",
@@ -663,7 +663,6 @@
       "navigation": "guide_only",
       "guide_reason": "context",
       "entry": {"shortcut_text": "Q 选择 · W 移动 · E 旋转 · R 缩放"},
-      "shortcuts": {"default": "Q / W / E / R"},
       "notes": "快捷键要先让 2D 画布获得焦点；小春不替你模拟按键或移动节点。",
       "sources": ["4.7-stable:editor/scene/canvas_item_editor_plugin.cpp:5781"],
       "verification": "source"
@@ -682,7 +681,6 @@
       "navigation": "guide_only",
       "guide_reason": "context",
       "entry": {"shortcut_text": "V 选择 · W 移动 · E 旋转 · R 缩放"},
-      "shortcuts": {"default": "V / W / E / R"},
       "version_overrides": {"4.5": {"shortcut_text": "Q 选择 · W 移动 · E 旋转 · R 缩放"}},
       "notes": "4.6 起选择模式从 Q 改为 V、Q 让给变换模式；快捷键依赖 3D 视口焦点。",
       "sources": ["4.7-stable:editor/scene/3d/node_3d_editor_plugin.cpp:10544"],
