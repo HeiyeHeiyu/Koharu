@@ -335,6 +335,43 @@ func readOptionalFile(path string) string {
 	return string(data)
 }
 
+func TestDiscoveryWriteFailureRefusesReadyLine(t *testing.T) {
+	const token = "discovery-fail-token-abcdef"
+	projectDir := t.TempDir()
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("regular file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seed, envMap := helperCommand(t, map[string]string{
+		"KOHARU_RUNTIME_TOKEN": token,
+		"KOHARU_PROJECT_DIR":   projectDir,
+		"LOCALAPPDATA":         blocker,
+	}, "--listen", "127.0.0.1:0")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, seed.Path, seed.Args[1:]...)
+	cmd.Env = isolatedEnv(envMap)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if !asExitError(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("discovery write failure exit = %v (stderr=%s), want exit code 1", err, stderr.String())
+	}
+	if stdout.Len() != 0 || strings.Contains(stdout.String(), "KOHARU_READY") {
+		t.Fatalf("stdout must stay empty (no ready line) on discovery failure, got %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "discovery") {
+		t.Fatalf("stderr should mention discovery failure, got %q", stderr.String())
+	}
+	for _, secret := range []string{token, projectDir, blocker} {
+		if strings.Contains(stderr.String(), secret) {
+			t.Fatalf("stderr leaked %q: %s", secret, stderr.String())
+		}
+	}
+}
+
 func TestProcessDiscoveryAndEndToEndBridgeRoundTrip(t *testing.T) {
 	const godotToken = "godot-ticket-token-0123456789abcdef"
 	logPath := filepath.Join(t.TempDir(), "logs", "runtime.log")

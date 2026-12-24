@@ -159,7 +159,11 @@ func Run(opts Options) int {
 			})
 		}
 		if dirErr != nil {
-			discoveryPath = ""
+			// 发现文件写不出 = 插件永远无法发现本桥：拒绝发 KOHARU_READY 并以退出码 1 失败，
+			// 让宿主按启动失败停手提示，而不是表面 ready、后续提问永远 unavailable。
+			// 不打发现文件日志；stderr 只给固定提示，不带路径 / project_dir / token。
+			fmt.Fprintf(stderr, "%s: bridge discovery file could not be created\n", program)
+			return 1
 		}
 		defer func() {
 			if discoveryPath != "" {

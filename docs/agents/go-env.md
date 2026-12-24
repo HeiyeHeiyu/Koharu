@@ -40,8 +40,8 @@
 
 ## `/bridge` 与发现文件（#50 已落）
 
-- 同端口双路径：`/ws`（`protocol: 1`）与 `/bridge`（`bridge: 1`）都在 `srv.Handler()` 上；`main.go` 与测试默认传 `Adapter: nil`，`server.New` 会把缺省 adapter 装配成桥适配器（桥未就绪回 `unavailable`）。不要在生产入口传 `UnavailableAdapter{}`。
-- 发现文件：`app.Run` 在打印 `KOHARU_READY` 前按平台写 `koharu/bridge/runtime-<pid>.json`（`LOCALAPPDATA` / `HOME` / `XDG_STATE_HOME` 解析见 `BridgeDiscoveryDir`），正常退出删除，且**发现文件生命周期不打日志**（`project_dir`、桥 token 都不进日志）。进程测试用 `helperCommand` 把 `LOCALAPPDATA` / `HOME` / `XDG_STATE_HOME` 指到 `t.TempDir()`，绝不写真实用户目录。
+- 同端口双路径：`/ws`（`protocol: 1`）与 `/bridge`（`bridge: 1`）都在 `srv.Handler()` 上；`main.go` 与测试默认传 `Adapter: nil`，`server.New` 会把缺省 adapter 装配成桥适配器（桥未就绪回 `unavailable`）。
+- 发现文件：`app.Run` 在打印 `KOHARU_READY` 前按平台写 `koharu/bridge/runtime-<pid>.json`（`LOCALAPPDATA` / `HOME` / `XDG_STATE_HOME` 解析见 `BridgeDiscoveryDir`；`XDG_STATE_HOME` 已加进 Godot 侧 `KoharuRuntimeHost.ENV_WHITELIST`），正常退出删除，且**发现文件生命周期不打日志**（`project_dir`、桥 token 都不进日志）。`KOHARU_PROJECT_DIR` 非空而发现文件写失败时不发 `KOHARU_READY`、以退出码 1 退出（stderr 固定短句，不带路径）。进程测试用 `helperCommand` 把 `LOCALAPPDATA` / `HOME` / `XDG_STATE_HOME` 指到 `t.TempDir()`，绝不写真实用户目录。
 - 心跳兼容：runtime 每 `BridgeHeartbeatInterval`（缺省 15s）发 `ping`，同时响应桥的 `ping` 回 `pong`；收到 `ping` 或 `pong` 都刷新存活时间，`BridgeHeartbeatTimeout`（缺省 30s）无任何心跳则关桥并标未就绪（#56 插件「收 ping 回 pong」与 #42 旧文「插件发 ping」两种实现都能保活）。
 - 会话分工：`ask` 的存在性判断 / 项目最新 / 新建由 #56 插件在一次 `ask` 内完成（#56 票面口径）；runtime 缓存 `project_dir → session_id`（来自 `answer.session_id` 与 `session_changed`，`project_dir` 用 `NormalizeProjectDir` 归一化），随 `ask.session_id` 下发；若桥仍回 `error.code ∈ {session_not_found, session_invalid, session_expired, session_missing, invalid_session}`，runtime 清缓存并在同一 Godot `dispatch` 内换一个新 `request_id` 不带 `session_id` 重发一次，再败回 `agent_failed`。
 - 终态顺序缝：`runDispatch` 先发完 Godot 的 `timeout` / `cancelled` 并释放 `/ws` 单飞后，再调可选接口 `FlightCanceller.CancelFlight` 向桥发 `cancel` 并移除在飞 `request_id`（迟到 `answer` 因此在 `routeBridgeReply` 里查不到即忽略）；桥 `cancel` 写锁先于下一笔 `ask` 写入，保证桥先收旧取消再收新提问。

@@ -51,14 +51,6 @@ func (e *AdapterError) Error() string {
 	return string(e.Code)
 }
 
-// UnavailableAdapter 在没有 opencode 桥时把所有 dispatch 回答为 unavailable。
-type UnavailableAdapter struct{}
-
-// Dispatch 始终返回 unavailable。
-func (UnavailableAdapter) Dispatch(context.Context, protocol.DispatchRequest) (protocol.ResultPayload, error) {
-	return protocol.ResultPayload{}, &AdapterError{Code: protocol.ErrUnavailable, Message: "opencode bridge is not connected"}
-}
-
 // Config 是服务器装配参数。
 type Config struct {
 	Token          string
@@ -112,7 +104,7 @@ func New(cfg Config) *Server {
 
 // BridgeToken 返回本次运行 /bridge 的专用随机门票（供发现文件使用；不写日志）。
 func (s *Server) BridgeToken() string {
-	return s.bridge.tokenValue()
+	return s.bridge.token
 }
 
 // Handler 返回挂 /ws 与 /bridge 的 HTTP 处理器；默认 Origin 校验由 WebSocket 库保留。
@@ -270,7 +262,15 @@ func (s *Server) checkHello(hello protocol.HelloPayload) protocol.ErrorCode {
 }
 
 func (c *conn) read(ctx context.Context) (protocol.Envelope, error) {
-	_, data, err := c.ws.Read(ctx)
+	return readEnvelopeWS(c.ws, ctx)
+}
+
+func (c *conn) send(id, msgType string, payload any) error {
+	return writeEnvelopeWS(c.ctx, c.ws, &c.writeMu, writeTimeout, id, msgType, payload)
+}
+
+func readEnvelopeWS(ws *websocket.Conn, ctx context.Context) (protocol.Envelope, error) {
+	_, data, err := ws.Read(ctx)
 	if err != nil {
 		return protocol.Envelope{}, err
 	}
@@ -281,16 +281,21 @@ func (c *conn) read(ctx context.Context) (protocol.Envelope, error) {
 	return env, nil
 }
 
-func (c *conn) send(id, msgType string, payload any) error {
+func writeEnvelopeWS(parent context.Context, ws *websocket.Conn, writeMu *sync.Mutex, timeout time.Duration, id, msgType string, payload any) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	return writeEnvelopeWSLocked(parent, ws, timeout, id, msgType, payload)
+}
+
+// writeEnvelopeWSLocked 在调用方已持有写锁时编码并写出一条消息，带 timeout 超时。
+func writeEnvelopeWSLocked(parent context.Context, ws *websocket.Conn, timeout time.Duration, id, msgType string, payload any) error {
 	data, err := protocol.Marshal(id, msgType, payload)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, writeTimeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	return c.ws.Write(ctx, websocket.MessageText, data)
+	return ws.Write(ctx, websocket.MessageText, data)
 }
 
 func (c *conn) sendEnvError(id string, code protocol.ErrorCode) error {

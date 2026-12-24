@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -145,6 +148,91 @@ func TestBridgeSingleFlightAcrossGodotConnections(t *testing.T) {
 	bridge.replyAnswer(askB, fiveJSONAnswer, "stop", "ses_b")
 	if reply := readMsg(t, wsB); reply.Type != protocol.TypeResult && reply.Type != protocol.TypeBusy {
 		t.Fatalf("wsB reply = %+v, want result or busy", reply)
+	}
+}
+
+func TestBridgeCancelDuringDispatchStartupNeverOrphansAsk(t *testing.T) {
+	env := newBridgeServerEnv(t, nil)
+	bridge := connectFakeBridge(t, env)
+	h := env.server.bridge
+
+	// 并发交错 cancel() 与 CancelFlight 和 Dispatch 启动：模拟 runDispatch 的取消路径与
+	// adapter goroutine 启动 / 注册 / 重试交错。不变量：
+	// 1) 所有 goroutine 结束后 hub 内不留任何在飞项；2) 桥收到的每个 ask 都有配对 cancel（无孤儿 ask）。
+	const n = 800
+	dones := make([]chan struct{}, 0, n)
+	for i := 0; i < n; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		godotID := fmt.Sprintf("godot-race-%d", i)
+		req := protocol.DispatchRequest{
+			RequestID: godotID,
+			AnchorRef: "q-1",
+			Anchor:    json.RawMessage(`{"editor":"godot"}`),
+			Question:  protocol.Question{Text: "并发取消测试"},
+			Context:   protocol.Context{EditorVersion: "4.7", ProjectName: "Koharu"},
+			TimeoutMS: 60000,
+		}
+		done := make(chan struct{})
+		dones = append(dones, done)
+		go func() {
+			defer close(done)
+			_, _ = h.Dispatch(ctx, req)
+		}()
+		for j := 0; j < i%11; j++ {
+			runtime.Gosched()
+		}
+		cancel()
+		h.CancelFlight(godotID)
+	}
+	for _, done := range dones {
+		<-done
+	}
+	h.sem <- struct{}{}
+	<-h.sem // 所有 Dispatch 均已退出临界区
+
+	// 在安静窗口内把 inbox 排空（安静 40ms 即认为不再有在飞写入）。
+	asks := map[string]bool{}
+	cancels := map[string]bool{}
+	quiet := time.NewTimer(40 * time.Millisecond)
+	defer quiet.Stop()
+drain:
+	for {
+		select {
+		case e, ok := <-bridge.inbox:
+			if !ok {
+				break drain
+			}
+			switch e.Type {
+			case "ask":
+				var a bridgeAskPayload
+				if json.Unmarshal(e.Payload, &a) == nil {
+					asks[a.RequestID] = true
+				}
+			case "cancel":
+				var c bridgeCancelPayload
+				if json.Unmarshal(e.Payload, &c) == nil {
+					cancels[c.RequestID] = true
+				}
+			}
+			if !quiet.Stop() {
+				<-quiet.C
+			}
+			quiet.Reset(40 * time.Millisecond)
+		case <-quiet.C:
+			break drain
+		}
+	}
+
+	h.mu.Lock()
+	leftFlights, leftByGodot := len(h.flights), len(h.byGodot)
+	h.mu.Unlock()
+	if leftFlights != 0 || leftByGodot != 0 {
+		t.Fatalf("flights leaked after all cancelled: flights=%d byGodot=%d", leftFlights, leftByGodot)
+	}
+	for reqID := range asks {
+		if !cancels[reqID] {
+			t.Fatalf("bridge received ask %s with no matching cancel (orphan ask)", reqID)
+		}
 	}
 }
 

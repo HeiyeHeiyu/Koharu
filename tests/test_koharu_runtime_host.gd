@@ -308,12 +308,13 @@ func test_managed_runtime_lookup_prefers_highest_semver_and_ignores_non_version_
 
 
 func test_build_child_env_keeps_only_whitelist_plus_token_and_project_dir() -> void:
-	var base := {"SystemRoot": "C:\\Windows", "TEMP": "C:\\Temp", "PATH": "C:\\bin", "SECRET_KEY": "nope", "AWS_TOKEN": "nope"}
+	var base := {"SystemRoot": "C:\\Windows", "TEMP": "C:\\Temp", "PATH": "C:\\bin", "XDG_STATE_HOME": "/tmp/xdg-state", "SECRET_KEY": "nope", "AWS_TOKEN": "nope"}
 	var env: Dictionary = KoharuRuntimeHost.build_child_env(base, "abc123", "D:/Proj/Game")
-	assert_eq(env.keys().size(), 5)
+	assert_eq(env.keys().size(), 6)
 	assert_eq(str(env.get("SystemRoot", "")), "C:\\Windows")
 	assert_eq(str(env.get("TEMP", "")), "C:\\Temp")
 	assert_eq(str(env.get("PATH", "")), "C:\\bin")
+	assert_eq(str(env.get("XDG_STATE_HOME", "")), "/tmp/xdg-state", "XDG_STATE_HOME must reach runtime for bridge discovery dir")
 	assert_eq(str(env.get(KoharuRuntimeHost.ENV_TOKEN, "")), "abc123")
 	assert_eq(str(env.get(KoharuRuntimeHost.ENV_PROJECT_DIR, "")), "D:/Proj/Game")
 	assert_false(env.has("SECRET_KEY"))
