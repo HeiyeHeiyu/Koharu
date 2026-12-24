@@ -7,6 +7,7 @@
 #      文本卫生：受控文本禁止 U+FFFD、仓库不用的文字脚本与控制字符，拦写入乱码。协议 schema 由 GUT 守卫）
 #   4) 全量 GUT（无头），并拦截 GUT 会「静默跳过解析失败测试却仍报 All tests passed」的坑
 #   5) Go 运行时：go vet + go test（离线 vendor；缺 go 或低于 1.26 硬失败并给安装提示）
+#   6) opencode 插件 JS 单测：node --test tests/opencode-plugin/（缺 node 或低于 20 硬失败并给安装提示）
 #
 # 用法：bash tools/check.sh [额外的 GUT 参数，例如 -gselect=test_koharu_theme -gunit_test_name=xxx]
 # 引擎路径可用环境变量覆盖：GODOT=/path/to/godot_console bash tools/check.sh
@@ -58,7 +59,7 @@ filter_node3d_errors() {
   ' "$1"
 }
 
-echo "== 1/5 import =="
+echo "== 1/6 import =="
 # --import 会加载编辑器插件：把用户数据目录指到 .godot/ 下的隔离目录，避免改写真实编辑器设置或触发迁移。
 CHECK_APPDATA="$ROOT/.godot/check-appdata"
 mkdir -p "$CHECK_APPDATA"
@@ -75,7 +76,7 @@ if printf '%s\n' "$IMPORT_REPORT" | grep -nE "SCRIPT ERROR|Parse Error|Failed to
 fi
 echo "  import OK"
 
-echo "== 2/5 parse check =="
+echo "== 2/6 parse check =="
 GD_LIST="$(find addons/koharu character_packs tests -name '*.gd' -type f | sort)"
 GD_COUNT="$(printf '%s\n' "$GD_LIST" | grep -c '.')"
 PARSE_TMP=".godot/check-parse"
@@ -115,7 +116,7 @@ find "$PARSE_TMP" -mindepth 1 -delete 2>/dev/null || true
 rmdir "$PARSE_TMP" 2>/dev/null || true
 echo "  $GD_COUNT scripts OK"
 
-echo "== 3/5 static guard =="
+echo "== 3/6 static guard =="
 if grep -rn 'Color("' addons/koharu --include='*.gd' >/dev/null 2>&1; then
   grep -rn 'Color("' addons/koharu --include='*.gd' >&2
   fail 'hardcoded Color("...") in addons/koharu; use KoharuTheme tokens'
@@ -150,7 +151,7 @@ if [ -n "$TEXT_FILES" ]; then
 fi
 echo "  no hardcoded color literals, mentor identifiers, or garbled text"
 
-echo "== 4/5 GUT =="
+echo "== 4/6 GUT =="
 "$GODOT" --headless --path "$ROOT" -s addons/gut/gut_cmdln.gd -gexit "$@" >"$GUT_LOG" 2>&1
 GUT_STATUS=$?
 if grep -nE "Ignoring script|Parse Error|SCRIPT ERROR|Failed to load script|Unexpected Errors|^ERROR:" "$GUT_LOG" >/dev/null 2>&1; then
@@ -165,7 +166,7 @@ if ! grep -q "All tests passed!" "$GUT_LOG"; then
   fail "GUT did not report 'All tests passed!'"
 fi
 
-echo "== 5/5 go vet + go test =="
+echo "== 5/6 go vet + go test =="
 # shellcheck source=tools/go-version.sh
 source "$ROOT/tools/go-version.sh"
 if ! require_go_126; then
@@ -182,5 +183,18 @@ if ! (cd "$ROOT/runtime" && GOFLAGS=-mod=vendor GOTOOLCHAIN=local GOPROXY=off go
   fail "go test failed"
 fi
 cat "$GO_TEST_LOG"
+
+echo "== 6/6 opencode plugin node:test =="
+# shellcheck source=tools/node-version.sh
+source "$ROOT/tools/node-version.sh"
+if ! require_node_20; then
+  fail "node >= 20 is required to run opencode plugin checks (https://nodejs.org/)"
+fi
+NODE_TEST_LOG="$ROOT/.godot/check-node-test.log"
+if ! node --test tests/opencode-plugin/*.test.mjs >"$NODE_TEST_LOG" 2>&1; then
+  tail -n 40 "$NODE_TEST_LOG" >&2
+  fail "node --test failed"
+fi
+tail -n 12 "$NODE_TEST_LOG"
 
 echo "check: OK"
