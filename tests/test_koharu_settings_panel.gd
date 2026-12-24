@@ -222,6 +222,9 @@ func test_opencode_section_shows_switch_status_timeout_and_data_notice_without_p
 	assert_false(_opencode_check().button_pressed, "opencode 接入 is off by default")
 	assert_eq(_opencode_check().text, "启用 opencode 接入")
 	assert_eq(_opencode_status().text, "未启用")
+	var session_label := _panel.find_child("OpenCodeSession", true, false) as Label
+	assert_not_null(session_label)
+	assert_eq(session_label.text, "无")
 	assert_almost_eq(_opencode_timeout().value, 60.0, 0.001)
 	assert_almost_eq(_opencode_timeout().min_value, 1.0, 0.001)
 	assert_almost_eq(_opencode_timeout().max_value, 600.0, 0.001)
@@ -265,10 +268,13 @@ func test_opencode_status_and_restart_signal_are_driven_by_plugin() -> void:
 	assert_true(_restart_button().visible)
 	_restart_button().pressed.emit()
 	assert_signal_emit_count(_panel, "restart_runtime_requested", 1)
-	_panel.set_opencode_status("已连接", "", false)
+	_panel.set_opencode_status("已连接", "", false, "ses-1")
 	assert_eq(_opencode_status().text, "已连接")
 	assert_false(_opencode_detail().visible)
 	assert_false(_restart_button().visible)
+	assert_eq((_panel.find_child("OpenCodeSession", true, false) as Label).text, "ses-1")
+	_panel.set_opencode_status("已连接", "", false)
+	assert_eq((_panel.find_child("OpenCodeSession", true, false) as Label).text, "无", "empty session falls back to none copy")
 
 
 func test_reset_defaults_restores_opencode_switch_and_timeout() -> void:

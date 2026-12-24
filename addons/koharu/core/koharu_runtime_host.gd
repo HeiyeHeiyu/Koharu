@@ -112,22 +112,21 @@ func current_session() -> Dictionary:
 	return _client.current_session()
 
 
-func is_enabled() -> bool:
-	return _enabled
-
-
 ## 当前托管子进程 pid；没有子进程时为 0（真实状态查询，供实机探针核对拉起与退出）。
 func process_pid() -> int:
 	return _pid
 
 
-## 面板改设置后调用：按 `opencode_enabled` 同步托管（开 → 拉起，关 → 停机）。
+## 面板改设置后调用：按 `opencode_enabled` 同步托管（开 → 拉起，关 → 停机）；已启用但上次因
+## 未安装运行时没拉起，装好后这里再解析一次即可接上。
 func sync_settings() -> void:
 	if _settings == null:
 		return
 	var wanted := _settings.is_opencode_enabled()
 	if wanted and not _enabled:
 		enable()
+	elif wanted and _enabled and _status == STATUS_NOT_INSTALLED:
+		_start_process()
 	elif not wanted and _enabled:
 		disable()
 
@@ -135,8 +134,16 @@ func sync_settings() -> void:
 func enable() -> void:
 	if _enabled and _status != STATUS_DISABLED:
 		return
-	_enabled = true
+	# 上一轮停用还在等 1 秒宽限期时又被启用：先硬杀旧子进程再拉新进程，避免泄漏。
+	if _stopping and _handle != null:
+		_client.notify_process_exited()
+		_clear_client_events()
+		_handle.kill()
+		_handle = null
+		_pid = 0
+		_ready = false
 	_stopping = false
+	_enabled = true
 	_waiting_restart = false
 	_restart_at_ms = 0
 	_crash_times.clear()
@@ -301,10 +308,10 @@ func _poll_process() -> void:
 func _consume_stdout_line(line: String) -> void:
 	if not line.begins_with(READY_PREFIX) or _ready:
 		return
-	var json := JSON.new()
-	if json.parse(line.substr(READY_PREFIX.length())) != OK or not (json.data is Dictionary):
+	var parsed: Variant = KoharuBridgeClient.parse_json(line.substr(READY_PREFIX.length()))
+	if not (parsed is Dictionary):
 		return
-	var info := json.data as Dictionary
+	var info := parsed as Dictionary
 	var port_value: Variant = info.get("port")
 	var runtime_value: Variant = info.get("runtime")
 	var protocol_value: Variant = info.get("protocol")
@@ -446,12 +453,49 @@ static func runtime_binary_name() -> String:
 	return RUNTIME_BINARY + ".exe" if OS.get_name() == "Windows" else RUNTIME_BINARY
 
 
-## 解析可用的运行时可执行文件：`runtime_path` 非空且存在 → 本地来源；否则找用户数据目录下
+## 可执行文件的最小校验：存在、文件头是 Windows PE / ELF / Mach-O 之一；非 Windows 还要求
+## 属主 / 组 / 其它任一执行位。无效 / 不可执行的本地路径按回退托管副本处理，绝不交给
+## [method OS.execute_with_pipe]（对非可执行文件它会打印引擎 ERROR）。
+static func is_executable_file(path: String) -> bool:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return false
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return false
+	var head := file.get_buffer(4)
+	file.close()
+	if not _has_executable_magic(head):
+		return false
+	if OS.get_name() != "Windows" and (FileAccess.get_unix_permissions(path) & 0x49) == 0:
+		return false
+	return true
+
+
+static func _has_executable_magic(head: PackedByteArray) -> bool:
+	if head.size() < 2:
+		return false
+	if head[0] == 0x4d and head[1] == 0x5a:
+		return true
+	if head.size() < 4:
+		return false
+	if head[0] == 0x7f and head[1] == 0x45 and head[2] == 0x4c and head[3] == 0x46:
+		return true
+	var mach_o_magics := [
+		[0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf],
+		[0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe],
+	]
+	for magic: Array in mach_o_magics:
+		if head[0] == magic[0] and head[1] == magic[1] and head[2] == magic[2] and head[3] == magic[3]:
+			return true
+	return false
+
+
+## 解析可用的运行时可执行文件：`runtime_path` 非空且可执行 → 本地来源；否则找用户数据目录下
 ## 托管副本 `koharu/runtime/<semver>/koharu-runtime(.exe)` 取最高版本；自定义路径无效时标记回退。
 static func resolve_runtime(data_dir: String, runtime_path_value: String) -> Dictionary:
 	var custom := runtime_path_value.strip_edges()
-	var custom_exists := not custom.is_empty() and FileAccess.file_exists(custom)
-	if custom_exists:
+	var custom_valid := not custom.is_empty() and is_executable_file(custom)
+	if custom_valid:
 		return {"ok": true, "path": custom, "source": "local", "fallback": false}
 	var managed := find_managed_runtime(data_dir)
 	if not managed.is_empty():
@@ -470,7 +514,7 @@ static func find_managed_runtime(data_dir: String) -> String:
 		if not KoharuBridgeClient.version_at_least(dir_name, "0.0.0"):
 			continue
 		var candidate := root.path_join(dir_name).path_join(binary)
-		if not FileAccess.file_exists(candidate):
+		if not is_executable_file(candidate):
 			continue
 		if best_version.is_empty() or (dir_name != best_version and KoharuBridgeClient.version_at_least(dir_name, best_version)):
 			best_version = dir_name

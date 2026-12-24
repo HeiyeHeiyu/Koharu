@@ -1179,11 +1179,12 @@ func _on_restart_runtime_requested() -> void:
 	_refresh_runtime_status(true)
 
 
-## 运行时状态变化时只刷新打开着的小春设置窗口；未打开时不触碰任何界面。
+## 运行时状态 / 当前项目会话变化时只刷新打开着的小春设置窗口；未打开时不触碰任何界面。
 func _refresh_runtime_status(force: bool = false) -> void:
 	if _runtime_host == null:
 		return
-	var key := _runtime_host.status_id() + "|" + _runtime_host.detail_id()
+	var session := _runtime_host.current_session()
+	var key := "%s|%s|%s" % [_runtime_host.status_id(), _runtime_host.detail_id(), str(session.get("id", ""))]
 	if not force and key == _runtime_status_key:
 		return
 	_runtime_status_key = key
@@ -1196,10 +1197,12 @@ func _apply_opencode_status_to_panel() -> void:
 	var status_id := _runtime_host.status_id()
 	var detail_id := _runtime_host.detail_id()
 	var detail_text := "" if detail_id.is_empty() else _config.copy("opencode_" + detail_id)
+	var session := _runtime_host.current_session()
 	_settings_panel.set_opencode_status(
 		_config.copy("opencode_status_" + status_id),
 		detail_text,
-		status_id == KoharuRuntimeHost.STATUS_RESTART_LIMITED
+		status_id == KoharuRuntimeHost.STATUS_RESTART_LIMITED,
+		str(session.get("id", ""))
 	)
 
 

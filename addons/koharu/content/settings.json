@@ -23,6 +23,8 @@
   "section_opencode": "opencode 接入",
   "opencode_enable": "启用 opencode 接入",
   "opencode_status": "连接状态",
+  "opencode_session": "当前项目会话",
+  "opencode_session_none": "无",
   "opencode_status_disabled": "未启用",
   "opencode_status_not_installed": "未安装运行时",
   "opencode_status_connecting": "连接中…",

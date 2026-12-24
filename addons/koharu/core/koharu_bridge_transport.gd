@@ -74,18 +74,6 @@ func close_clean(code: int, reason: String) -> void:
 		_peer.close(code, reason)
 
 
-func close_code() -> int:
-	if _peer == null:
-		return -1
-	return _peer.get_close_code()
-
-
-func close_reason() -> String:
-	if _peer == null:
-		return ""
-	return _peer.get_close_reason()
-
-
 ## 真实的收发缓冲配置（供测试核对 1 MiB 上限确实生效）。
 func inbound_buffer_bytes() -> int:
 	return _peer.inbound_buffer_size if _peer != null else MAX_MESSAGE_BYTES

@@ -29,6 +29,7 @@ var _reset_button: Button
 var _notes_label: Label
 var _opencode_check: CheckBox
 var _opencode_status: Label
+var _opencode_session: Label
 var _opencode_detail: Label
 var _opencode_timeout: SpinBox
 var _opencode_notice: Label
@@ -75,11 +76,13 @@ func set_notes_text(text: String) -> void:
 		_notes_label.text = text
 
 
-## 由插件填入本地运行时的连接状态与旁注（未启用 / 连接中 / 已连接 / 未就绪 / 未安装运行时等）；
-## 仅在运行时反复退出停手时显示「重启运行时」。
-func set_opencode_status(status_text: String, detail_text: String = "", show_restart: bool = false) -> void:
+## 由插件填入本地运行时的连接状态、当前项目会话与旁注（未启用 / 连接中 / 已连接 / 未就绪 /
+## 未安装运行时等）；`session_text` 留空显示「无」；仅在运行时反复退出停手时显示「重启运行时」。
+func set_opencode_status(status_text: String, detail_text: String = "", show_restart: bool = false, session_text: String = "") -> void:
 	if _opencode_status != null:
 		_opencode_status.text = status_text
+	if _opencode_session != null:
+		_opencode_session.text = session_text if not session_text.is_empty() else _settings.copy("opencode_session_none")
 	if _opencode_detail != null:
 		_opencode_detail.text = detail_text
 		_opencode_detail.visible = not detail_text.is_empty()
@@ -247,6 +250,17 @@ func _build_ui(editor_theme: Theme) -> void:
 	_opencode_status.text = _settings.copy("opencode_status_disabled")
 	status_row.add_child(_opencode_status)
 	column.add_child(status_row)
+
+	var session_row := HBoxContainer.new()
+	var session_caption := Label.new()
+	session_caption.text = _settings.copy("opencode_session")
+	session_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	session_row.add_child(session_caption)
+	_opencode_session = Label.new()
+	_opencode_session.name = "OpenCodeSession"
+	_opencode_session.text = _settings.copy("opencode_session_none")
+	session_row.add_child(_opencode_session)
+	column.add_child(session_row)
 
 	_opencode_detail = Label.new()
 	_opencode_detail.name = "OpenCodeDetail"

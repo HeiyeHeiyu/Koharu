@@ -293,8 +293,8 @@ func test_reset_defaults_restores_opencode_settings() -> void:
 
 func test_opencode_copy_keys_exist_without_exclamation_marks() -> void:
 	for key: String in [
-		"section_opencode", "opencode_enable", "opencode_status", "opencode_status_disabled",
-		"opencode_status_not_installed", "opencode_status_connecting", "opencode_status_connected",
+		"section_opencode", "opencode_enable", 		"opencode_status", "opencode_session", "opencode_session_none",
+		"opencode_status_disabled", "opencode_status_not_installed", "opencode_status_connecting", "opencode_status_connected",
 		"opencode_status_not_ready", "opencode_status_update_required", "opencode_status_restart_limited",
 		"opencode_timeout", "opencode_data_notice", "opencode_local_unverified", "opencode_path_fallback",
 		"restart_runtime",

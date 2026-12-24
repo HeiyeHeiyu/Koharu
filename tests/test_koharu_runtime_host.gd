@@ -175,7 +175,7 @@ func _create_runtime_file(path: String) -> void:
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	assert_not_null(file)
-	file.store_string("stub-binary")
+	file.store_buffer(PackedByteArray([0x4d, 0x5a, 0x2d, 0x73, 0x74, 0x75, 0x62, 0x2d, 0x62, 0x69, 0x6e, 0x61, 0x72, 0x79]))
 	file.close()
 
 
@@ -493,6 +493,70 @@ func test_hello_protocol_incompatible_event_marks_update_required_and_kills_proc
 	assert_eq(_host.process_pid(), 0)
 
 
+func test_nonexecutable_local_runtime_path_falls_back_to_managed_copy() -> void:
+	var bogus := _data_dir.path_join("custom").path_join("not-executable.exe")
+	DirAccess.make_dir_recursive_absolute(bogus.get_base_dir())
+	var file := FileAccess.open(bogus, FileAccess.WRITE)
+	assert_not_null(file)
+	file.store_string("not a binary")
+	file.close()
+	_create_runtime_file(_managed_path("0.1.0"))
+	assert_false(KoharuRuntimeHost.is_executable_file(bogus), "text file is rejected before spawning")
+	assert_true(KoharuRuntimeHost.is_executable_file(_managed_path("0.1.0")))
+	_settings.set_runtime_path(bogus)
+	_settings.set_opencode_enabled(true)
+	_host.sync_settings()
+	assert_eq(_spawner.spawn_calls.size(), 1)
+	assert_eq(str((_spawner.spawn_calls[0] as Dictionary)["path"]), _managed_path("0.1.0"), "falls back to managed copy")
+	assert_eq(_host.detail_id(), KoharuRuntimeHost.DETAIL_PATH_FALLBACK)
+
+
+func test_nonexecutable_managed_copy_is_not_installed_and_never_spawned() -> void:
+	var managed := _managed_path("0.1.0")
+	DirAccess.make_dir_recursive_absolute(managed.get_base_dir())
+	var file := FileAccess.open(managed, FileAccess.WRITE)
+	assert_not_null(file)
+	file.store_string("not a binary")
+	file.close()
+	_settings.set_opencode_enabled(true)
+	_host.sync_settings()
+	assert_eq(_host.status_id(), KoharuRuntimeHost.STATUS_NOT_INSTALLED)
+	assert_eq(_spawner.spawn_calls.size(), 0, "non-executable managed copy is not spawned")
+
+
+func test_install_while_enabled_is_picked_up_on_next_settings_sync() -> void:
+	_settings.set_opencode_enabled(true)
+	_host.sync_settings()
+	assert_eq(_host.status_id(), KoharuRuntimeHost.STATUS_NOT_INSTALLED)
+	assert_eq(_spawner.spawn_calls.size(), 0)
+	_create_runtime_file(_managed_path("0.1.0"))
+	_host.sync_settings()
+	assert_eq(_spawner.spawn_calls.size(), 1, "once the runtime appears, a settings sync starts it")
+	assert_eq(_host.status_id(), KoharuRuntimeHost.STATUS_CONNECTING)
+	assert_eq(_host.process_pid(), 100)
+
+
+func test_enable_during_stop_grace_kills_old_process_before_spawning_new() -> void:
+	_spawner.auto_exit_on_stdin = false
+	_enable_with_managed_runtime()
+	var old_handle := _drive_connect(5000)
+	_settings.set_opencode_enabled(false)
+	_host.sync_settings()
+	assert_eq(old_handle.killed, 0, "stop grace has not expired yet")
+	var old_pid := old_handle.pid()
+	_settings.set_opencode_enabled(true)
+	_host.sync_settings()
+	assert_eq(old_handle.killed, 1, "old process is hard-killed instead of leaking")
+	assert_eq(_spawner.spawn_calls.size(), 2)
+	var new_handle := _spawner.handles.back() as FakeHandle
+	assert_ne(new_handle.pid(), old_pid)
+	assert_eq(_host.status_id(), KoharuRuntimeHost.STATUS_CONNECTING)
+	assert_eq(_host.process_pid(), new_handle.pid())
+	_clock[0] += 500
+	_host.tick()
+	assert_eq(old_handle.killed, 1, "old handle is not touched again after the respawn")
+
+
 # ---------------------------------------------------------------- shutdown, session & lifecycle
 
 func test_session_from_result_is_exposed_and_reset_on_next_process() -> void:
@@ -567,7 +631,6 @@ func test_shutdown_blocking_waits_one_second_using_injected_sleep_then_kills() -
 	assert_eq(handle.killed, 1, "process that ignores the shutdown request is killed")
 	assert_eq(_sleep_calls, 50, "waited 50 x 20ms = 1 second")
 	assert_eq(_host.status_id(), KoharuRuntimeHost.STATUS_DISABLED)
-	assert_false(_host.is_enabled())
 	assert_eq(_host.process_pid(), 0)
 
 

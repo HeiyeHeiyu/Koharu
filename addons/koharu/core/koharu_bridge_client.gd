@@ -24,7 +24,7 @@ const CONNECT_TIMEOUT_MS := 1500
 const HELLO_TIMEOUT_MS := 5000
 const PING_INTERVAL_MS := 15000
 const PONG_TIMEOUT_MS := 10000
-const DEFAULT_REQUEST_TIMEOUT_MS := 60000
+const DEFAULT_REQUEST_TIMEOUT_MS := KoharuSettings.DEFAULT_REQUEST_TIMEOUT_MS
 const REQUEST_GUARD_SLACK_MS := 5000
 const BACKOFF_FIRST_MIN_MS := 250
 const BACKOFF_FIRST_MAX_MS := 500
@@ -127,6 +127,8 @@ func stop_graceful() -> void:
 		_transport.close_clean(SHUTDOWN_CLOSE_CODE, "plugin disabled")
 	elif _state == State.CONNECTING:
 		_transport.close_abort()
+	# 立刻 poll 一次，把 shutdown / 关闭帧推出去（WebSocketPeer 的发送队列靠 poll 驱动）。
+	_transport.poll()
 	_set_state(State.IDLE)
 	_inbox.clear()
 
@@ -183,17 +185,13 @@ func active_id() -> String:
 	return _active_id
 
 
-## 待消费的收件队列条数（真实状态查询，供队列语义测试）。
-func pending_incoming_count() -> int:
-	return _inbox.size()
-
-
 func current_session() -> Dictionary:
 	return _current_session.duplicate(true)
 
 
-## 发一条 `dispatch`：未就绪返回 `not_ready`，本地在飞返回 `busy`（不排队，不影响在飞请求）。
-## 成功返回 `{"ok": true, "id": ...}` 并开始 `timeout_ms + 5 秒` 守卫计时。
+## 发一条 `dispatch`（#52 的自动发问 / 「问问小春」调用）：未就绪返回 `not_ready`，本地在飞返回
+## `busy`（不排队，不影响在飞请求）。成功返回 `{"ok": true, "id": ...}` 并开始
+## `timeout_ms + 5 秒` 守卫计时。
 func dispatch(payload: Dictionary) -> Dictionary:
 	if not is_ready():
 		return {"ok": false, "reason": "not_ready"}
@@ -208,7 +206,8 @@ func dispatch(payload: Dictionary) -> Dictionary:
 	return {"ok": true, "id": id}
 
 
-## 取消当前在飞请求（`cancel` 无 id 无回执）；终态 `cancelled` 回来前请求仍在飞、仍占单飞。
+## 取消当前在飞请求（`cancel` 无 id 无回执；#52 的 Esc 取消调用）；终态 `cancelled` 回来前请求仍
+## 在飞、仍占单飞。
 func cancel(dispatch_id: String) -> bool:
 	if not is_ready() or dispatch_id.is_empty() or dispatch_id != _active_id:
 		return false
@@ -238,7 +237,7 @@ func _consume_inbox() -> void:
 		var entry := item as Dictionary
 		if not bool(entry.get("is_text", true)):
 			continue
-		var parsed: Variant = _parse_json(str(entry.get("text", "")))
+		var parsed: Variant = parse_json(str(entry.get("text", "")))
 		if parsed is Dictionary:
 			_handle_message(parsed as Dictionary)
 
@@ -583,8 +582,9 @@ static func _prerelease_suffix(text: String) -> String:
 	return "" if dash < 0 else trimmed.substr(dash + 1)
 
 
-## 宽容读用的 JSON 解析：失败返回 null 且不打印引擎错误（`JSON.parse_string` 失败会报 ERROR）。
-static func _parse_json(text: String) -> Variant:
+## 宽容读用的 JSON 解析（运行时 stdout 就绪行与入站消息共用）：失败返回 null 且不打印引擎错误
+## （`JSON.parse_string` 失败会报 ERROR，GUT 闸门会拦截）。
+static func parse_json(text: String) -> Variant:
 	var json := JSON.new()
 	if json.parse(text) != OK:
 		return null
