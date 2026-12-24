@@ -1,7 +1,7 @@
 extends GutTest
 
 ## 协议 schema 守卫：protocol/koharu.schema.json 必须可解析、所有本地 #/$defs 引用可解析、
-## v3 增补的定义在位（消息 / 载荷 / 回答 / 会话 / result.session）。纯文档断言，随 GUT 闸门跑。
+## v3 增补的定义在位（消息 / 载荷 / 回答 / 会话 / result.session）；找功能增补（find / finder）同。纯文档断言，随 GUT 闸门跑。
 
 const SCHEMA_PATH := "res://protocol/koharu.schema.json"
 
@@ -35,7 +35,8 @@ func test_schema_parses_and_has_expected_defs() -> void:
 			"anchor", "output", "record", "notes_file", "beat", "action",
 			"answer", "session", "result_payload", "answer_payload", "hint_payload", "error_payload",
 			"client_message", "server_message", "dispatch_payload",
-			"msg_hello", "msg_hello_ok", "msg_dispatch", "msg_cancel", "msg_ping", "msg_pong",
+			"finder_entry", "find_payload", "finder_explain", "finder_candidate", "finder_payload",
+			"msg_hello", "msg_hello_ok", "msg_dispatch", "msg_find", "msg_cancel", "msg_ping", "msg_pong",
 			"msg_shutdown", "msg_result", "msg_error", "msg_busy"]:
 		assert_true(_defs.has(name), "missing $defs/%s" % name)
 
@@ -53,7 +54,7 @@ func test_all_local_refs_resolve() -> void:
 func test_output_constrains_diagram_answer_and_hint_payloads() -> void:
 	var refs: Array[String] = []
 	_collect_refs(_defs["output"]["allOf"], refs)
-	for expected: String in ["#/$defs/diagram_payload", "#/$defs/answer_payload", "#/$defs/hint_payload"]:
+	for expected: String in ["#/$defs/diagram_payload", "#/$defs/answer_payload", "#/$defs/hint_payload", "#/$defs/finder_payload"]:
 		assert_true(refs.has(expected), "output allOf missing %s" % expected)
 
 
@@ -71,7 +72,7 @@ func test_messages_are_grouped_into_client_and_server_unions() -> void:
 	for item: Dictionary in _defs["client_message"]["oneOf"]:
 		var message: Dictionary = _defs[str(item["$ref"]).trim_prefix("#/$defs/")]
 		client_types.append(str(message["properties"]["type"]["const"]))
-	assert_eq(client_types, ["hello", "dispatch", "cancel", "ping", "shutdown"])
+	assert_eq(client_types, ["hello", "dispatch", "find", "cancel", "ping", "shutdown"])
 	var server_types: Array[String] = []
 	for item: Dictionary in _defs["server_message"]["oneOf"]:
 		var message: Dictionary = _defs[str(item["$ref"]).trim_prefix("#/$defs/")]

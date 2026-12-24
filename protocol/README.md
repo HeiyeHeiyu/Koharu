@@ -7,7 +7,8 @@
   - 输出与动作：`beat`、`diagram_payload`、`output`、`action`、`answer_payload`、`hint_payload`
   - 本地存档：`record`、`notes_file`、`answer`、`session`
   - v3 插件与运行时消息：`client_message`、`server_message`、`msg_hello`、`msg_hello_ok`、`msg_dispatch`、`msg_cancel`、`msg_ping`、`msg_pong`、`msg_shutdown`、`msg_result`、`msg_error`、`msg_busy`、`dispatch_payload`、`question_payload`、`dispatch_context`、`code_excerpt`、`dispatch_options`、`result_payload`、`error_payload`
-- 决策依据：`docs/adr/0001`–`0011`；wayfinder 决议 #12 / #14 / #15 / #17 / #18 / #19 / #20 / #32–#45；v1 spec #1、v2 spec #21；设计见 `docs/design/06-runtime-agent-and-work-mode.md`、`07-knowledge-and-privacy.md`。
+  - 找功能增补：`msg_find`、`find_payload`、`finder_entry`、`find_options`、`finder_explain`、`finder_candidate`、`finder_payload`
+- 决策依据：`docs/adr/0001`–`0012`；wayfinder 决议 #12 / #14 / #15 / #17 / #18 / #19 / #20 / #32–#45；v1 spec #1、v2 spec #21；设计见 `docs/design/06-runtime-agent-and-work-mode.md`、`07-knowledge-and-privacy.md`。
 
 ## 版本与谁用哪些
 
@@ -16,6 +17,7 @@
 | **v1** 报错时的角落同学 | `anchor`（只填 `editor` + `error`）、`output`（`kind: "diagram"`，`payload.theme` ∈ `note` / `comic` / `contrast`，`beats` 4 拍）、旧版 `notes.json` 记录 | 规则/模板生成，不经过运行时；`anchor_ref` 是本次图示所引用的锚点标识 |
 | **v2** 学习模式补全 | `anchor` 的可选对象（`scene` / `scene_node` / `resource` / `property` / `script` / `region` / `recent_actions` / `confidence` / `captured_at`）、`record`、`notes_file` | 缺省字段不写；`confidence` = `exact` / `mixed` / `approximate`；草稿里的 `control_path` 并入 `region.control_path` |
 | **v3** 本地运行时 + opencode | `client_message` / `server_message` 与 `msg_*` / 载荷、`output` 的 `kind: explain / steps / hint`、`record.answer`、`record.session`、`action`（`undoable_actions` 仅工作模式保留位） | 仅用户主动触发；学习模式只读；`notes_file.version` 仍 2；桥协议 `bridge: 1` 见下 |
+| **找功能（finder，v3 之后可选能力）** | `msg_find`、`finder_entry`、`finder_explain`、`finder_candidate`、`finder_payload`、`output.kind = "finder"` | `protocol: 1` 可选增补，不升协议号；目录数据不在 schema；不写 `notes.json`；见下「找功能」 |
 
 ## 要点
 
@@ -37,6 +39,7 @@
 | 插件到运行时 | `hello` | 必带 | `{token, runtime, protocol}` |
 | 运行时到插件 | `hello_ok` | 必带（回传） | `{runtime, protocol}` |
 | 插件到运行时 | `dispatch` | 必带 | `#/$defs/dispatch_payload` |
+| 插件到运行时 | `find` | 必带 | `#/$defs/find_payload` |
 | 插件到运行时 | `cancel` | 无（无回执） | `{target}` |
 | 插件到运行时 | `shutdown` | 无（无回执） | `{}` |
 | 插件到运行时 | `ping` | 必带 | `{}` |
@@ -95,6 +98,14 @@
 - `record.session`（`#/$defs/session`）：仅 `question` 记录可选，`{id, message_id?}`；来源是 `result.payload.session`，点「✎ 记下这个」时与 `answer` 一起写入，未记下不写。
 - `memory_anchor` 记录带 `answer` 或 `session` 视为不合法（schema 的 else 约束）。
 - 「已解答」是派生状态（记录带合法 `answer`），不加布尔字段；重问后点「记下这个」整对象覆盖旧 `answer`；未点记下不写盘。`notes_file.version` 保持 2（向后兼容，不升 3 不迁移）。
+
+## 找功能（finder，`protocol: 1` 可选能力）
+
+- **新消息 `find`**（插件到运行时）：`{"id", "type": "find", "payload": {"query", "entries", "options"?}}`；`id` 必带、响应原样回传；`entries` 是 `#/$defs/finder_entry` 数组（≥ 1 条，全量 37 条目录 grounding，字段按预算裁剪、绝不丢条目，不含 `actions` / 内部类名 / `sources` / `verification`）；`options.timeout_ms` 可选（缺省 `request_timeout_ms` / 60000）。
+- **响应复用**：`result` / `error` / `busy` 与错误码不变；`cancel` 可用 `find` 的 `id` 作 `target`；每个 `find` 的 `id` 恰好收到三者之一；与 `dispatch` 共用每连接单飞槽，在飞时新 `find` / `dispatch` 立即回 `busy{active_id}`。
+- **输出 `kind: "finder"`**：`result.payload.output.payload = {"candidates": [...]}`（最多 5 条，可为空数组）；候选 `{source: "catalog" | "model", id?, name_zh, name_en, reason, explain: {what, when, entry, how, cautions}, uncertain?}`；`catalog` 候选必带 `id` 且须存在于请求 `entries`（无效则丢弃该候选），`model` 候选不得带 `id`；`finder` 输出不带 `anchor_ref`（`anchor_ref` 仍对 `diagram / explain / steps / hint` 必填）。
+- **预算与隐私**：插件发前按 `ceil(UTF-8 字节 / 3) ≤ 4500` 裁剪 `entries`（顺序 `aliases → notes → how_to 截到首句 → purpose`，绝不丢条目）；`query` 永不截断；只发描述与目录 grounding，不发项目代码 / 锚点 / `notes.json` / 绝对路径；日志只记候选数、来源计数、错误码、耗时。
+- **兜底**：`find` 不可用 / 失败 / 超时 / `busy` 或未启用 opencode 时，插件自动退回本地目录匹配 + 本地文案基础版，不重试、不报错。
 
 ## 宽容读与变更规则
 

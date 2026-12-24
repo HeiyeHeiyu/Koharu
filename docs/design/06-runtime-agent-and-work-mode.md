@@ -55,7 +55,8 @@
 | `kind` 的 `hint` / `steps` / `explain` 与 `undoable_actions` 列为 reserved，不进 v1 输出 | 已定 | spec #1；#17 决议：v3 启用 `result.output.kind` 的 `explain` / `steps` / `hint` 与 `undoable_actions`（`progress` 流式事件暂不做）；`undoable_actions` 首版形态见 #19 决议（§5） |
 | 记忆字段 v1：`id`、`anchor`（快照）、`theme`、`beats`、`created_at`、项目上下文 | 已定 | spec #1 / 票 #7 |
 | 原始草稿锚点字段（`editor`、`control_path`、`scene_node`、`resource`、`property`、`error`、`recent_actions`）与输出字段（`kind`、`anchor_ref`、`payload`、`undoable_actions`） | 已定 | 字段名被 spec #1 沿用；v2 的锚点扩充与 `control_path` 的取代见 §4 |
-| README 不变量（不移动光标、不改选中、不弹模态、不阻塞输入、AI 写入经 UndoRedo、默认静默出场预算） | 已定 | 票 #9（写进 README）；GLOSSARY「可忽略的在场」「出场预算」；ADR 0002 |
+| README 不变量（不移动光标、不改选中、不弹模态、不阻塞输入、AI 写入经 UndoRedo、默认静默出场预算） | 已定 | 票 #9（写进 README）；GLOSSARY「可忽略的在场」「出场预算」；ADR 0002；找功能带路为单次授权例外（ADR 0012，仅触发 + 选定候选那一次、仅本地目录 recipe） |
+| 找功能（v3 之后的方向）：找功能只做找、带路与讲解，不替用户执行功能本身；模型不生成导航步骤、不直接碰界面，带路只走本地目录白名单 recipe；学习模式只读闸不放宽 | 已定 | ADR 0012；GLOSSARY「找功能」「带路」「未收录（只指路）」；wayfinder 地图 #61 决议（#64–#71）；规格「Koharu 找功能规格」 |
 
 ## 4. 选区桥与锚点协议扩充（v2 已定口径：#12 / #14）
 

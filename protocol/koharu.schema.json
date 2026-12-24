@@ -195,15 +195,23 @@
       "title": "Runtime output",
       "description": "运行时归一化后的受约束 JSON。v1 只用 kind=diagram；v3 学习模式启用 explain / steps / hint（payload 形状由 allOf 约束），undoable_actions 仅工作模式保留位，v3 学习模式永不返回。",
       "type": "object",
-      "required": ["kind", "anchor_ref", "payload"],
+      "required": ["kind", "payload"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "type": "string", "enum": ["diagram", "explain", "steps", "hint"] },
-        "anchor_ref": { "type": "string", "description": "指回本次请求锚点的引用；v3 由 runtime 原样回填 dispatch.anchor_ref。" },
+        "kind": { "type": "string", "enum": ["diagram", "explain", "steps", "hint", "finder"] },
+        "anchor_ref": { "type": "string", "description": "指回本次请求锚点的引用；v3 由 runtime 原样回填 dispatch.anchor_ref；finder 输出不带。" },
         "payload": { "type": "object" },
         "undoable_actions": { "type": "array", "items": { "$ref": "#/$defs/action" } }
       },
       "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["diagram", "explain", "steps", "hint"] } }, "required": ["kind"] },
+          "then": { "required": ["anchor_ref"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "finder" } }, "required": ["kind"] },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/finder_payload" } } }
+        },
         {
           "if": { "properties": { "kind": { "const": "diagram" } }, "required": ["kind"] },
           "then": { "properties": { "payload": { "$ref": "#/$defs/diagram_payload" } } }
@@ -360,6 +368,113 @@
         "session": { "$ref": "#/$defs/session", "description": "本次回答实际落到的 opencode 会话引用（来自桥 answer）；无会话时省略。插件据此写 record.session 与展示当前项目会话。" }
       }
     },
+    "finder_entry": {
+      "title": "Finder catalog grounding entry",
+      "type": "object",
+      "required": ["id", "category", "name_zh", "name_en", "navigation", "purpose", "how_to"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "category": { "type": "string", "enum": ["menu", "main_screen", "panel", "editor_settings", "project_settings", "context"] },
+        "name_zh": { "type": "string" },
+        "name_en": { "type": "string" },
+        "navigation": { "type": "string", "enum": ["bring", "guide_only"] },
+        "guide_reason": { "type": "string", "enum": ["execute", "context", "unsupported"] },
+        "purpose": { "type": "string" },
+        "how_to": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "type": "string" } },
+        "notes": { "type": "string" },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "entry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "menu_path": { "type": "array", "items": { "type": "string" } },
+            "panel_name": { "type": "string" },
+            "settings_group": { "type": "string" },
+            "shortcut_text": { "type": "string" }
+          }
+        },
+        "shortcuts": {
+          "type": "object",
+          "required": ["default"],
+          "additionalProperties": false,
+          "properties": {
+            "default": { "type": "string" },
+            "macos": { "type": "string" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "navigation": { "const": "guide_only" } }, "required": ["navigation"] },
+          "then": { "required": ["guide_reason"] },
+          "else": { "not": { "required": ["guide_reason"] } }
+        }
+      ]
+    },
+    "find_options": {
+      "title": "Find options",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": { "type": "integer", "minimum": 1, "description": "Runner timeout; default request_timeout_ms (60000)." }
+      }
+    },
+    "find_payload": {
+      "title": "Find payload",
+      "type": "object",
+      "required": ["query", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "query": { "type": "string", "description": "User description, never truncated." },
+        "entries": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/finder_entry" }, "description": "Full catalog grounding; fields may be trimmed by budget, entries never dropped." },
+        "options": { "$ref": "#/$defs/find_options" }
+      }
+    },
+    "finder_explain": {
+      "title": "Finder explanation blocks (five sections)",
+      "type": "object",
+      "required": ["what", "when", "entry", "how", "cautions"],
+      "additionalProperties": false,
+      "properties": {
+        "what": { "type": "string" },
+        "when": { "type": "string" },
+        "entry": { "type": "string" },
+        "how": { "type": "string" },
+        "cautions": { "type": "string" }
+      }
+    },
+    "finder_candidate": {
+      "title": "Finder candidate",
+      "type": "object",
+      "required": ["source", "name_zh", "name_en", "reason", "explain"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "enum": ["catalog", "model"] },
+        "id": { "type": "string", "description": "Only for catalog candidates; must exist in the request entries, otherwise the candidate is dropped." },
+        "name_zh": { "type": "string" },
+        "name_en": { "type": "string" },
+        "reason": { "type": "string" },
+        "explain": { "$ref": "#/$defs/finder_explain" },
+        "uncertain": { "type": "boolean" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "source": { "const": "catalog" } }, "required": ["source"] },
+          "then": { "required": ["id"] },
+          "else": { "not": { "required": ["id"] } }
+        }
+      ]
+    },
+    "finder_payload": {
+      "title": "Finder payload (output.kind = finder)",
+      "type": "object",
+      "required": ["candidates"],
+      "additionalProperties": false,
+      "properties": {
+        "candidates": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/finder_candidate" } }
+      }
+    },
     "error_payload": {
       "title": "Error payload",
       "type": "object",
@@ -418,6 +533,17 @@
         "id": { "type": "string" },
         "type": { "const": "dispatch" },
         "payload": { "$ref": "#/$defs/dispatch_payload" }
+      }
+    },
+    "msg_find": {
+      "title": "Client message: find (protocol 1 optional capability)",
+      "type": "object",
+      "required": ["id", "type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "find" },
+        "payload": { "$ref": "#/$defs/find_payload" }
       }
     },
     "msg_cancel": {
@@ -507,10 +633,11 @@
     },
     "client_message": {
       "title": "Client to runtime message (protocol 1)",
-      "description": "Godot 插件发给运行时的消息；hello / dispatch / ping 必带 id，cancel / shutdown 无 id 无回执。",
+      "description": "Godot 插件发给运行时的消息；hello / dispatch / find / ping 必带 id，cancel / shutdown 无 id 无回执。",
       "oneOf": [
         { "$ref": "#/$defs/msg_hello" },
         { "$ref": "#/$defs/msg_dispatch" },
+        { "$ref": "#/$defs/msg_find" },
         { "$ref": "#/$defs/msg_cancel" },
         { "$ref": "#/$defs/msg_ping" },
         { "$ref": "#/$defs/msg_shutdown" }
