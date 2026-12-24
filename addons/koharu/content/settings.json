@@ -19,5 +19,20 @@
   "shortcut_disabled": "已停用",
   "reset_all": "全部恢复默认",
   "reset_done": "已恢复默认设置",
-  "notes_format": "记忆存档：已记下 {count} 条 · {path}"
+  "notes_format": "记忆存档：已记下 {count} 条 · {path}",
+  "section_opencode": "opencode 接入",
+  "opencode_enable": "启用 opencode 接入",
+  "opencode_status": "连接状态",
+  "opencode_status_disabled": "未启用",
+  "opencode_status_not_installed": "未安装运行时",
+  "opencode_status_connecting": "连接中…",
+  "opencode_status_connected": "已连接",
+  "opencode_status_not_ready": "未就绪",
+  "opencode_status_update_required": "运行时需要更新",
+  "opencode_status_restart_limited": "运行时反复退出",
+  "opencode_timeout": "回答超时（秒）",
+  "opencode_data_notice": "每次提问会发送：问句、锚点位置、附近最多 7 行代码、最近不超过 5 条动作名，发给你本机已登录的 opencode 桌面端。不发截图、场景树、整份脚本或其它记录。",
+  "opencode_local_unverified": "运行时来源：本地来源 · 未校验",
+  "opencode_path_fallback": "自定义路径无效，已回退托管副本",
+  "restart_runtime": "重启运行时"
 }

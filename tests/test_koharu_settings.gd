@@ -255,3 +255,52 @@ func test_copy_and_notes_summary_come_from_content_data() -> void:
 		var text := _settings.copy(key)
 		assert_ne(text, "", "settings copy exists for %s" % key)
 		assert_false(text.contains("！"), "settings copy never uses exclamation marks")
+
+
+func test_opencode_settings_default_to_off_default_path_and_sixty_seconds() -> void:
+	assert_false(_settings.is_opencode_enabled(), "opencode 接入 is off by default")
+	assert_eq(_settings.runtime_path(), "", "empty runtime_path means managed copy")
+	assert_eq(_settings.request_timeout_ms(), 60000)
+
+
+func test_opencode_settings_persist_and_sanitize_timeout() -> void:
+	_settings.set_opencode_enabled(true)
+	_settings.set_runtime_path("  D:/tools/koharu-runtime.exe  ")
+	_settings.set_request_timeout_ms(90000)
+	var reloaded := KoharuSettings.new(_data_dir)
+	assert_true(reloaded.is_opencode_enabled())
+	assert_eq(reloaded.runtime_path(), "D:/tools/koharu-runtime.exe", "paths are trimmed when stored")
+	assert_eq(reloaded.request_timeout_ms(), 90000)
+	reloaded.set_request_timeout_ms(1)
+	assert_eq(reloaded.request_timeout_ms(), KoharuSettings.REQUEST_TIMEOUT_MIN_MS, "too small timeouts clamp to the minimum")
+	reloaded.set_request_timeout_ms(99999999)
+	assert_eq(reloaded.request_timeout_ms(), KoharuSettings.REQUEST_TIMEOUT_MAX_MS, "too large timeouts clamp to the maximum")
+	assert_eq(KoharuSettings._sanitize_request_timeout_ms("not a number"), 60000)
+	assert_eq(KoharuSettings._sanitize_request_timeout_ms(NAN), 60000)
+	assert_eq(KoharuSettings._sanitize_request_timeout_ms(45000.4), 45000)
+	assert_eq(KoharuSettings.new(_data_dir).request_timeout_ms(), KoharuSettings.REQUEST_TIMEOUT_MAX_MS, "clamped value persisted")
+
+
+func test_reset_defaults_restores_opencode_settings() -> void:
+	_settings.set_opencode_enabled(true)
+	_settings.set_runtime_path("D:/tools/koharu-runtime.exe")
+	_settings.set_request_timeout_ms(15000)
+	_settings.reset_defaults()
+	assert_false(_settings.is_opencode_enabled())
+	assert_eq(_settings.runtime_path(), "")
+	assert_eq(_settings.request_timeout_ms(), 60000)
+
+
+func test_opencode_copy_keys_exist_without_exclamation_marks() -> void:
+	for key: String in [
+		"section_opencode", "opencode_enable", "opencode_status", "opencode_status_disabled",
+		"opencode_status_not_installed", "opencode_status_connecting", "opencode_status_connected",
+		"opencode_status_not_ready", "opencode_status_update_required", "opencode_status_restart_limited",
+		"opencode_timeout", "opencode_data_notice", "opencode_local_unverified", "opencode_path_fallback",
+		"restart_runtime",
+	]:
+		var text := _settings.copy(key)
+		assert_ne(text, "", "opencode copy exists for %s" % key)
+		assert_false(text.contains("！"), "opencode copy for %s never uses exclamation marks" % key)
+	assert_string_contains(_settings.copy("opencode_data_notice"), "7 行代码")
+	assert_false(_settings.copy("opencode_data_notice").contains("端口"))

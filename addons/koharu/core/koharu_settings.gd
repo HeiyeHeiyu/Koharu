@@ -6,7 +6,8 @@ extends RefCounted
 ##
 ## 存储在本机用户数据目录的 `koharu/settings.cfg`（与 `notes.json` 同目录、不进项目仓库）：
 ## 显示/隐藏小春、图示主题序号、浮层大小档位序号、出场冷却秒数、快捷键绑定（动作 → 按键字典；
-## 显式空字典表示已清除停用，缺省用默认键位）。首次启动时从旧版 `EditorSettings` 的
+## 显式空字典表示已清除停用，缺省用默认键位）、v3 opencode 接入开关 / 本地运行时路径 / 回答超时毫秒。
+## 首次启动时从旧版 `EditorSettings` 的
 ## `koharu/*` 键与快捷键注册迁移一次，并把旧条目从编辑器设置里清掉（编辑器设置不再显示 koharu 条目）。
 ## 文案（设置窗口标题、分区名、反馈语、存档摘要模板）来自内容数据 `content/settings.json`。
 
@@ -21,8 +22,16 @@ const KEY_COOLDOWN := "cooldown_seconds"
 const KEY_OVERLAY_SIZE := "overlay_size"
 const KEY_SHORTCUTS := "shortcuts"
 const KEY_MIGRATED := "migrated_from_editor_settings"
+const KEY_OPENCODE_ENABLED := "opencode_enabled"
+const KEY_RUNTIME_PATH := "runtime_path"
+const KEY_REQUEST_TIMEOUT_MS := "request_timeout_ms"
 
 const DEFAULT_VISIBLE := true
+const DEFAULT_OPENCODE_ENABLED := false
+const DEFAULT_RUNTIME_PATH := ""
+const DEFAULT_REQUEST_TIMEOUT_MS := 60000
+const REQUEST_TIMEOUT_MIN_MS := 1000
+const REQUEST_TIMEOUT_MAX_MS := 600000
 const DEFAULT_COOLDOWN_SECONDS := KoharuPresenceBudget.DEFAULT_COOLDOWN_SECONDS
 const COOLDOWN_MIN := 0.0
 const COOLDOWN_MAX := 600.0
@@ -142,6 +151,49 @@ static func overlay_scale(editor_scale: float, tier: String) -> float:
 	return safe * float(OVERLAY_SIZE_MULTIPLIERS.get(tier, 1.0))
 
 
+# ---------------------------------------------------------------- opencode 接入
+
+## v3 接入总开关（默认否）：启用后编辑器就绪时拉起本机运行时，停用只停进程不删文件。
+func is_opencode_enabled() -> bool:
+	var value: Variant = _config.get_value(SECTION, KEY_OPENCODE_ENABLED, DEFAULT_OPENCODE_ENABLED)
+	return bool(value) if value is bool else DEFAULT_OPENCODE_ENABLED
+
+
+func set_opencode_enabled(enabled: bool) -> void:
+	_config.set_value(SECTION, KEY_OPENCODE_ENABLED, enabled)
+	_save()
+
+
+## 可选的本地运行时可执行文件路径；留空表示使用用户数据目录下的托管副本（#55 负责安装）。
+func runtime_path() -> String:
+	var value: Variant = _config.get_value(SECTION, KEY_RUNTIME_PATH, DEFAULT_RUNTIME_PATH)
+	return value.strip_edges() if value is String else DEFAULT_RUNTIME_PATH
+
+
+func set_runtime_path(path: String) -> void:
+	_config.set_value(SECTION, KEY_RUNTIME_PATH, path.strip_edges())
+	_save()
+
+
+## 回答超时（毫秒）：合法范围 1000–600000；非法 / 非数值回退默认 60000，超界夹到范围端点。
+static func _sanitize_request_timeout_ms(value: Variant) -> int:
+	if not (value is int or value is float):
+		return DEFAULT_REQUEST_TIMEOUT_MS
+	var milliseconds := float(value)
+	if not is_finite(milliseconds):
+		return DEFAULT_REQUEST_TIMEOUT_MS
+	return clampi(int(milliseconds), REQUEST_TIMEOUT_MIN_MS, REQUEST_TIMEOUT_MAX_MS)
+
+
+func request_timeout_ms() -> int:
+	return _sanitize_request_timeout_ms(_config.get_value(SECTION, KEY_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS))
+
+
+func set_request_timeout_ms(milliseconds: int) -> void:
+	_config.set_value(SECTION, KEY_REQUEST_TIMEOUT_MS, _sanitize_request_timeout_ms(milliseconds))
+	_save()
+
+
 # ---------------------------------------------------------------- shortcuts
 
 ## 某个动作当前的绑定：未存过 → 默认键位；显式存 {} → 已清除 / 停用；否则为保存的绑定字典。
@@ -218,6 +270,10 @@ func reset_defaults() -> void:
 	if _config.has_section_key(SECTION, KEY_OVERLAY_SIZE):
 		_config.erase_section_key(SECTION, KEY_OVERLAY_SIZE)
 	_config.set_value(SECTION, KEY_SHORTCUTS, {})
+	_config.set_value(SECTION, KEY_OPENCODE_ENABLED, DEFAULT_OPENCODE_ENABLED)
+	if _config.has_section_key(SECTION, KEY_RUNTIME_PATH):
+		_config.erase_section_key(SECTION, KEY_RUNTIME_PATH)
+	_config.set_value(SECTION, KEY_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS)
 	_save()
 
 

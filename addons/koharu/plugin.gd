@@ -68,6 +68,8 @@ var _notebook_highlight: KoharuAnchorHighlight
 var _notebook_request_id: int = 0
 var _replay_diagram: KoharuDiagramView
 var _replay_anchor_rect: Rect2 = Rect2()
+var _runtime_host: KoharuRuntimeHost
+var _runtime_status_key: String = ""
 
 
 func _enter_tree() -> void:
@@ -90,6 +92,8 @@ func _enter_tree() -> void:
 	add_tool_menu_item(_config.copy("menu_item"), _open_settings_panel)
 	if not _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.connect(_on_settings_changed)
+	_runtime_host = KoharuRuntimeHost.new(_config, _editor_data_dir(), ProjectSettings.globalize_path("res://"))
+	_runtime_host.sync_settings()
 
 
 func _exit_tree() -> void:
@@ -99,6 +103,10 @@ func _exit_tree() -> void:
 	if _settings != null and _settings.settings_changed.is_connected(_on_settings_changed):
 		_settings.settings_changed.disconnect(_on_settings_changed)
 	_free_settings_panel()
+	if _runtime_host != null:
+		_runtime_host.shutdown_blocking()
+		_runtime_host = null
+	_runtime_status_key = ""
 	_close_question_mode()
 	_unmount_question_toast()
 	_close_notebook()
@@ -224,6 +232,9 @@ func _stop_error_capture() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _runtime_host != null:
+		_runtime_host.tick()
+		_refresh_runtime_status()
 	if _bridge == null or _responder == null:
 		return
 	var events := _bridge.drain()
@@ -1154,9 +1165,42 @@ func _on_settings_changed() -> void:
 	_apply_settings_live(theme)
 
 
-## 小春设置窗口改了设置：即时应用（主题未变，不重新派生编辑器主题）。
+## 小春设置窗口改了设置：即时应用（主题未变，不重新派生编辑器主题）；opencode 接入开关同步托管。
 func _on_panel_changed() -> void:
 	_apply_settings_live(null)
+	if _runtime_host != null:
+		_runtime_host.sync_settings()
+	_refresh_runtime_status(true)
+
+
+func _on_restart_runtime_requested() -> void:
+	if _runtime_host != null:
+		_runtime_host.request_restart()
+	_refresh_runtime_status(true)
+
+
+## 运行时状态变化时只刷新打开着的小春设置窗口；未打开时不触碰任何界面。
+func _refresh_runtime_status(force: bool = false) -> void:
+	if _runtime_host == null:
+		return
+	var key := _runtime_host.status_id() + "|" + _runtime_host.detail_id()
+	if not force and key == _runtime_status_key:
+		return
+	_runtime_status_key = key
+	_apply_opencode_status_to_panel()
+
+
+func _apply_opencode_status_to_panel() -> void:
+	if _settings_panel == null or not is_instance_valid(_settings_panel) or _config == null or _runtime_host == null:
+		return
+	var status_id := _runtime_host.status_id()
+	var detail_id := _runtime_host.detail_id()
+	var detail_text := "" if detail_id.is_empty() else _config.copy("opencode_" + detail_id)
+	_settings_panel.set_opencode_status(
+		_config.copy("opencode_status_" + status_id),
+		detail_text,
+		status_id == KoharuRuntimeHost.STATUS_RESTART_LIMITED
+	)
 
 
 ## 把当前设置应用到出场预算、角落与图示；`theme` 为 [KoharuTheme] 时同时刷新配色。
@@ -1239,7 +1283,9 @@ func _open_settings_panel() -> void:
 		base_control.add_child(_settings_panel)
 		_settings_panel.setup(_config, _diagram_builder, _settings, EditorInterface.get_editor_theme())
 		_settings_panel.changed.connect(_on_panel_changed)
+		_settings_panel.restart_runtime_requested.connect(_on_restart_runtime_requested)
 		_settings_panel.close_requested.connect(_settings_panel.hide)
+	_apply_opencode_status_to_panel()
 	_settings_panel.set_notes_text(_notes_summary())
 	_settings_panel.refresh()
 	_settings_panel.popup_centered(KoharuSettingsPanel.PANEL_SIZE)

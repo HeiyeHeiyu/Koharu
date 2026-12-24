@@ -191,3 +191,94 @@ func test_recording_escape_cancels_and_leaves_no_recording_state() -> void:
 	_panel.handle_record_key(_key(KEY_ESCAPE))
 	assert_false(_panel.is_recording())
 	assert_eq(_button("next").text, "Space")
+
+
+func _opencode_check() -> CheckBox:
+	return _panel.find_child("OpenCodeCheck", true, false) as CheckBox
+
+
+func _opencode_status() -> Label:
+	return _panel.find_child("OpenCodeStatus", true, false) as Label
+
+
+func _opencode_detail() -> Label:
+	return _panel.find_child("OpenCodeDetail", true, false) as Label
+
+
+func _opencode_timeout() -> SpinBox:
+	return _panel.find_child("OpenCodeTimeoutSpin", true, false) as SpinBox
+
+
+func _opencode_notice() -> Label:
+	return _panel.find_child("OpenCodeNotice", true, false) as Label
+
+
+func _restart_button() -> Button:
+	return _panel.find_child("RestartRuntimeButton", true, false) as Button
+
+
+func test_opencode_section_shows_switch_status_timeout_and_data_notice_without_port_field() -> void:
+	assert_not_null(_opencode_check())
+	assert_false(_opencode_check().button_pressed, "opencode 接入 is off by default")
+	assert_eq(_opencode_check().text, "启用 opencode 接入")
+	assert_eq(_opencode_status().text, "未启用")
+	assert_almost_eq(_opencode_timeout().value, 60.0, 0.001)
+	assert_almost_eq(_opencode_timeout().min_value, 1.0, 0.001)
+	assert_almost_eq(_opencode_timeout().max_value, 600.0, 0.001)
+	assert_false(_opencode_timeout().allow_greater)
+	assert_true(_opencode_notice().text.contains("7 行代码"))
+	assert_true(_opencode_notice().text.contains("opencode 桌面端"))
+	assert_false(_opencode_notice().visible == false and _opencode_notice().text == "", "data notice is present")
+	assert_false(_restart_button().visible, "restart button stays hidden until the runtime is limited")
+	assert_eq(_restart_button().text, "重启运行时")
+	assert_false(_opencode_detail().visible)
+	# 接入区块里不出现端口配置项或端口文案。
+	for label: Node in _panel.find_children("*", "Label", true, false):
+		assert_false((label as Label).text.contains("端口"), "opencode section must not mention ports")
+	for control: Node in _panel.find_children("*", "SpinBox", true, false):
+		assert_false((control as SpinBox).name.to_lower().contains("port"), "opencode section must not expose a port spin box")
+
+
+func test_opencode_controls_write_settings_and_emit_changed() -> void:
+	watch_signals(_panel)
+	_opencode_check().button_pressed = true
+	assert_true(_settings.is_opencode_enabled(), "switch writes through")
+	assert_signal_emit_count(_panel, "changed", 1)
+	_opencode_timeout().value = 30.0
+	assert_eq(_settings.request_timeout_ms(), 30000)
+	assert_signal_emit_count(_panel, "changed", 2)
+	_panel.refresh()
+	assert_true(_opencode_check().button_pressed)
+	assert_almost_eq(_opencode_timeout().value, 30.0, 0.001)
+
+
+func test_opencode_status_and_restart_signal_are_driven_by_plugin() -> void:
+	watch_signals(_panel)
+	_panel.set_opencode_status("连接中…", "", false)
+	assert_eq(_opencode_status().text, "连接中…")
+	assert_false(_opencode_detail().visible)
+	assert_false(_restart_button().visible)
+	_panel.set_opencode_status("运行时反复退出", "运行时来源：本地来源 · 未校验", true)
+	assert_eq(_opencode_status().text, "运行时反复退出")
+	assert_true(_opencode_detail().visible)
+	assert_eq(_opencode_detail().text, "运行时来源：本地来源 · 未校验")
+	assert_true(_restart_button().visible)
+	_restart_button().pressed.emit()
+	assert_signal_emit_count(_panel, "restart_runtime_requested", 1)
+	_panel.set_opencode_status("已连接", "", false)
+	assert_eq(_opencode_status().text, "已连接")
+	assert_false(_opencode_detail().visible)
+	assert_false(_restart_button().visible)
+
+
+func test_reset_defaults_restores_opencode_switch_and_timeout() -> void:
+	_settings.set_opencode_enabled(true)
+	_settings.set_request_timeout_ms(15000)
+	_panel.refresh()
+	assert_true(_opencode_check().button_pressed)
+	assert_almost_eq(_opencode_timeout().value, 15.0, 0.001)
+	(_panel.find_child("ResetButton", true, false) as Button).pressed.emit()
+	assert_false(_settings.is_opencode_enabled())
+	assert_eq(_settings.request_timeout_ms(), 60000)
+	assert_false(_opencode_check().button_pressed)
+	assert_almost_eq(_opencode_timeout().value, 60.0, 0.001)

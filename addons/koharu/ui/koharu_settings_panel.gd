@@ -8,6 +8,7 @@ extends Window
 ## 任何设置变化后发 [signal changed]，由插件即时应用到角落、图示与出场预算。
 
 signal changed
+signal restart_runtime_requested
 
 const PANEL_SIZE := Vector2i(560, 640)
 
@@ -26,6 +27,12 @@ var _shortcut_buttons: Dictionary = {}
 var _feedback: Label
 var _reset_button: Button
 var _notes_label: Label
+var _opencode_check: CheckBox
+var _opencode_status: Label
+var _opencode_detail: Label
+var _opencode_timeout: SpinBox
+var _opencode_notice: Label
+var _restart_button: Button
 
 
 func _init() -> void:
@@ -56,6 +63,8 @@ func refresh() -> void:
 	_theme_option.select(_settings.diagram_theme_index(_theme_ids))
 	_overlay_option.select(_settings.overlay_size_index())
 	_cooldown_spin.value = _settings.cooldown_seconds()
+	_opencode_check.button_pressed = _settings.is_opencode_enabled()
+	_opencode_timeout.value = float(_settings.request_timeout_ms()) / 1000.0
 	for action: String in KoharuDiagramKeys.ACTIONS:
 		_update_shortcut_button(action)
 	_refreshing = false
@@ -64,6 +73,18 @@ func refresh() -> void:
 func set_notes_text(text: String) -> void:
 	if _notes_label != null:
 		_notes_label.text = text
+
+
+## 由插件填入本地运行时的连接状态与旁注（未启用 / 连接中 / 已连接 / 未就绪 / 未安装运行时等）；
+## 仅在运行时反复退出停手时显示「重启运行时」。
+func set_opencode_status(status_text: String, detail_text: String = "", show_restart: bool = false) -> void:
+	if _opencode_status != null:
+		_opencode_status.text = status_text
+	if _opencode_detail != null:
+		_opencode_detail.text = detail_text
+		_opencode_detail.visible = not detail_text.is_empty()
+	if _restart_button != null:
+		_restart_button.visible = show_restart
 
 
 ## 是否处于快捷键录制态（录制期间插件应让出全局快捷键，避免同一次按键既录制又触发动作）。
@@ -209,6 +230,60 @@ func _build_ui(editor_theme: Theme) -> void:
 		_shortcut_buttons[action] = button
 		column.add_child(row)
 
+	column.add_child(_section_label("section_opencode"))
+	_opencode_check = CheckBox.new()
+	_opencode_check.name = "OpenCodeCheck"
+	_opencode_check.text = _settings.copy("opencode_enable")
+	_opencode_check.toggled.connect(_on_opencode_toggled)
+	column.add_child(_opencode_check)
+
+	var status_row := HBoxContainer.new()
+	var status_caption := Label.new()
+	status_caption.text = _settings.copy("opencode_status")
+	status_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_row.add_child(status_caption)
+	_opencode_status = Label.new()
+	_opencode_status.name = "OpenCodeStatus"
+	_opencode_status.text = _settings.copy("opencode_status_disabled")
+	status_row.add_child(_opencode_status)
+	column.add_child(status_row)
+
+	_opencode_detail = Label.new()
+	_opencode_detail.name = "OpenCodeDetail"
+	_opencode_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_opencode_detail.visible = false
+	column.add_child(_opencode_detail)
+
+	var timeout_row := HBoxContainer.new()
+	var timeout_label := Label.new()
+	timeout_label.text = _settings.copy("opencode_timeout")
+	timeout_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	timeout_row.add_child(timeout_label)
+	_opencode_timeout = SpinBox.new()
+	_opencode_timeout.name = "OpenCodeTimeoutSpin"
+	_opencode_timeout.min_value = float(KoharuSettings.REQUEST_TIMEOUT_MIN_MS) / 1000.0
+	_opencode_timeout.max_value = float(KoharuSettings.REQUEST_TIMEOUT_MAX_MS) / 1000.0
+	_opencode_timeout.step = 1.0
+	_opencode_timeout.rounded = true
+	_opencode_timeout.allow_greater = false
+	_opencode_timeout.custom_minimum_size = Vector2(130.0, 0.0)
+	_opencode_timeout.value_changed.connect(_on_opencode_timeout_changed)
+	timeout_row.add_child(_opencode_timeout)
+	column.add_child(timeout_row)
+
+	_restart_button = Button.new()
+	_restart_button.name = "RestartRuntimeButton"
+	_restart_button.text = _settings.copy("restart_runtime")
+	_restart_button.visible = false
+	_restart_button.pressed.connect(_on_restart_pressed)
+	column.add_child(_restart_button)
+
+	_opencode_notice = Label.new()
+	_opencode_notice.name = "OpenCodeNotice"
+	_opencode_notice.text = _settings.copy("opencode_data_notice")
+	_opencode_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_opencode_notice)
+
 	_feedback = Label.new()
 	_feedback.name = "Feedback"
 	_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -313,6 +388,24 @@ func _on_cooldown_changed(value: float) -> void:
 		return
 	_settings.set_cooldown_seconds(value)
 	changed.emit()
+
+
+func _on_opencode_toggled(pressed: bool) -> void:
+	if _refreshing or _settings == null:
+		return
+	_settings.set_opencode_enabled(pressed)
+	changed.emit()
+
+
+func _on_opencode_timeout_changed(value: float) -> void:
+	if _refreshing or _settings == null:
+		return
+	_settings.set_request_timeout_ms(int(round(value * 1000.0)))
+	changed.emit()
+
+
+func _on_restart_pressed() -> void:
+	restart_runtime_requested.emit()
 
 
 func _on_reset_pressed() -> void:
