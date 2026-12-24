@@ -67,6 +67,7 @@ const (
 	TypeHello    = "hello"
 	TypeHelloOK  = "hello_ok"
 	TypeDispatch = "dispatch"
+	TypeFind     = "find"
 	TypeCancel   = "cancel"
 	TypePing     = "ping"
 	TypePong     = "pong"
@@ -207,9 +208,10 @@ type SessionRef struct {
 }
 
 // Output 是运行时归一化后的受约束输出（v3 学习模式永不返回 undoable_actions）。
+// AnchorRef 对 diagram / explain / steps / hint 必填；finder 输出不带 anchor_ref（留空即省略）。
 type Output struct {
 	Kind      string `json:"kind"`
-	AnchorRef string `json:"anchor_ref"`
+	AnchorRef string `json:"anchor_ref,omitempty"`
 	Payload   any    `json:"payload"`
 }
 

@@ -44,8 +44,15 @@
 - 发现文件：`app.Run` 在打印 `KOHARU_READY` 前按平台写 `koharu/bridge/runtime-<pid>.json`（`LOCALAPPDATA` / `HOME` / `XDG_STATE_HOME` 解析见 `BridgeDiscoveryDir`；`XDG_STATE_HOME` 已加进 Godot 侧 `KoharuRuntimeHost.ENV_WHITELIST`），正常退出删除，且**发现文件生命周期不打日志**（`project_dir`、桥 token 都不进日志）。`KOHARU_PROJECT_DIR` 非空而发现文件写失败时不发 `KOHARU_READY`、以退出码 1 退出（stderr 固定短句，不带路径）。进程测试用 `helperCommand` 把 `LOCALAPPDATA` / `HOME` / `XDG_STATE_HOME` 指到 `t.TempDir()`，绝不写真实用户目录。
 - 心跳兼容：runtime 每 `BridgeHeartbeatInterval`（缺省 15s）发 `ping`，同时响应桥的 `ping` 回 `pong`；收到 `ping` 或 `pong` 都刷新存活时间，`BridgeHeartbeatTimeout`（缺省 30s）无任何心跳则关桥并标未就绪（#56 插件「收 ping 回 pong」与 #42 旧文「插件发 ping」两种实现都能保活）。
 - 会话分工：`ask` 的存在性判断 / 项目最新 / 新建由 #56 插件在一次 `ask` 内完成（#56 票面口径）；runtime 缓存 `project_dir → session_id`（来自 `answer.session_id` 与 `session_changed`，`project_dir` 用 `NormalizeProjectDir` 归一化），随 `ask.session_id` 下发；若桥仍回 `error.code ∈ {session_not_found, session_invalid, session_expired, session_missing, invalid_session}`，runtime 清缓存并在同一 Godot `dispatch` 内换一个新 `request_id` 不带 `session_id` 重发一次，再败回 `agent_failed`。
-- 终态顺序缝：`runDispatch` 先发完 Godot 的 `timeout` / `cancelled` 并释放 `/ws` 单飞后，再调可选接口 `FlightCanceller.CancelFlight` 向桥发 `cancel` 并移除在飞 `request_id`（迟到 `answer` 因此在 `routeBridgeReply` 里查不到即忽略）；桥 `cancel` 写锁先于下一笔 `ask` 写入，保证桥先收旧取消再收新提问。
+- 终态顺序缝：`runFlight`（由 `dispatch` 与 `find` 共用，旧名 `runDispatch`）先发完 Godot 的 `timeout` / `cancelled` 并释放 `/ws` 单飞后，再调可选接口 `FlightCanceller.CancelFlight` 向桥发 `cancel` 并移除在飞 `request_id`（迟到 `answer` 因此在 `routeBridgeReply` 里查不到即忽略）；桥 `cancel` 写锁先于下一笔 `ask` 写入，保证桥先收旧取消再收新提问。
 - `-race` 在本机跑不了：默认 `CGO_ENABLED=0`，开 cgo 又缺 `gcc`；以 `go vet ./...` + 并发场景测试（多 Godot 连接单飞、超时/取消/断桥重连）验证。
+
+## 找功能 `find`（#74 已落）
+
+- `/ws` 新消息 `find`（`protocol.TypeFind`）由 `protocol.ParseFind` 校验（`query` 原文不截断、`entries ≥ 1`、白名单字段进 `FinderEntry` 结构体、未知字段宽容忽略、`options.timeout_ms` 缺省 `DefaultTimeoutMS` = 60000）。
+- `internal/finder` 包：`BuildPrompt` 只序列化 `FinderEntry` 白名单（grounding 预算 `ceil(字节/3) ≤ 4500` ⟺ 字节 ≤ 13500，裁剪序 `aliases → notes → how_to 首句 → purpose` 二分截断，绝不丢条目）；`ParseCandidates` 做 catalog id 校验/名称覆盖、model 去 id、explain 五块补空、uncertain 布尔、≤5 截断，失败回 `ErrInvalidAnswer`（桥层映射 `agent_failed`；`candidates: []` 是合法无匹配）。
+- `bridgeHub` 同时实现 `Adapter`（`Dispatch`）与 `server.Finder`（`Find`），两者共用 `runAsk`（桥 `h.sem` 单飞兜底、`innerCancels`/`byGodot` 取消表、会话缓存与会话失效重试一次）与 `sendAsk` / `awaitBridgeReply`；`/ws` 层 `dispatch` 与 `find` 共用 `conn.active` 单飞槽、`admitRequest` / `installFlight` / `runFlight`。自定义测试 adapter 若只实现 `Adapter` 不实现 `Finder`，收到 `find` 回 `unavailable`。
+- `protocol.Output.AnchorRef` 带 `omitempty`：finder 输出 `AnchorRef` 留空即不带 `anchor_ref` 键，dispatch 的 explain/steps/hint 仍恒带。双端 fixture 在 `protocol/fixtures/finder_protocol.json`。
 
 ## `koharu-stub` 与发布构建
 

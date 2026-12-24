@@ -29,7 +29,12 @@ type Adapter interface {
 	Dispatch(ctx context.Context, req protocol.DispatchRequest) (protocol.ResultPayload, error)
 }
 
-// FlightCanceller 是适配器的可选接口：runDispatch 在给 Godot 发完 timeout / cancelled 终态并释放
+// Finder 是适配器的可选接口：实现它的适配器支持处理 find 消息；未实现时 find 直接回 unavailable。
+type Finder interface {
+	Find(ctx context.Context, req protocol.FindRequest) (protocol.ResultPayload, error)
+}
+
+// FlightCanceller 是适配器的可选接口：runFlight 在给 Godot 发完 timeout / cancelled 终态并释放
 // /ws 单飞后调用（桥断开 / 停机无回执时也在释放单飞后调用），保证「先回 Godot、再向桥 cancel」的顺序。
 type FlightCanceller interface {
 	CancelFlight(godotRequestID string)
@@ -230,6 +235,8 @@ func (s *Server) serveConn(c *conn) {
 			}
 		case protocol.TypeDispatch:
 			c.handleDispatch(env)
+		case protocol.TypeFind:
+			c.handleFind(env)
 		case protocol.TypeCancel:
 			payload, err := protocol.ParseCancel(env.Payload)
 			if err != nil {
@@ -318,21 +325,7 @@ func (c *conn) logReadEnd(err error) {
 }
 
 func (c *conn) handleDispatch(env protocol.Envelope) {
-	if env.ID == "" {
-		c.s.log.Info("dispatch_invalid", logging.Str("reason", "missing_id"))
-		return
-	}
-	c.flightMu.Lock()
-	if _, duplicate := c.seen[env.ID]; duplicate {
-		c.flightMu.Unlock()
-		c.s.log.Info("dispatch_duplicate", logging.Str("id", env.ID))
-		return
-	}
-	c.seen[env.ID] = struct{}{}
-	active := c.active
-	c.flightMu.Unlock()
-	if active != nil {
-		c.replyBusy(env.ID, active.id)
+	if !c.admitRequest(env, protocol.TypeDispatch) {
 		return
 	}
 	req, err := protocol.ParseDispatch(env.Payload)
@@ -342,20 +335,84 @@ func (c *conn) handleDispatch(env protocol.Envelope) {
 		return
 	}
 	req.RequestID = env.ID
-	timeout := time.Duration(req.TimeoutMS) * time.Millisecond
-	flightCtx, cancel := context.WithTimeout(c.ctx, timeout)
-	f := &flight{id: env.ID, cancel: cancel}
+	flightCtx, cancel, f, busyID := c.installFlight(env.ID, time.Duration(req.TimeoutMS)*time.Millisecond)
+	if f == nil {
+		c.replyBusy(env.ID, busyID)
+		return
+	}
+	go c.runFlight(flightCtx, cancel, f, req.RequestID, func(ctx context.Context) (protocol.ResultPayload, error) {
+		return c.s.cfg.Adapter.Dispatch(ctx, req)
+	}, nil)
+}
+
+func (c *conn) handleFind(env protocol.Envelope) {
+	if !c.admitRequest(env, protocol.TypeFind) {
+		return
+	}
+	req, err := protocol.ParseFind(env.Payload)
+	if err != nil {
+		c.s.log.Info("find_invalid", logging.Str("id", env.ID))
+		_ = c.sendEnvError(env.ID, protocol.ErrInvalidRequest)
+		return
+	}
+	req.RequestID = env.ID
+	finderAdapter, ok := c.s.cfg.Adapter.(Finder)
+	if !ok {
+		c.s.log.Info("find_unavailable", logging.Str("reason", "adapter_no_find"))
+		_ = c.sendEnvError(env.ID, protocol.ErrUnavailable)
+		return
+	}
+	flightCtx, cancel, f, busyID := c.installFlight(env.ID, time.Duration(req.TimeoutMS)*time.Millisecond)
+	if f == nil {
+		c.replyBusy(env.ID, busyID)
+		return
+	}
+	go c.runFlight(flightCtx, cancel, f, req.RequestID, func(ctx context.Context) (protocol.ResultPayload, error) {
+		return finderAdapter.Find(ctx, req)
+	}, func(out protocol.ResultPayload) []logging.Field {
+		if payload, ok := out.Output.Payload.(protocol.FinderPayload); ok {
+			return []logging.Field{logging.Int("candidates", int64(len(payload.Candidates)))}
+		}
+		return nil
+	})
+}
+
+// admitRequest 做 id 必带、去重（dispatch 与 find 共用 seen）与单飞预检；返回 false 表示已处理无需开 flight。
+func (c *conn) admitRequest(env protocol.Envelope, msgType string) bool {
+	if env.ID == "" {
+		c.s.log.Info(msgType+"_invalid", logging.Str("reason", "missing_id"))
+		return false
+	}
+	c.flightMu.Lock()
+	if _, duplicate := c.seen[env.ID]; duplicate {
+		c.flightMu.Unlock()
+		c.s.log.Info(msgType+"_duplicate", logging.Str("id", env.ID))
+		return false
+	}
+	c.seen[env.ID] = struct{}{}
+	active := c.active
+	c.flightMu.Unlock()
+	if active != nil {
+		c.replyBusy(env.ID, active.id)
+		return false
+	}
+	return true
+}
+
+// installFlight 在 flightMu 下原子装填单飞槽（dispatch 与 find 共用同一 active 槽）；
+// 若槽已被占，返回 nil 切片与占用者 activeID（busyID）。
+func (c *conn) installFlight(id string, timeout time.Duration) (context.Context, context.CancelFunc, *flight, string) {
 	c.flightMu.Lock()
 	if c.active != nil {
 		otherID := c.active.id
 		c.flightMu.Unlock()
-		cancel()
-		c.replyBusy(env.ID, otherID)
-		return
+		return nil, nil, nil, otherID
 	}
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
+	f := &flight{id: id, cancel: cancel}
 	c.active = f
 	c.flightMu.Unlock()
-	go c.runDispatch(flightCtx, cancel, f, req)
+	return ctx, cancel, f, ""
 }
 
 func (c *conn) replyBusy(id, activeID string) {
@@ -368,13 +425,13 @@ type adapterResult struct {
 	err     error
 }
 
-// runDispatch 不依赖 adapter 配合：adapter 在独立 goroutine 跑，超时 / 取消 / 连接关闭由 ctx 触发并立刻给终态，
-// 之后 adapter 迟到的返回只记一条 response_ignored 日志。
-func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *flight, req protocol.DispatchRequest) {
+// runFlight 不依赖 adapter 配合：work 在独立 goroutine 跑，超时 / 取消 / 连接关闭由 ctx 触发并立刻给终态，
+// 之后 adapter 迟到的返回只记一条 response_ignored 日志。dispatch 与 find 共用同一终态顺序与日志脱敏规则。
+func (c *conn) runFlight(ctx context.Context, cancel context.CancelFunc, f *flight, requestID string, work func(context.Context) (protocol.ResultPayload, error), extraResultFields func(protocol.ResultPayload) []logging.Field) {
 	startedAt := time.Now()
 	resultCh := make(chan adapterResult, 1)
 	go func() {
-		outcome, err := c.s.cfg.Adapter.Dispatch(ctx, req)
+		outcome, err := work(ctx)
 		resultCh <- adapterResult{outcome: outcome, err: err}
 	}()
 
@@ -402,14 +459,14 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 		case c.ctx.Err() != nil:
 			// 连接关闭 / 停机：不再回终态，直接释放单飞，并尽力向桥 cancel。
 			c.finishFlight(f)
-			c.s.cancelAdapterFlight(req.RequestID)
-			c.waitLateResult(req.RequestID, resultCh)
+			c.s.cancelAdapterFlight(requestID)
+			c.waitLateResult(requestID, resultCh)
 			return
 		default:
 			msgType = protocol.TypeError
 			code = protocol.ErrCancelled
 		}
-		c.waitLateResult(req.RequestID, resultCh)
+		c.waitLateResult(requestID, resultCh)
 	} else {
 		switch {
 		case ctxErr == context.DeadlineExceeded:
@@ -417,7 +474,7 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 			code = protocol.ErrTimeout
 		case ctxErr == context.Canceled && c.ctx.Err() != nil:
 			c.finishFlight(f)
-			c.s.cancelAdapterFlight(req.RequestID)
+			c.s.cancelAdapterFlight(requestID)
 			return
 		case ctxErr == context.Canceled:
 			msgType = protocol.TypeError
@@ -441,16 +498,19 @@ func (c *conn) runDispatch(ctx context.Context, cancel context.CancelFunc, f *fl
 	// 先释放 /ws 单飞槽再写终态：否则客户端收到 result / error 立刻发下一笔时，
 	// 可能撞上 active 尚未清掉的窗口收到 busy。
 	c.finishFlight(f)
-	sendErr := c.send(req.RequestID, msgType, payload)
+	sendErr := c.send(requestID, msgType, payload)
 	if msgType == protocol.TypeError && (code == protocol.ErrTimeout || code == protocol.ErrCancelled) {
-		c.s.cancelAdapterFlight(req.RequestID)
+		c.s.cancelAdapterFlight(requestID)
 	}
 	fields := []logging.Field{
-		logging.Str("id", req.RequestID),
+		logging.Str("id", requestID),
 		logging.Int("duration_ms", time.Since(startedAt).Milliseconds()),
 	}
 	if msgType == protocol.TypeResult {
 		fields = append(fields, logging.Str("outcome", "result"), logging.Str("kind", kind))
+		if extraResultFields != nil {
+			fields = append(fields, extraResultFields(res.outcome)...)
+		}
 	} else {
 		fields = append(fields, logging.Str("outcome", "error"), logging.Str("code", string(code)))
 	}

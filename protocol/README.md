@@ -104,7 +104,8 @@
 - **新消息 `find`**（插件到运行时）：`{"id", "type": "find", "payload": {"query", "entries", "options"?}}`；`id` 必带、响应原样回传；`entries` 是 `#/$defs/finder_entry` 数组（≥ 1 条，全量 37 条目录 grounding，字段按预算裁剪、绝不丢条目，不含 `actions` / 内部类名 / `sources` / `verification`）；`options.timeout_ms` 可选（缺省 `request_timeout_ms` / 60000）。
 - **响应复用**：`result` / `error` / `busy` 与错误码不变；`cancel` 可用 `find` 的 `id` 作 `target`；每个 `find` 的 `id` 恰好收到三者之一；与 `dispatch` 共用每连接单飞槽，在飞时新 `find` / `dispatch` 立即回 `busy{active_id}`。
 - **输出 `kind: "finder"`**：`result.payload.output.payload = {"candidates": [...]}`（最多 5 条，可为空数组）；候选 `{source: "catalog" | "model", id?, name_zh, name_en, reason, explain: {what, when, entry, how, cautions}, uncertain?}`；`catalog` 候选必带 `id` 且须存在于请求 `entries`（无效则丢弃该候选），`model` 候选不得带 `id`；`finder` 输出不带 `anchor_ref`（`anchor_ref` 仍对 `diagram / explain / steps / hint` 必填）。
-- **预算与隐私**：插件发前按 `ceil(UTF-8 字节 / 3) ≤ 4500` 裁剪 `entries`（顺序 `aliases → notes → how_to 截到首句 → purpose`，绝不丢条目）；`query` 永不截断；只发描述与目录 grounding，不发项目代码 / 锚点 / `notes.json` / 绝对路径；日志只记候选数、来源计数、错误码、耗时。
+- **预算与隐私**：插件发前按 `ceil(UTF-8 字节 / 3) ≤ 4500` 裁剪 `entries`（顺序 `aliases → notes → how_to 截到首句 → purpose`，绝不丢条目）；运行时组装 prompt 的 grounding 摘要也按同一预算与顺序裁剪兜底；`query` 永不截断；只发描述与目录 grounding，不发项目代码 / 锚点 / `notes.json` / 绝对路径；日志只记候选数、来源计数、错误码、耗时。
+- **契约 fixture**：`protocol/fixtures/finder_protocol.json` 由 Go（`runtime/internal/protocol/find_fixture_test.go`）与 GUT（`tests/test_koharu_finder_protocol_fixture.gd`）双端各读同一份解析与 schema 对账。
 - **兜底**：`find` 不可用 / 失败 / 超时 / `busy` 或未启用 opencode 时，插件自动退回本地目录匹配 + 本地文案基础版，不重试、不报错。
 
 ## 宽容读与变更规则

@@ -1,0 +1,143 @@
+{
+  "find_message": {
+    "id": "f-fixture-1",
+    "type": "find",
+    "payload": {
+      "query": "我想新建场景，也想看看怎么切换到三维视图",
+      "entries": [
+        {
+          "id": "scene.new",
+          "name_zh": "新建场景",
+          "name_en": "New Scene",
+          "category": "menu",
+          "navigation": "guide_only",
+          "guide_reason": "execute",
+          "purpose": "新建一个空场景或继承场景，开始搭新的关卡或界面。",
+          "how_to": [
+            "点顶部菜单 Scene > New Scene 新建空场景。",
+            "需要继承现有场景时选 Scene > New Inherited Scene...，再按提示选父场景。"
+          ],
+          "notes": "新建场景会切换当前场景页签，所以小春只指路，不替你执行。",
+          "aliases": ["新场景", "创建场景", "新建关卡", "new scene file"],
+          "entry": {
+            "menu_path": ["Scene", "New Scene"],
+            "shortcut_text": "Ctrl+N"
+          },
+          "shortcuts": {
+            "default": "Ctrl+N"
+          }
+        },
+        {
+          "id": "main_screen.3d",
+          "name_zh": "3D 视图",
+          "name_en": "3D",
+          "category": "main_screen",
+          "navigation": "bring",
+          "purpose": "切换到 3D 主工作区，摆放三维物体和灯光相机。",
+          "how_to": ["点编辑器顶部主屏按钮 3D，或按 Ctrl+F2 切换。"],
+          "aliases": ["三维视图", "3d 工作区"],
+          "entry": {
+            "shortcut_text": "Ctrl+F2"
+          },
+          "shortcuts": {
+            "default": "Ctrl+F2",
+            "macos": "Cmd+Ctrl+2"
+          }
+        }
+      ],
+      "options": {
+        "timeout_ms": 30000
+      }
+    }
+  },
+  "find_message_default_options": {
+    "id": "f-fixture-2",
+    "type": "find",
+    "payload": {
+      "query": "新建场景怎么弄",
+      "entries": [
+        {
+          "id": "scene.new",
+          "name_zh": "新建场景",
+          "name_en": "New Scene",
+          "category": "menu",
+          "navigation": "guide_only",
+          "guide_reason": "execute",
+          "purpose": "新建一个空场景或继承场景，开始搭新的关卡或界面。",
+          "how_to": ["点顶部菜单 Scene > New Scene 新建空场景。"]
+        }
+      ]
+    }
+  },
+  "finder_result_message": {
+    "id": "f-fixture-1",
+    "type": "result",
+    "payload": {
+      "output": {
+        "kind": "finder",
+        "payload": {
+          "candidates": [
+            {
+              "source": "catalog",
+              "id": "scene.new",
+              "name_zh": "新建场景",
+              "name_en": "New Scene",
+              "reason": "新建场景直接从这里开始",
+              "explain": {
+                "what": "新建空场景或继承场景",
+                "when": "要开始一个新场景时",
+                "entry": "顶部菜单 Scene > New Scene",
+                "how": "点 Scene 菜单再选 New Scene",
+                "cautions": "会切换当前场景页签"
+              },
+              "uncertain": false
+            },
+            {
+              "source": "model",
+              "name_zh": "场景继承对话框",
+              "name_en": "New Inherited Scene Dialog",
+              "reason": "目录外补充：从已有场景派生",
+              "explain": {
+                "what": "基于现有场景创建继承场景",
+                "when": "想做一个变体关卡时",
+                "entry": "顶部菜单 Scene 下",
+                "how": "点 New Inherited Scene... 选父场景",
+                "cautions": "目录外入口名称可能随版本略有差异"
+              },
+              "uncertain": true
+            }
+          ]
+        }
+      },
+      "session": {
+        "id": "ses_fixture_1",
+        "message_id": "msg_fixture_1"
+      }
+    }
+  },
+  "finder_empty_result_message": {
+    "id": "f-fixture-empty",
+    "type": "result",
+    "payload": {
+      "output": {
+        "kind": "finder",
+        "payload": {
+          "candidates": []
+        }
+      }
+    }
+  },
+  "hint_result_with_anchor_ref": {
+    "id": "h-fixture-1",
+    "type": "result",
+    "payload": {
+      "output": {
+        "kind": "hint",
+        "anchor_ref": "q-fixture",
+        "payload": {
+          "text": "先看检查器右上角的搜索框"
+        }
+      }
+    }
+  }
+}

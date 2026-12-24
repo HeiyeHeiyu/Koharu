@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/answer"
+	"github.com/HeiyeHeiyu/koharu/runtime/internal/finder"
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/logging"
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/protocol"
 )
@@ -162,6 +163,36 @@ func generateBridgeToken() string {
 //     因此 CancelFlight 若先拿锁，下一轮循环看到 innerCtx.Err() != nil 绝不会再发 ask；
 //     若注册先发方先拿锁，ask 在持 b.writeMu 期间写出，CancelFlight 必等其写完后再写 cancel，且已摘除地图项。
 func (h *bridgeHub) Dispatch(ctx context.Context, req protocol.DispatchRequest) (protocol.ResultPayload, error) {
+	return h.runAsk(ctx, req.RequestID, answer.BuildPrompt(req), func(text string, truncated bool) (protocol.Output, error) {
+		parsed := answer.ParseAnswer(text, truncated, h.s.log)
+		return answer.NormalizeOutput(req.AnchorRef, parsed)
+	})
+}
+
+// Find 把一次 find 请求经桥 ask（固定 plan agent）发给 opencode 项目会话：
+// prompt 由 finder.BuildPrompt 组装；桥回答交 finder.ParseCandidates 归一化为 output.kind = "finder"
+// （不带 anchor_ref）；空文本 / 解析失败回 agent_failed。会话缓存、单飞、超时取消与 CancelFlight 与 dispatch 共用。
+func (h *bridgeHub) Find(ctx context.Context, req protocol.FindRequest) (protocol.ResultPayload, error) {
+	return h.runAsk(ctx, req.RequestID, finder.BuildPrompt(req), func(text string, _ bool) (protocol.Output, error) {
+		payload, stats, err := finder.ParseCandidates(text, req.Entries)
+		if err != nil {
+			return protocol.Output{}, err
+		}
+		h.s.log.Info("find_candidates",
+			logging.Int("candidates", int64(stats.Candidates)),
+			logging.Int("catalog", int64(stats.Catalog)),
+			logging.Int("model", int64(stats.Model)),
+			logging.Int("dropped", int64(stats.Dropped)),
+		)
+		return protocol.Output{Kind: protocol.KindFinder, Payload: payload}, nil
+	})
+}
+
+// bridgeTextParser 把桥 answer 正文解析归一化为 protocol.Output（不附带 session，由桥层统一填）。
+type bridgeTextParser func(text string, truncated bool) (protocol.Output, error)
+
+// runAsk 是 dispatch 与 find 共用的桥 ask 通道：桥单飞兜底 + innerCancel 注册 + 会话失效清缓存重试一次。
+func (h *bridgeHub) runAsk(ctx context.Context, requestID string, prompt string, parse bridgeTextParser) (protocol.ResultPayload, error) {
 	// 桥单飞兜底：真实拓扑每 runtime 只连一个 Godot /ws 连接，/ws 本地单飞已直接回 busy 不进桥；
 	// 此处 sem 只防异常多连接时桥上并发出现两条 ask，且等待受自身 ctx 超时 / 取消约束。
 	select {
@@ -172,27 +203,27 @@ func (h *bridgeHub) Dispatch(ctx context.Context, req protocol.DispatchRequest) 
 	}
 
 	innerCtx, innerCancel := context.WithCancel(ctx)
-	if req.RequestID != "" {
+	if requestID != "" {
 		h.mu.Lock()
-		h.innerCancels[req.RequestID] = innerCancel
+		h.innerCancels[requestID] = innerCancel
 		h.mu.Unlock()
 	}
 	defer func() {
 		innerCancel()
-		if req.RequestID != "" {
+		if requestID != "" {
 			h.mu.Lock()
-			delete(h.innerCancels, req.RequestID)
+			delete(h.innerCancels, requestID)
 			h.mu.Unlock()
 		}
 	}()
 
 	projectDir := h.projectDir
 	for attempt := 0; attempt < 2; attempt++ {
-		bf, err := h.sendAsk(innerCtx, req, projectDir)
+		bf, err := h.sendAsk(innerCtx, requestID, projectDir, prompt)
 		if err != nil {
 			return protocol.ResultPayload{}, err
 		}
-		outcome := h.awaitBridgeReply(innerCtx, bf.b, bf, attempt, req.AnchorRef)
+		outcome := h.awaitBridgeReply(innerCtx, bf.b, bf, attempt, parse)
 		if outcome.retry {
 			h.mu.Lock()
 			delete(h.sessions, projectDir)
@@ -205,7 +236,7 @@ func (h *bridgeHub) Dispatch(ctx context.Context, req protocol.DispatchRequest) 
 }
 
 // sendAsk 在锁序 h.mu -> b.writeMu 下原子完成「检查取消 → 查会话缓存 → 登记在飞 → 写出 ask」。
-func (h *bridgeHub) sendAsk(ctx context.Context, req protocol.DispatchRequest, projectDir string) (*bridgeFlight, error) {
+func (h *bridgeHub) sendAsk(ctx context.Context, godotRequestID, projectDir, prompt string) (*bridgeFlight, error) {
 	h.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		h.mu.Unlock()
@@ -219,7 +250,7 @@ func (h *bridgeHub) sendAsk(ctx context.Context, req protocol.DispatchRequest, p
 	}
 	bf := &bridgeFlight{
 		requestID:  newBridgeRequestID(),
-		godotID:    req.RequestID,
+		godotID:    godotRequestID,
 		projectDir: projectDir,
 		b:          b,
 		replyCh:    make(chan bridgeReply, 1),
@@ -235,7 +266,7 @@ func (h *bridgeHub) sendAsk(ctx context.Context, req protocol.DispatchRequest, p
 		RequestID:  bf.requestID,
 		ProjectDir: projectDir,
 		SessionID:  sessionID,
-		Prompt:     answer.BuildPrompt(req),
+		Prompt:     prompt,
 		Agent:      "plan",
 	}
 	err := writeEnvelopeWSLocked(b.ctx, b.ws, writeTimeout, bf.requestID, "ask", askPayload)
@@ -248,7 +279,7 @@ func (h *bridgeHub) sendAsk(ctx context.Context, req protocol.DispatchRequest, p
 	return bf, nil
 }
 
-func (h *bridgeHub) awaitBridgeReply(ctx context.Context, b *bridgeConn, bf *bridgeFlight, attempt int, anchorRef string) bridgeAttemptOutcome {
+func (h *bridgeHub) awaitBridgeReply(ctx context.Context, b *bridgeConn, bf *bridgeFlight, attempt int, parse bridgeTextParser) bridgeAttemptOutcome {
 	agentFailed := bridgeAttemptOutcome{err: &AdapterError{Code: protocol.ErrAgentFailed, Message: protocol.ErrAgentFailed.DefaultMessage()}}
 	unavailable := bridgeAttemptOutcome{err: &AdapterError{Code: protocol.ErrUnavailable, Message: protocol.ErrUnavailable.DefaultMessage()}}
 
@@ -260,8 +291,7 @@ func (h *bridgeHub) awaitBridgeReply(ctx context.Context, b *bridgeConn, bf *bri
 				h.sessions[bf.projectDir] = rep.answer.SessionID
 				h.mu.Unlock()
 			}
-			parsed := answer.ParseAnswer(rep.answer.Text, rep.answer.Finish == "length", h.s.log)
-			out, err := answer.NormalizeOutput(anchorRef, parsed)
+			out, err := parse(rep.answer.Text, rep.answer.Finish == "length")
 			if err != nil {
 				return agentFailed
 			}
@@ -299,13 +329,13 @@ func (h *bridgeHub) awaitBridgeReply(ctx context.Context, b *bridgeConn, bf *bri
 		return unavailable
 
 	case <-ctx.Done():
-		// 不在这里摘 byGodot，也不在这里写桥 cancel：runDispatch 先把 timeout / cancelled 发给 Godot，
+		// 不在这里摘 byGodot，也不在这里写桥 cancel：runFlight 先把 timeout / cancelled 发给 Godot，
 		// 再调 CancelFlight 从 byGodot 摘出 bf 并向桥写 cancel。bridge cancel 仍只由 CancelFlight 写一次。
 		return bridgeAttemptOutcome{err: ctx.Err()}
 	}
 }
 
-// CancelFlight 实现 FlightCanceller：在 runDispatch 已给 Godot 发完终态并释放 /ws 单飞后调用。
+// CancelFlight 实现 FlightCanceller：在 runFlight 已给 Godot 发完终态并释放 /ws 单飞后调用。
 // 尽力向桥发 cancel（不等回包），并把 request_id 从在飞表移除以忽略迟到 answer。
 func (h *bridgeHub) CancelFlight(godotID string) {
 	if godotID == "" {
