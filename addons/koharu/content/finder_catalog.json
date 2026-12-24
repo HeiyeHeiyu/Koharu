@@ -1,0 +1,711 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "scene.new",
+      "category": "menu",
+      "name_zh": "新建场景",
+      "name_en": "New Scene",
+      "purpose": "新建一个空场景或继承场景，开始搭新的关卡或界面。",
+      "how_to": [
+        "点顶部菜单 Scene > New Scene 新建空场景。",
+        "需要继承现有场景时选 Scene > New Inherited Scene...，再按提示选父场景。"
+      ],
+      "aliases": ["新场景", "创建场景", "新建关卡", "new scene file"],
+      "navigation": "guide_only",
+      "guide_reason": "execute",
+      "entry": {"menu_path": ["Scene", "New Scene"], "shortcut_text": "Ctrl+N"},
+      "shortcuts": {"default": "Ctrl+N"},
+      "notes": "新建场景会切换当前场景页签，所以小春只指路，不替你执行。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8007", "4.7-stable:editor/editor_node.cpp:8939"],
+      "verification": "source"
+    },
+    {
+      "id": "scene.open",
+      "category": "menu",
+      "name_zh": "打开场景",
+      "name_en": "Open Scene",
+      "purpose": "从项目里挑一个已有的场景文件打开到编辑器。",
+      "how_to": [
+        "点顶部菜单 Scene > Open Scene...，或按 Ctrl+O。",
+        "在文件对话框里选中 .tscn 场景文件并确认打开。"
+      ],
+      "aliases": ["载入场景", "打开关卡", "打开已有场景"],
+      "navigation": "guide_only",
+      "guide_reason": "execute",
+      "entry": {"menu_path": ["Scene", "Open Scene..."], "shortcut_text": "Ctrl+O"},
+      "shortcuts": {"default": "Ctrl+O"},
+      "notes": "打开场景会替换当前编辑的场景；当前场景未保存时编辑器会先提示保存。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8009", "4.7-stable:editor/editor_node.cpp:8941"],
+      "verification": "source"
+    },
+    {
+      "id": "scene.save",
+      "category": "menu",
+      "name_zh": "保存场景",
+      "name_en": "Save Scene",
+      "purpose": "把当前场景写回磁盘，也可以另存为新文件或一次保存所有场景。",
+      "how_to": [
+        "保存当前场景：Scene > Save Scene 或 Ctrl+S。",
+        "另存为新文件：Scene > Save Scene As...（Ctrl+Shift+S）；全部保存选 Save All Scenes。"
+      ],
+      "aliases": ["存盘", "保存全部", "另存场景"],
+      "navigation": "guide_only",
+      "guide_reason": "execute",
+      "entry": {"menu_path": ["Scene", "Save Scene"], "shortcut_text": "Ctrl+S"},
+      "shortcuts": {"default": "Ctrl+S"},
+      "notes": "保存会直接写入项目文件，小春不替你按保存。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8019", "4.7-stable:editor/editor_node.cpp:8944"],
+      "verification": "source"
+    },
+    {
+      "id": "scene.quick_open",
+      "category": "menu",
+      "name_zh": "快速打开",
+      "name_en": "Quick Open",
+      "purpose": "按文件名片段快速搜索并打开项目里的场景、脚本或资源。",
+      "how_to": [
+        "按 Alt+Shift+O 或 Ctrl+P，也可以点 Scene > Quick Open...。",
+        "输入文件名关键词，用方向键选中后按 Enter 打开。"
+      ],
+      "aliases": ["快速切换文件", "快速打开文件", "搜文件", "alt+shift+o"],
+      "navigation": "guide_only",
+      "guide_reason": "unsupported",
+      "entry": {"menu_path": ["Scene", "Quick Open..."], "shortcut_text": "Alt+Shift+O / Ctrl+P"},
+      "shortcuts": {"default": "Alt+Shift+O / Ctrl+P"},
+      "notes": "只搜场景可用 Ctrl+Shift+O，只搜脚本可用 Ctrl+Alt+O；会弹出编辑器自带的模态窗口。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8024", "4.7-stable:editor/editor_node.cpp:8948"],
+      "verification": "runtime"
+    },
+    {
+      "id": "run.project",
+      "category": "menu",
+      "name_zh": "运行项目",
+      "name_en": "Run Project",
+      "purpose": "启动游戏运行整个项目，也可以只运行当前场景或指定场景。",
+      "how_to": [
+        "按 F5 或点编辑器右上角运行栏的播放按钮运行项目。",
+        "只跑当前场景按 F6，运行指定场景按 Ctrl+Shift+F5；暂停 F7、停止 F8。"
+      ],
+      "aliases": ["启动游戏", "运行游戏", "测试游戏", "f5", "play project"],
+      "navigation": "guide_only",
+      "guide_reason": "execute",
+      "entry": {"shortcut_text": "F5"},
+      "shortcuts": {"default": "F5", "macos": "Cmd+B"},
+      "notes": "运行会启动游戏进程；小春只告诉你按钮和快捷键，不替你启动。",
+      "sources": ["4.7-stable:editor/run/editor_run_bar.cpp:621", "4.7-stable:editor/run/editor_run_bar.cpp:622"],
+      "verification": "source"
+    },
+    {
+      "id": "project.settings",
+      "category": "menu",
+      "name_zh": "项目设置",
+      "name_en": "Project Settings",
+      "purpose": "打开项目级设置窗口，配置主场景、窗口大小、渲染器、输入映射等本项目的选项。",
+      "how_to": [
+        "点顶部菜单 Project > Project Settings... 打开项目设置。",
+        "在 General 页左侧选分区，或用窗口顶部筛选框搜设置名；改完点 Close。"
+      ],
+      "aliases": ["项目配置", "工程设置", "项目参数"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "General"},
+      "actions": [{"type": "open_project_settings", "tab": "General", "section": ""}],
+      "notes": "会打开编辑器自带的模态设置窗口；已有其它独占窗口开着时会降级为只指路。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8062", "4.7-stable:editor/settings/project_settings_editor.cpp:716", "https://docs.godotengine.org/en/4.7/tutorials/editor/project_settings.html"],
+      "verification": "runtime",
+      "derived_from_docs": true
+    },
+    {
+      "id": "editor.settings",
+      "category": "menu",
+      "name_zh": "编辑器设置",
+      "name_en": "Editor Settings",
+      "purpose": "打开编辑器自身的偏好设置窗口，调整界面语言、缩放、主题、字体与快捷键。",
+      "how_to": [
+        "点顶部菜单 Editor > Editor Settings... 打开（macOS 在系统应用菜单里）。",
+        "General 页改常规选项，Shortcuts 页改编辑器快捷键。"
+      ],
+      "aliases": ["编辑器偏好", "首选项", "偏好设置"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "General"},
+      "actions": [{"type": "open_editor_settings", "tab": "General", "section": ""}],
+      "notes": "Windows / Linux 默认没有快捷键（macOS 默认 Cmd+,）；会打开编辑器自带的模态窗口。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8107", "4.7-stable:editor/editor_node.cpp:8960", "https://docs.godotengine.org/en/4.7/tutorials/editor/customizing_editor.html"],
+      "verification": "runtime",
+      "derived_from_docs": true
+    },
+    {
+      "id": "editor.command_palette",
+      "category": "menu",
+      "name_zh": "命令面板",
+      "name_en": "Command Palette",
+      "purpose": "用一个搜索框按名字查找并执行编辑器命令。",
+      "how_to": [
+        "按 Ctrl+Shift+P 或点 Editor > Command Palette... 打开命令面板。",
+        "输入想做的事（英文命令名更稳），选中条目后按 Enter 执行。"
+      ],
+      "aliases": ["动作搜索", "命令搜索", "找命令"],
+      "navigation": "guide_only",
+      "guide_reason": "unsupported",
+      "entry": {"menu_path": ["Editor", "Command Palette..."], "shortcut_text": "Ctrl+Shift+P"},
+      "shortcuts": {"default": "Ctrl+Shift+P"},
+      "notes": "命令面板是模态窗口，里面很多命令会直接执行操作，所以小春只指路不代开。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8112", "4.7-stable:editor/editor_node.cpp:8978", "https://docs.godotengine.org/en/4.7/classes/class_editorcommandpalette.html"],
+      "verification": "runtime",
+      "derived_from_docs": true
+    },
+    {
+      "id": "project.find_in_files",
+      "category": "menu",
+      "name_zh": "在文件中查找",
+      "name_en": "Find in Files",
+      "purpose": "在整个项目的文本文件里搜索或替换指定内容。",
+      "how_to": [
+        "按 Ctrl+Shift+F 或点 Project > Find in Files...。",
+        "输入要找的文字并确认搜索，结果会列在底部 Search Results 面板。"
+      ],
+      "aliases": ["全局搜索", "搜索内容", "跨文件查找", "全文搜索"],
+      "navigation": "guide_only",
+      "guide_reason": "unsupported",
+      "entry": {"menu_path": ["Project", "Find in Files..."], "shortcut_text": "Ctrl+Shift+F"},
+      "shortcuts": {"default": "Ctrl+Shift+F"},
+      "notes": "查找面板是模态窗口；只看历史搜索结果可以打开「搜索结果」面板。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8063", "4.7-stable:editor/editor_node.cpp:8966"],
+      "verification": "source"
+    },
+    {
+      "id": "editor.docks_menu",
+      "category": "menu",
+      "name_zh": "编辑器面板",
+      "name_en": "Editor Docks",
+      "purpose": "列出编辑器里所有可停靠面板，找回被关掉或找不到的面板。",
+      "how_to": [
+        "点顶部菜单 Editor > Editor Docks 展开子菜单。",
+        "在子菜单里点想要的面板名称即可显示或切换它。"
+      ],
+      "aliases": ["恢复面板", "找回面板", "面板列表", "显示面板"],
+      "navigation": "guide_only",
+      "guide_reason": "unsupported",
+      "entry": {"menu_path": ["Editor", "Editor Docks"]},
+      "notes": "菜单项文字随面板与插件变化；单块常用面板小春也可以直接带路打开。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8115", "4.7-stable:editor/docks/editor_dock_manager.cpp:198", "https://docs.godotengine.org/en/4.7/tutorials/editor/customizing_editor.html"],
+      "verification": "source",
+      "derived_from_docs": true
+    },
+    {
+      "id": "editor.help_search",
+      "category": "menu",
+      "name_zh": "搜索帮助",
+      "name_en": "Search Help",
+      "purpose": "在编辑器内置的离线类参考与帮助文档里搜索类和说明。",
+      "how_to": [
+        "按 F1 或点 Help > Search Help... 打开帮助搜索。",
+        "输入类名（如 Sprite2D）或关键词，选中结果查看说明。"
+      ],
+      "aliases": ["查文档", "类参考", "离线文档", "查api"],
+      "navigation": "guide_only",
+      "guide_reason": "unsupported",
+      "entry": {"menu_path": ["Help", "Search Help..."], "shortcut_text": "F1"},
+      "shortcuts": {"default": "F1", "macos": "Alt+Space"},
+      "notes": "macOS 默认快捷键是 Alt+Space（部分系统可能与输入法切换冲突）。",
+      "sources": ["4.7-stable:editor/editor_node.cpp:8161", "4.7-stable:editor/editor_node.cpp:8986", "4.7-stable:editor/editor_node.cpp:8987"],
+      "verification": "source"
+    },
+    {
+      "id": "main_screen.2d",
+      "category": "main_screen",
+      "name_zh": "2D 视图",
+      "name_en": "2D",
+      "purpose": "切换到 2D 主工作区，编辑 2D 场景、精灵和界面布局。",
+      "how_to": ["点编辑器顶部主屏按钮 2D，或按 Ctrl+F1 切换。"],
+      "aliases": ["二维视图", "2d 工作区"],
+      "navigation": "bring",
+      "entry": {"shortcut_text": "Ctrl+F1"},
+      "shortcuts": {"default": "Ctrl+F1", "macos": "Cmd+Ctrl+1"},
+      "actions": [{"type": "main_screen", "name": "2D"}],
+      "sources": ["4.7-stable:editor/scene/canvas_item_editor_plugin.h:645", "4.7-stable:editor/editor_node.cpp:9000"],
+      "verification": "runtime"
+    },
+    {
+      "id": "main_screen.3d",
+      "category": "main_screen",
+      "name_zh": "3D 视图",
+      "name_en": "3D",
+      "purpose": "切换到 3D 主工作区，摆放三维物体和灯光相机。",
+      "how_to": ["点编辑器顶部主屏按钮 3D，或按 Ctrl+F2 切换。"],
+      "aliases": ["三维视图", "3d 工作区"],
+      "navigation": "bring",
+      "entry": {"shortcut_text": "Ctrl+F2"},
+      "shortcuts": {"default": "Ctrl+F2", "macos": "Cmd+Ctrl+2"},
+      "actions": [{"type": "main_screen", "name": "3D"}],
+      "sources": ["4.7-stable:editor/scene/3d/node_3d_editor_plugin.h:1065", "4.7-stable:editor/editor_node.cpp:9001"],
+      "verification": "runtime"
+    },
+    {
+      "id": "main_screen.script",
+      "category": "main_screen",
+      "name_zh": "脚本编辑器",
+      "name_en": "Script",
+      "purpose": "切换到 Script 主工作区，查看和编写 GDScript 等脚本代码。",
+      "how_to": ["点顶部主屏按钮 Script，或按 Ctrl+F3 切换；打开具体脚本可在文件系统里双击。"],
+      "aliases": ["脚本主屏", "写代码界面", "打开代码界面"],
+      "navigation": "bring",
+      "entry": {"shortcut_text": "Ctrl+F3"},
+      "shortcuts": {"default": "Ctrl+F3", "macos": "Cmd+Ctrl+3"},
+      "actions": [{"type": "main_screen", "name": "Script"}],
+      "notes": "切到主屏只改变编辑视图；小春不会替你打开或修改某个脚本文件。",
+      "sources": ["4.7-stable:editor/script/script_editor_plugin.h:485", "4.7-stable:editor/editor_node.cpp:9002"],
+      "verification": "runtime"
+    },
+    {
+      "id": "main_screen.game",
+      "category": "main_screen",
+      "name_zh": "游戏视图",
+      "name_en": "Game",
+      "purpose": "切换到 Game 主工作区，在编辑器里查看嵌入运行的游戏画面。",
+      "how_to": ["点顶部主屏按钮 Game，或按 Ctrl+F4 切换。"],
+      "aliases": ["游戏主屏", "游戏画面"],
+      "navigation": "bring",
+      "entry": {"shortcut_text": "Ctrl+F4"},
+      "shortcuts": {"default": "Ctrl+F4", "macos": "Cmd+Ctrl+4"},
+      "actions": [{"type": "main_screen", "name": "Game"}],
+      "notes": "切到 Game 只是切换主屏视图，不会替你启动游戏；要跑游戏请用「运行项目」。",
+      "sources": ["4.7-stable:editor/run/game_view_plugin.h:315", "4.7-stable:editor/editor_node.cpp:9003"],
+      "verification": "runtime"
+    },
+    {
+      "id": "dock.scene",
+      "category": "panel",
+      "name_zh": "场景",
+      "name_en": "Scene",
+      "purpose": "显示当前场景的节点树面板，用来看层级和选中节点。",
+      "how_to": [
+        "打开顶部菜单 Editor > Editor Docks > Scene，或在停靠区点 Scene 标签。",
+        "面板默认在编辑器左上方（和 Import 同组）。"
+      ],
+      "aliases": ["场景树", "节点面板", "层级面板"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Docks", "Scene"], "panel_name": "Scene"},
+      "actions": [{"type": "open_dock", "dock_class": "SceneTreeDock"}],
+      "notes": "只打开面板不会替你选中节点或改动场景树；Godot 4.5 没有 EditorDock，会自动只指路。",
+      "sources": ["4.7-stable:editor/docks/scene_tree_dock.cpp:4969", "4.7-stable:editor/docks/scene_tree_dock.cpp:4971"],
+      "verification": "source"
+    },
+    {
+      "id": "dock.filesystem",
+      "category": "panel",
+      "name_zh": "文件系统",
+      "name_en": "FileSystem",
+      "purpose": "显示项目文件与资源浏览面板，浏览文件夹、脚本、贴图和场景文件。",
+      "how_to": [
+        "按 Alt+F，或点 Editor > Editor Docks > FileSystem 打开面板。",
+        "面板默认在左下方（和 History 同组），双击文件可打开场景或脚本。"
+      ],
+      "aliases": ["资源面板", "文件浏览器", "文件管理器"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Docks", "FileSystem"], "panel_name": "FileSystem", "shortcut_text": "Alt+F"},
+      "shortcuts": {"default": "Alt+F"},
+      "actions": [{"type": "open_dock", "dock_class": "FileSystemDock"}],
+      "notes": "Godot 4.5 没有 EditorDock，4.5 上会降级为只指路（可按 Alt+F）。",
+      "sources": ["4.7-stable:editor/docks/filesystem_dock.cpp:4426", "4.7-stable:editor/docks/filesystem_dock.cpp:4428"],
+      "verification": "source"
+    },
+    {
+      "id": "dock.inspector",
+      "category": "panel",
+      "name_zh": "检查器",
+      "name_en": "Inspector",
+      "purpose": "显示检查器面板，查看当前选中节点或资源的属性与分组。",
+      "how_to": [
+        "点 Editor > Editor Docks > Inspector 打开面板。",
+        "面板默认在右上方（和 Signals、Groups 同组），先在场景树选中节点即可看到属性。"
+      ],
+      "aliases": ["属性面板", "属性栏", "检视器"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Docks", "Inspector"], "panel_name": "Inspector"},
+      "actions": [{"type": "open_dock", "dock_class": "InspectorDock"}],
+      "notes": "只打开面板不会改检查器对象或选中；改属性仍需你手动输入。",
+      "sources": ["4.7-stable:editor/docks/inspector_dock.cpp:708", "4.7-stable:editor/docks/inspector_dock.cpp:710", "https://docs.godotengine.org/en/4.7/tutorials/editor/inspector_dock.html"],
+      "verification": "source",
+      "derived_from_docs": true
+    },
+    {
+      "id": "panel.output",
+      "category": "panel",
+      "name_zh": "输出",
+      "name_en": "Output",
+      "purpose": "打开底部输出面板，查看 print 打印、警告和运行日志。",
+      "how_to": [
+        "按 Alt+O 或点底部面板标签 Output 切换显示。",
+        "运行时日志会持续写到这里；面板底部有过滤和清空按钮。"
+      ],
+      "aliases": ["打开输出", "日志面板", "控制台", "打印信息"],
+      "navigation": "bring",
+      "entry": {"panel_name": "Output", "shortcut_text": "Alt+O"},
+      "shortcuts": {"default": "Alt+O"},
+      "actions": [{"type": "open_dock", "dock_class": "EditorLog"}],
+      "notes": "报错详情在输出面板里以红色显示；Godot 4.5 上自动打开降级为快捷键提示。",
+      "sources": ["4.7-stable:editor/editor_log.cpp:488", "4.7-stable:editor/editor_log.cpp:490", "https://docs.godotengine.org/en/4.7/tutorials/scripting/debug/output_panel.html"],
+      "verification": "runtime",
+      "derived_from_docs": true
+    },
+    {
+      "id": "panel.debugger",
+      "category": "panel",
+      "name_zh": "调试器",
+      "name_en": "Debugger",
+      "purpose": "打开底部调试器面板，查看断点、错误、调用栈和性能分析页签。",
+      "how_to": [
+        "按 Alt+D 或点底部 Debugger 标签打开面板。",
+        "里面分 Stack Trace、Errors、Profiler 等子页签，断点命中时看 Stack Trace。"
+      ],
+      "aliases": ["调试面板", "断点面板", "性能分析器", "profiler"],
+      "navigation": "bring",
+      "entry": {"panel_name": "Debugger", "shortcut_text": "Alt+D"},
+      "shortcuts": {"default": "Alt+D"},
+      "actions": [{"type": "open_dock", "dock_class": "EditorDebuggerNode"}],
+      "notes": "部分性能页签要在游戏运行时才有数据；Godot 4.5 上自动打开降级为快捷键提示。",
+      "sources": ["4.7-stable:editor/debugger/editor_debugger_node.cpp:70", "4.7-stable:editor/debugger/editor_debugger_node.cpp:73", "https://docs.godotengine.org/en/4.7/tutorials/scripting/debug/debugger_panel.html"],
+      "verification": "runtime",
+      "derived_from_docs": true
+    },
+    {
+      "id": "panel.audio",
+      "category": "panel",
+      "name_zh": "音频",
+      "name_en": "Audio",
+      "purpose": "打开底部音频面板，查看和调整音频总线与效果器。",
+      "how_to": [
+        "按 Alt+A 或点底部 Audio 标签打开面板。",
+        "在面板里切换 Master 和各条 Bus 查看音量与效果器。"
+      ],
+      "aliases": ["音频总线", "混音器", "声音面板"],
+      "navigation": "bring",
+      "entry": {"panel_name": "Audio", "shortcut_text": "Alt+A"},
+      "shortcuts": {"default": "Alt+A"},
+      "actions": [{"type": "open_dock", "dock_class": "EditorAudioBuses"}],
+      "notes": "小春只打开面板，不会替你改总线音量或加效果器。",
+      "sources": ["4.7-stable:editor/audio/editor_audio_buses.cpp:1522", "4.7-stable:editor/audio/editor_audio_buses.cpp:1524"],
+      "verification": "source"
+    },
+    {
+      "id": "panel.search_results",
+      "category": "panel",
+      "name_zh": "搜索结果",
+      "name_en": "Search Results",
+      "purpose": "打开底部搜索结果面板，查看全局查找（Find in Files）列出的匹配行。",
+      "how_to": [
+        "点底部 Search Results 标签，或从 Editor > Editor Docks 里打开。",
+        "面板为空时先用 Project > Find in Files...（Ctrl+Shift+F）做一次搜索。"
+      ],
+      "aliases": ["查找结果", "搜索结果面板", "搜索列表"],
+      "navigation": "bring",
+      "entry": {"panel_name": "Search Results"},
+      "actions": [{"type": "open_dock", "dock_class": "FindInFilesContainer"}],
+      "notes": "只打开面板不会执行搜索；Godot 4.5 上自动打开降级为只指路。",
+      "sources": ["4.7-stable:editor/script/find_in_files.cpp:1485", "4.7-stable:editor/script/find_in_files.cpp:1487"],
+      "verification": "source"
+    },
+    {
+      "id": "panel.animation",
+      "category": "panel",
+      "name_zh": "动画",
+      "name_en": "Animation",
+      "purpose": "动画轨道编辑面板，用来创建动画和给属性打关键帧。",
+      "how_to": [
+        "先在场景树选中带 AnimationPlayer 的节点，或选中正在编辑的动画轨道。",
+        "按 Alt+N 或点底部 Animation 标签打开动画面板。"
+      ],
+      "aliases": ["动画面板", "关键帧面板", "动画轨道"],
+      "navigation": "guide_only",
+      "guide_reason": "context",
+      "entry": {"menu_path": ["Editor", "Editor Docks", "Animation"], "panel_name": "Animation", "shortcut_text": "Alt+N"},
+      "shortcuts": {"default": "Alt+N"},
+      "notes": "依赖当前选中对象与 AnimationPlayer 上下文，所以只指路不自动带路。",
+      "sources": ["4.7-stable:editor/animation/animation_player_editor_plugin.cpp:2077", "4.7-stable:editor/animation/animation_player_editor_plugin.cpp:2079"],
+      "verification": "source"
+    },
+    {
+      "id": "settings.editor.language",
+      "category": "editor_settings",
+      "name_zh": "编辑器语言",
+      "name_en": "Editor Language",
+      "purpose": "把编辑器界面切换成中文或其它语言。",
+      "how_to": [
+        "打开 Editor Settings > General，在 Interface > Editor 分区找到 Editor Language。",
+        "下拉选简体中文（zh_Hans）或 English，按提示重启编辑器生效。"
+      ],
+      "aliases": ["改界面语言", "切成中文", "英文界面", "界面汉化"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "Interface > Editor"},
+      "setting_key": "interface/editor/localization/editor_language",
+      "version_overrides": {
+        "4.5": {"setting_key": "interface/editor/editor_language"},
+        "4.6": {"setting_key": "interface/editor/editor_language"}
+      },
+      "actions": [{"type": "open_editor_settings", "tab": "General", "section": "interface/editor"}],
+      "notes": "该设置带重启标记，改完需要重启编辑器才完全生效。",
+      "sources": ["4.7-stable:editor/settings/editor_settings.cpp:451", "https://docs.godotengine.org/en/4.7/tutorials/editor/customizing_editor.html"],
+      "verification": "runtime",
+      "derived_from_docs": true
+    },
+    {
+      "id": "settings.editor.display_scale",
+      "category": "editor_settings",
+      "name_zh": "显示缩放",
+      "name_en": "Display Scale",
+      "purpose": "调整编辑器整体界面的缩放倍率，解决界面太小或太大的问题。",
+      "how_to": [
+        "打开 Editor Settings > General 的 Interface > Editor 分区，找 Display Scale。",
+        "选预设倍率（如 100% / 150% / 200%），或在 Custom Display Scale 填自定义倍率后重启。"
+      ],
+      "aliases": ["界面太小", "界面太大", "ui 缩放", "放大界面"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "Interface > Editor"},
+      "setting_key": "interface/editor/appearance/display_scale",
+      "version_overrides": {
+        "4.5": {"setting_key": "interface/editor/display_scale"},
+        "4.6": {"setting_key": "interface/editor/display_scale"}
+      },
+      "actions": [{"type": "open_editor_settings", "tab": "General", "section": "interface/editor"}],
+      "notes": "Display Scale 与 Custom Display Scale 都需要重启编辑器后生效；也可用显示器自带的系统缩放。",
+      "sources": ["4.7-stable:editor/settings/editor_settings.cpp:472", "4.7-stable:editor/settings/editor_settings.cpp:473"],
+      "verification": "runtime"
+    },
+    {
+      "id": "settings.editor.font_size",
+      "category": "editor_settings",
+      "name_zh": "字体大小",
+      "name_en": "Main Font Size",
+      "purpose": "调整编辑器界面文字与脚本代码的字号。",
+      "how_to": [
+        "在 Editor Settings > General 的 Interface > Editor 分区找 Fonts 下的 Main Font Size（默认 14）。",
+        "Code Font Size 管代码字号（键 interface/editor/fonts/code_font_size），改完立即生效。"
+      ],
+      "aliases": ["字太小", "字太大", "代码字体", "界面字体"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "Interface > Editor"},
+      "setting_key": "interface/editor/fonts/main_font_size",
+      "version_overrides": {
+        "4.5": {"setting_key": "interface/editor/main_font_size"},
+        "4.6": {"setting_key": "interface/editor/main_font_size"}
+      },
+      "actions": [{"type": "open_editor_settings", "tab": "General", "section": "interface/editor"}],
+      "notes": "只想改代码字号时认准 Code Font Size，不用重启编辑器。",
+      "sources": ["4.7-stable:editor/settings/editor_settings.cpp:510", "4.7-stable:editor/settings/editor_settings.cpp:511"],
+      "verification": "source"
+    },
+    {
+      "id": "settings.editor.theme",
+      "category": "editor_settings",
+      "name_zh": "编辑器主题",
+      "name_en": "Color Preset",
+      "purpose": "切换编辑器深色或浅色配色（如 Light 浅色预设）与界面样式。",
+      "how_to": [
+        "打开 Editor Settings > General，在 Interface > Theme 分区找 Color Preset。",
+        "下拉选 Light（浅色）或 Default 等深色预设；也可在顶部筛选框搜 theme。"
+      ],
+      "aliases": ["换编辑器主题", "浅色主题", "深色主题", "亮色模式", "暗色模式"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "Interface > Theme"},
+      "setting_key": "interface/theme/color_preset",
+      "version_overrides": {"4.5": {"setting_key": "interface/theme/preset"}},
+      "actions": [{"type": "open_editor_settings", "tab": "General", "section": "interface/theme"}],
+      "notes": "4.5 的主题键是 interface/theme/preset（无别名映射）；Light 配色在本机实测需重启后完整生效。",
+      "sources": ["4.7-stable:editor/settings/editor_settings.cpp:606"],
+      "verification": "runtime"
+    },
+    {
+      "id": "settings.editor.shortcuts",
+      "category": "editor_settings",
+      "name_zh": "快捷键",
+      "name_en": "Shortcuts",
+      "purpose": "查看和修改编辑器自身的快捷键绑定，排查快捷键冲突。",
+      "how_to": [
+        "打开 Editor Settings 后直接切到顶部 Shortcuts 页签。",
+        "在搜索框输入动作英文名或按 Ctrl / Alt 等过滤，双击条目改绑按键。"
+      ],
+      "aliases": ["改键位", "快捷键冲突", "改编辑器快捷键", "键位设置"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Editor", "Editor Settings..."], "settings_group": "Shortcuts"},
+      "actions": [{"type": "open_editor_settings", "tab": "Shortcuts", "section": ""}],
+      "notes": "这里改的是编辑器快捷键；游戏运行时的输入动作绑定在「项目设置 → 输入映射」。",
+      "sources": ["4.7-stable:editor/settings/editor_settings_dialog.cpp:1044", "4.7-stable:editor/settings/editor_settings_dialog.cpp:595"],
+      "verification": "source"
+    },
+    {
+      "id": "settings.project.main_scene",
+      "category": "project_settings",
+      "name_zh": "主场景",
+      "name_en": "Main Scene",
+      "purpose": "指定按 F5 运行整个项目时第一个加载启动的场景。",
+      "how_to": [
+        "在 Project Settings > General 的 Application > Run 分区找 Main Scene。",
+        "点右侧文件夹按钮选一个 .tscn 场景（或在筛选框搜 main scene），改完点 Close。"
+      ],
+      "aliases": ["启动场景", "默认场景", "运行找不到主场景", "起始场景"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Application > Run"},
+      "setting_key": "application/run/main_scene",
+      "actions": [{"type": "open_project_settings", "tab": "General", "section": "application/run"}],
+      "notes": "小春只带你到这一页，不会替你指定或修改主场景文件。",
+      "sources": ["4.7-stable:core/config/project_settings.cpp:1696", "https://docs.godotengine.org/en/4.7/tutorials/editor/project_settings.html"],
+      "verification": "source",
+      "derived_from_docs": true
+    },
+    {
+      "id": "settings.project.window",
+      "category": "project_settings",
+      "name_zh": "窗口大小",
+      "name_en": "Window",
+      "purpose": "修改游戏窗口的默认分辨率、覆盖尺寸、拉伸模式与窗口模式。",
+      "how_to": [
+        "打开 Project Settings > General 的 Display > Window 分区（可搜 viewport 或 stretch）。",
+        "Viewport Width / Height 改游戏基准分辨率，Window Width Override 改实际窗口大小。"
+      ],
+      "aliases": ["改窗口大小", "分辨率", "画面拉伸", "像素风拉伸"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Display > Window"},
+      "setting_key": "display/window/size/viewport_width",
+      "actions": [{"type": "open_project_settings", "tab": "General", "section": "display/window"}],
+      "notes": "像素风拉伸常用 Stretch > Mode 设 viewport、Aspect 设 keep；具体数值由你自己填写。",
+      "sources": ["4.7-stable:core/config/project_settings.cpp:1719", "4.7-stable:core/config/project_settings.cpp:1787", "https://docs.godotengine.org/en/4.7/tutorials/editor/project_settings.html"],
+      "verification": "source",
+      "derived_from_docs": true
+    },
+    {
+      "id": "settings.project.renderer",
+      "category": "project_settings",
+      "name_zh": "渲染方式",
+      "name_en": "Rendering Method",
+      "purpose": "切换项目的渲染器（Forward+、Mobile 或 Compatibility）。",
+      "how_to": [
+        "在 Project Settings > General 的 Rendering > Renderer 分区找 Rendering Method。",
+        "老电脑、集显或需要兼容低端设备时可选 Compatibility（兼容模式）。"
+      ],
+      "aliases": ["渲染器", "兼容模式", "切换渲染器", "画面黑屏"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Rendering > Renderer"},
+      "setting_key": "rendering/renderer/rendering_method",
+      "actions": [{"type": "open_project_settings", "tab": "General", "section": "rendering/renderer"}],
+      "notes": "切渲染器可能需要重启项目运行才完全体现差异；小春不改任何设置值。",
+      "sources": ["4.7-stable:main/main.cpp:2642"],
+      "verification": "source"
+    },
+    {
+      "id": "settings.project.input_map",
+      "category": "project_settings",
+      "name_zh": "输入映射",
+      "name_en": "Input Map",
+      "purpose": "添加游戏里的输入动作，并把键盘按键、手柄按钮绑定到动作上。",
+      "how_to": [
+        "在 Project Settings 里点顶部 Input Map 页签。",
+        "在上面框里输入动作名点 Add 添加，再点动作右侧加号绑定按键。"
+      ],
+      "aliases": ["按键绑定", "改游戏按键", "加输入动作"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Input Map"},
+      "actions": [{"type": "open_project_settings", "tab": "Input Map", "section": ""}],
+      "notes": "这里管游戏运行时 InputMap，不是编辑器快捷键（后者在 Editor Settings > Shortcuts）。",
+      "sources": ["4.7-stable:editor/settings/project_settings_editor.cpp:820", "https://docs.godotengine.org/en/4.7/tutorials/editor/project_settings.html"],
+      "verification": "source",
+      "derived_from_docs": true
+    },
+    {
+      "id": "settings.project.autoload",
+      "category": "project_settings",
+      "name_zh": "自动加载",
+      "name_en": "Autoload",
+      "purpose": "把脚本或场景注册成游戏启动时自动加载的全局单例（Autoload）。",
+      "how_to": [
+        "在 Project Settings 里点顶部 Globals 页签，再选内层 Autoload 子页签。",
+        "选脚本或场景文件、填单例名称后点 Add；删除时选中已有行点移除按钮。"
+      ],
+      "aliases": ["全局单例", "单例脚本", "全局脚本"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Globals > Autoload"},
+      "actions": [{"type": "open_project_settings", "tab": "Globals", "section": "Autoload"}],
+      "notes": "自动加载会影响项目启动时创建的节点；小春只带你到这页，不替你增删。",
+      "sources": ["4.7-stable:editor/settings/project_settings_editor.cpp:830", "https://docs.godotengine.org/en/4.7/tutorials/editor/project_settings.html"],
+      "verification": "source",
+      "derived_from_docs": true
+    },
+    {
+      "id": "settings.project.physics",
+      "category": "project_settings",
+      "name_zh": "物理设置",
+      "name_en": "Physics",
+      "purpose": "调整物理模拟参数，比如 2D/3D 重力和物理帧率。",
+      "how_to": [
+        "在 General 分区树选 Physics（或 2D 子分区）找 Default Gravity（默认 980）。",
+        "物理帧率在 Physics > Common > Physics Ticks Per Second（默认 60），也可搜 gravity。"
+      ],
+      "aliases": ["重力", "下落太快", "物理速度", "物理帧率"],
+      "navigation": "bring",
+      "entry": {"menu_path": ["Project", "Project Settings..."], "settings_group": "Physics"},
+      "setting_key": "physics/2d/default_gravity",
+      "actions": [{"type": "open_project_settings", "tab": "General", "section": "physics/2d"}],
+      "notes": "重力单位是像素每二次方秒；觉得物体下落太快通常先调小 Default Gravity。",
+      "sources": ["4.7-stable:servers/physics_2d/physics_server_2d.cpp:907", "4.7-stable:main/main.cpp:2247"],
+      "verification": "source"
+    },
+    {
+      "id": "guide.viewport_2d",
+      "category": "context",
+      "name_zh": "2D 视口工具",
+      "name_en": "2D Viewport Tools",
+      "purpose": "在 2D 场景里选择、移动、旋转、缩放节点，以及控制网格与吸附。",
+      "how_to": [
+        "先切到 2D 主屏（Ctrl+F1）并在场景树选中节点，再点画布上方工具栏图标。",
+        "常用键：Q 选择、W 移动、E 旋转、R 缩放、F 居中选中项；Ctrl+' 切换网格显示。"
+      ],
+      "aliases": ["2d 移动工具", "2d 旋转", "网格吸附", "画布操作"],
+      "navigation": "guide_only",
+      "guide_reason": "context",
+      "entry": {"shortcut_text": "Q 选择 · W 移动 · E 旋转 · R 缩放"},
+      "shortcuts": {"default": "Q / W / E / R"},
+      "notes": "快捷键要先让 2D 画布获得焦点；小春不替你模拟按键或移动节点。",
+      "sources": ["4.7-stable:editor/scene/canvas_item_editor_plugin.cpp:5781"],
+      "verification": "source"
+    },
+    {
+      "id": "guide.viewport_3d",
+      "category": "context",
+      "name_zh": "3D 视口工具",
+      "name_en": "3D Viewport Tools",
+      "purpose": "在 3D 场景里选择、移动、旋转、缩放物体，以及切换坐标系和相机操作。",
+      "how_to": [
+        "先切到 3D 主屏（Ctrl+F2）并在场景树选中一个 3D 节点。",
+        "常用键：V 选择（4.5 为 Q）、W 移动、E 旋转、R 缩放、F 聚焦选中物体、T 切换局部坐标。"
+      ],
+      "aliases": ["3d 操作杆", "变换工具", "相机移动", "blender 键位"],
+      "navigation": "guide_only",
+      "guide_reason": "context",
+      "entry": {"shortcut_text": "V 选择 · W 移动 · E 旋转 · R 缩放"},
+      "shortcuts": {"default": "V / W / E / R"},
+      "version_overrides": {"4.5": {"shortcut_text": "Q 选择 · W 移动 · E 旋转 · R 缩放"}},
+      "notes": "4.6 起选择模式从 Q 改为 V、Q 让给变换模式；快捷键依赖 3D 视口焦点。",
+      "sources": ["4.7-stable:editor/scene/3d/node_3d_editor_plugin.cpp:10544"],
+      "verification": "source"
+    },
+    {
+      "id": "guide.script_editor",
+      "category": "context",
+      "name_zh": "脚本编辑器操作",
+      "name_en": "Script Editor",
+      "purpose": "在脚本代码区里查找替换、跳转到指定行或单独运行当前脚本。",
+      "how_to": [
+        "先在 Script 主屏打开一个脚本，并让输入光标停在代码区里。",
+        "查找 Ctrl+F、替换 Ctrl+R、跳转到行 Ctrl+G（4.5 为 Ctrl+L）、运行当前脚本 Ctrl+Shift+X。"
+      ],
+      "aliases": ["跳转到行", "代码查找", "查找替换", "运行当前脚本"],
+      "navigation": "guide_only",
+      "guide_reason": "context",
+      "entry": {"shortcut_text": "查找 Ctrl+F · 跳行 Ctrl+G"},
+      "version_overrides": {"4.5": {"shortcut_text": "查找 Ctrl+F · 跳行 Ctrl+L"}},
+      "notes": "快捷键依赖脚本代码区焦点；4.5 的跳行键是 Ctrl+L，4.6 起改为 Ctrl+G。",
+      "sources": ["4.7-stable:editor/script/script_text_editor.cpp:2663"],
+      "verification": "source"
+    }
+  ]
+}

@@ -36,5 +36,6 @@
   "opencode_data_notice": "每次提问会发送：问句、锚点位置、附近最多 7 行代码、最近不超过 5 条动作名，发给你本机已登录的 opencode 桌面端。不发截图、场景树、整份脚本或其它记录。",
   "opencode_local_unverified": "运行时来源：本地来源 · 未校验",
   "opencode_path_fallback": "自定义路径无效，已回退托管副本",
-  "restart_runtime": "重启运行时"
+  "restart_runtime": "重启运行时",
+  "shortcut_finder": "找功能"
 }
