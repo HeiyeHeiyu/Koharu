@@ -4,6 +4,21 @@ import assert from "node:assert/strict";
 import { createRequestTracker } from "../../addons/koharu/opencode-plugin/src/tracker.js";
 import { runAsk } from "../../addons/koharu/opencode-plugin/src/ask_runner.js";
 import { createBridgeConnection } from "../../addons/koharu/opencode-plugin/src/connection.js";
+import { createTurnRouter } from "../../addons/koharu/opencode-plugin/src/turn_router.js";
+
+function withTimeout(promise, ms = 500) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`test timeout after ${ms}ms`)), ms);
+    }),
+  ]);
+}
+
+function flushMicrotasks() {
+  return Promise.resolve().then(() => Promise.resolve()).then(() => Promise.resolve());
+}
 
 function makeFakeSession(overrides = {}) {
   const calls = { get: [], list: [], create: [], switchAgent: [], prompt: [], interrupt: [], context: [] };
@@ -129,10 +144,7 @@ describe("runAsk session priority, rebuild retry and plan read-only posture", ()
     assert.equal(res.sessionId, "ses_latest");
     assert.equal(calls.get.length, 0);
 
-    const second = makeFakeSession({
-      list: async () => ({ data: [] }),
-    });
-    // Note: second uses default list unless overridden on returned session object
+    const second = makeFakeSession();
     second.session.list = async (input) => {
       second.calls.list.push(input);
       return { data: [] };
@@ -173,6 +185,73 @@ describe("runAsk session priority, rebuild retry and plan read-only posture", ()
     const res = await runAsk({ request_id: "r", prompt: "问" }, { ...baseDeps, session });
     assert.deepEqual(res, { ok: false, code: "quota_exceeded" });
     assert.equal(promptCalls, 1);
+  });
+
+  it("never misses a terminal event emitted synchronously inside session.prompt", async () => {
+    const router = createTurnRouter();
+    const { session } = makeFakeSession();
+    session.prompt = async (input) => {
+      // 模拟极快回合：prompt RPC 还没返回就发出了终态事件
+      router.handleEvent({ type: "session.execution.succeeded", data: { sessionID: input.sessionID } });
+      return { id: "inbox" };
+    };
+    const res = await withTimeout(
+      runAsk(
+        { request_id: "r", prompt: "快问" },
+        { ...baseDeps, session, waitTurn: (sid, opts) => router.waitTurn(sid, opts) },
+      ),
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.text, "默认新回答");
+  });
+
+  it("ignores stale terminal idle before our user message / answer exists and waits for real turn", async () => {
+    let waitCalls = 0;
+    const { session, setContextQueue } = makeFakeSession();
+    // 第一次终态后还没有新 user / assistant 消息（上一轮残留 idle），第二次才有本轮新回答
+    setContextQueue([
+      [{ id: "old_u", type: "user", text: "上一轮" }],
+      [{ id: "old_u", type: "user", text: "上一轮" }],
+      [
+        { id: "old_u", type: "user", text: "上一轮" },
+        { id: "new_a", type: "assistant", content: [{ type: "text", text: "本轮答案" }], finish: "stop" },
+      ],
+    ]);
+    const fakeWait = async () => {
+      waitCalls++;
+      return waitCalls === 1 ? { outcome: "idle" } : { outcome: "succeeded" };
+    };
+    const res = await withTimeout(
+      runAsk({ request_id: "r", prompt: "本轮" }, { ...baseDeps, session, waitTurn: fakeWait }),
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.text, "本轮答案");
+    assert.equal(waitCalls, 2, "stale idle must trigger a re-armed waitTurn");
+  });
+
+  it("races a hanging session.prompt against cancellation and returns promptly", async () => {
+    const { session } = makeFakeSession();
+    session.prompt = () => new Promise(() => {}); // 永远挂起
+    const ac = new AbortController();
+    const p = runAsk(
+      { request_id: "r", prompt: "挂起测试" },
+      { ...baseDeps, session, signal: ac.signal },
+    );
+    setTimeout(() => ac.abort(), 20);
+    const res = await withTimeout(p, 500);
+    assert.deepEqual(res, { cancelled: true });
+  });
+
+  it("maps Desktop-side interrupted (not our cancel) to a terminal error so Godot is not left waiting", async () => {
+    const { session, setContextQueue } = makeFakeSession();
+    setContextQueue([[], []]);
+    const res = await runAsk(
+      { request_id: "r", prompt: "问" },
+      { ...baseDeps, session, waitTurn: async () => ({ outcome: "interrupted" }) },
+    );
+    assert.equal(res.cancelled, undefined);
+    assert.equal(res.ok, false);
+    assert.equal(res.code, "agent_failed");
   });
 });
 
@@ -244,14 +323,62 @@ describe("createBridgeConnection", () => {
     }
   });
 
+  it("treats hello_ok with wrong bridge version as update_required and closes", () => {
+    const h = makeFakeSocketHarness();
+    const failures = [];
+    const conn = createBridgeConnection({
+      token: "t",
+      session: makeFakeSession().session,
+      projectDir: "/proj/a",
+      platform: "linux",
+      waitTurn: async () => ({ outcome: "succeeded" }),
+      sendRaw: h.sendRaw,
+      close: h.close,
+      onHandshakeFailure: (reason) => failures.push(reason),
+    });
+    conn.open();
+    conn.handleRaw({ type: "hello_ok", payload: { runtime: "0.1.0", bridge: 2 } });
+    assert.deepEqual(failures, ["update_required"]);
+    assert.equal(h.closeCount(), 1);
+    assert.equal(conn.isReady(), false);
+  });
+
+  it("logs ask_end metadata without prompt or answer text", async () => {
+    const h = makeFakeSocketHarness();
+    const { session } = makeFakeSession();
+    const meta = [];
+    const conn = createBridgeConnection({
+      token: "t",
+      session,
+      projectDir: "/proj/a",
+      platform: "linux",
+      waitTurn: async () => ({ outcome: "succeeded" }),
+      sendRaw: h.sendRaw,
+      close: h.close,
+      log: (event, fields) => meta.push({ event, ...fields }),
+    });
+    conn.open();
+    conn.handleRaw({ type: "hello_ok", payload: { runtime: "0.1.0", bridge: 1 } });
+    conn.handleRaw({ type: "ask", payload: { request_id: "req-meta", prompt: "秘密提示词绝不能进日志", agent: "plan" } });
+    await conn.idle();
+    const endLog = meta.find((m) => m.event === "ask_end");
+    assert.ok(endLog, "expected ask_end metadata log");
+    assert.equal(endLog.request_id, "req-meta");
+    assert.equal(typeof endLog.duration_ms, "number");
+    assert.ok(endLog.text_length > 0);
+    const serialized = JSON.stringify(meta);
+    assert.equal(serialized.includes("秘密提示词"), false);
+    assert.equal(serialized.includes("默认新回答"), false);
+    assert.equal(serialized.includes("bridge-only-token"), false);
+  });
+
   it("answers ask once, forwards session_changed only when ready, and ignores late answer after cancel", async () => {
     const h = makeFakeSocketHarness();
     let releaseTurn;
     const turnGate = new Promise((resolve) => {
       releaseTurn = resolve;
     });
-    const { session, calls, setContextQueue } = makeFakeSession();
-    const events = [];
+    const { session, calls } = makeFakeSession();
     const conn = createBridgeConnection({
       token: "t",
       session,
@@ -263,7 +390,6 @@ describe("createBridgeConnection", () => {
       },
       sendRaw: h.sendRaw,
       close: h.close,
-      onSessionChanged: (change) => events.push(change),
     });
 
     // session_changed before ready -> not sent
@@ -277,7 +403,7 @@ describe("createBridgeConnection", () => {
 
     // Normal ask round trip on its own connection below; here first test cancel path:
     conn.handleRaw({ type: "ask", id: "a1", payload: { request_id: "req-1", prompt: "秘密问句", agent: "plan" } });
-    await conn.idleMicrotasks();
+    await flushMicrotasks();
     conn.handleRaw({ type: "cancel", payload: { request_id: "req-1" } });
     releaseTurn();
     await conn.idle();

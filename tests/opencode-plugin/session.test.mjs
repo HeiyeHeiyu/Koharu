@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import {
   chooseSessionCandidate,
   extractTurnResult,
-  isSessionNotFoundError,
   isTurnTerminalEvent,
-  latestSessionFromList,
+  latestSessionItemFromList,
   sessionChangedFromEvent,
 } from "../../addons/koharu/opencode-plugin/src/session.js";
+import { isSessionNotFoundError } from "../../addons/koharu/opencode-plugin/src/bridge_protocol.js";
 
 const proj = "/proj/a";
 
@@ -48,7 +48,7 @@ describe("session resolution priority", () => {
     );
   });
 
-  it("latestSessionFromList unwraps {data:[...]} or arrays and filters project/root/archived", () => {
+  it("latestSessionItemFromList unwraps {data:[...]} or arrays and filters project/root/archived", () => {
     const list = {
       data: [
         { id: "child", parentID: "ses_latest", location: { directory: "/proj/a" }, time: {} },
@@ -58,10 +58,10 @@ describe("session resolution priority", () => {
       ],
       cursor: {},
     };
-    assert.equal(latestSessionFromList(list, proj), "ses_latest");
-    assert.equal(latestSessionFromList([latest], proj), "ses_latest");
-    assert.equal(latestSessionFromList({ data: [] }, proj), null);
-    assert.equal(latestSessionFromList(undefined, proj), null);
+    assert.deepEqual(latestSessionItemFromList(list, proj), latest);
+    assert.deepEqual(latestSessionItemFromList([latest], proj), latest);
+    assert.equal(latestSessionItemFromList({ data: [] }, proj), null);
+    assert.equal(latestSessionItemFromList(undefined, proj), null);
   });
 });
 

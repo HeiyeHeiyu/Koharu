@@ -104,7 +104,7 @@ describe("backoffMs and mapping helpers", () => {
     assert.equal(mapOpencodeError({ type: "insufficient_quota", message: "billing" }), "quota_exceeded");
     assert.equal(mapOpencodeError({ code: "session_not_found" }), "session_not_found");
     assert.equal(mapOpencodeError({ status: 404, message: "Session ses_abc does not exist" }), "session_not_found");
-    assert.equal(mapOpencodeError({ code: "ECONNREFUSED", message: "connect ECONNREFUSED 127.0.0.1" }), "unavailable");
+    assert.equal(mapOpencodeError({ code: "ECONNREFUSED", message: "connect ECONNREFUSED 127.0.0.1" }), "agent_failed");
     assert.equal(mapOpencodeError(new Error("model exploded with secret prompt")), "agent_failed");
   });
 });

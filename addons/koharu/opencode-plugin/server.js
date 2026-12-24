@@ -40,6 +40,7 @@ export default Plugin.define({
         },
       });
       service.start();
+      // service.getStatus() / service.reconnect() 供后续 #57（Koharu 接入设置页）经 RPC / 状态绑定读取与手动重连。
       return async () => {
         try {
           await service.stop();

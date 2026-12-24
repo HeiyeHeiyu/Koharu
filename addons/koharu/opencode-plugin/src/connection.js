@@ -24,9 +24,13 @@ export function createBridgeConnection({
   close,
   onReady,
   onHandshakeFailure,
+  onSession,
+  log,
+  turnBudgetMs,
+  timers,
 }) {
   const tracker = createRequestTracker();
-  const controllers = new Map(); // request_id -> { ctrl, token }
+  const controllers = new Map(); // request_id -> { ctrl, sessionId, interrupted }
   const pending = new Set();
   let helloOk = false;
   let disposed = false;
@@ -37,6 +41,15 @@ export function createBridgeConnection({
       sendRaw(obj);
     } catch {
       // 发送失败（连接将关闭）不影响 server 事件循环。
+    }
+  }
+
+  function safeLog(event, fields) {
+    if (typeof log !== "function") return;
+    try {
+      log(event, fields);
+    } catch {
+      // ignore
     }
   }
 
@@ -66,8 +79,9 @@ export function createBridgeConnection({
     if (!requestId || typeof payload.prompt !== "string") return;
     const tokenId = tracker.begin(requestId);
     if (tokenId === null) return; // 重复 request_id 忽略
+    const startedAt = Date.now();
     const ctrl = new AbortController();
-    const slot = { ctrl, token: tokenId, sessionId: "", interrupted: false };
+    const slot = { ctrl, sessionId: "", interrupted: false };
     controllers.set(requestId, slot);
 
     try {
@@ -78,9 +92,16 @@ export function createBridgeConnection({
         platform,
         signal: ctrl.signal,
         isCancelled: () => ctrl.signal.aborted || disposed,
+        turnBudgetMs,
+        timers,
         onSessionResolved: (sid) => {
           slot.sessionId = sid;
           tracker.attachSession(requestId, tokenId, sid);
+          try {
+            onSession?.(sid);
+          } catch {
+            // ignore
+          }
           // 若在 resolveSessionId 期间收到了 cancel，此时补齐中断。
           if (ctrl.signal.aborted) interruptSlot(slot);
         },
@@ -89,6 +110,7 @@ export function createBridgeConnection({
       if (!tracker.finish(requestId, tokenId)) return;
       controllers.delete(requestId);
       if (result.cancelled) return;
+      const durationMs = Date.now() - startedAt;
       if (result.ok) {
         safeSend(buildAnswer({
           requestId,
@@ -97,16 +119,47 @@ export function createBridgeConnection({
           sessionId: result.sessionId,
           messageId: result.messageId,
         }));
+        safeLog("ask_end", {
+          request_id: requestId,
+          duration_ms: durationMs,
+          text_length: result.text.length,
+          session_id: result.sessionId,
+        });
       } else {
-        safeSend(buildBridgeError({ requestId, code: result.code || "agent_failed", message: result.code || "agent_failed" }));
+        const code = result.code || "agent_failed";
+        safeSend(buildBridgeError({ requestId, code, message: code }));
+        safeLog("ask_end", {
+          request_id: requestId,
+          duration_ms: durationMs,
+          text_length: 0,
+          code,
+          ...(result.sessionId || slot.sessionId ? { session_id: result.sessionId || slot.sessionId } : {}),
+        });
       }
     } catch {
       if (tracker.finish(requestId, tokenId)) {
         controllers.delete(requestId);
         safeSend(buildBridgeError({ requestId, code: "agent_failed" }));
+        safeLog("ask_end", { request_id: requestId, duration_ms: Date.now() - startedAt, text_length: 0, code: "agent_failed" });
       }
     } finally {
       controllers.delete(requestId);
+    }
+  }
+
+  function failHandshake(reason) {
+    if (disposed) return;
+    disposed = true;
+    safeLog("bridge_handshake_failed", { code: reason === "update_required" ? "protocol_incompatible" : "rejected" });
+    try {
+      onHandshakeFailure?.(reason);
+    } catch {
+      // ignore
+    }
+    try {
+      close?.();
+    } catch {
+      // ignore
     }
   }
 
@@ -133,20 +186,14 @@ export function createBridgeConnection({
           }
           return;
         }
+        if (msg.type === "hello_ok") {
+          // hello_ok 但 bridge 协议号不符：按协议拒连并提示更新（不等握手超时）。
+          failHandshake("update_required");
+          return;
+        }
         if (msg.type === "error") {
           const code = msg.payload.code;
-          const reason = code === "protocol_incompatible" ? "update_required" : "retry";
-          disposed = true;
-          try {
-            onHandshakeFailure?.(reason);
-          } catch {
-            // ignore
-          }
-          try {
-            close?.();
-          } catch {
-            // ignore
-          }
+          failHandshake(code === "protocol_incompatible" ? "update_required" : "retry");
         }
         return;
       }
@@ -182,9 +229,6 @@ export function createBridgeConnection({
       if (disposed || !helloOk) return;
       const change = sessionChangedFromEvent(event, projectDir, platform);
       if (change) safeSend(buildSessionChanged(change.project_dir, change.session_id));
-    },
-    async idleMicrotasks() {
-      for (let i = 0; i < 12; i++) await Promise.resolve();
     },
     async idle() {
       while (pending.size > 0) {

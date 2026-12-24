@@ -1,7 +1,9 @@
 // 纯函数：bridge: 1 消息构造 / 解析、退避与错误码、finish 映射。不碰网络、文件或定时器。
 
+import pkg from "../package.json" with { type: "json" };
+
 export const BRIDGE_VERSION = 1;
-export const PLUGIN_VERSION = "0.1.0";
+export const PLUGIN_VERSION = pkg.version;
 export const BRIDGE_AGENT = "plan";
 
 export function buildHello({ token, desktopVersion, id } = {}) {
@@ -103,10 +105,11 @@ export function isSessionNotFoundError(input) {
   return status === 404 && /session/.test(text);
 }
 
+// opencode 内部错误码：runtime 只把 exact "unavailable" 当桥未连接；opencode 报错（含网络/连接失败、未登录、额度）
+// 一律不能返回 "unavailable"，否则 Godot 会误收 unavailable 而非 agent_failed。
 export function mapOpencodeError(input) {
   if (isSessionNotFoundError(input)) return "session_not_found";
   const { text, status } = errorSignals(input);
-  if (/econnrefused/.test(text) || /socket hang up/.test(text)) return "unavailable";
   if (status === 429 || /quota_exceeded|insufficient_quota|rate_limit|ratelimit|\bquota\b/.test(text)) return "quota_exceeded";
   if (
     status === 401 ||

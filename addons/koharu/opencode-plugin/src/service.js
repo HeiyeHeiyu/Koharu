@@ -2,7 +2,7 @@
 // 只通过注入的 session / eventSource / WebSocketCtor / readCandidates / timers 工作，本身不 import fs/net。
 
 import { backoffMs } from "./bridge_protocol.js";
-import { matchDiscoveryFiles } from "./discovery.js";
+import { hasBridgeVersionMismatch, matchDiscoveryFiles } from "./discovery.js";
 import { createBridgeConnection } from "./connection.js";
 import { createTurnRouter } from "./turn_router.js";
 
@@ -27,6 +27,7 @@ export function startKoharuService(options) {
     handshakeTimeoutMs = 5000,
     reconnectBaseMs = 250,
     reconnectMaxMs = 5000,
+    turnBudgetMs,
     log,
     desktopVersion,
   } = options;
@@ -34,14 +35,17 @@ export function startKoharuService(options) {
   const timers = options.timers || { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id) };
   const turnRouter = createTurnRouter();
   const eventAbort = new AbortController();
+  const sleepers = new Set(); // 每个并发退避等待各自独立的取消函数（绝不共享 timer 句柄）
+
   let stopped = false;
   let attempt = 0;
   let currentWs = null;
   let activeConn = null;
-  let sleepTimer = null;
-  let sleepWake = null;
   let loopPromise = null;
   let eventsPromise = null;
+  let status = "disconnected";
+  let lastSessionId = "";
+  let resumeSignal = null; // update_required 时停住主循环，等 reconnect() 或 stop() 唤醒
 
   function safeLog(event, fields = {}) {
     if (typeof log !== "function") return;
@@ -61,26 +65,27 @@ export function startKoharuService(options) {
     }
   }
 
+  // 独立 timer + 独立 resolve：与 eventLoop 同时退避也不会互相覆盖句柄。
   function waitDelay(ms) {
     if (stopped) return Promise.resolve();
     return new Promise((resolve) => {
-      sleepWake = () => {
-        sleepWake = null;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        timers.clearTimeout(timerId);
+        sleepers.delete(finish);
         resolve();
       };
-      sleepTimer = timers.setTimeout(() => {
-        const wake = sleepWake;
-        sleepTimer = null;
-        sleepWake = null;
-        wake?.();
-      }, ms);
+      const timerId = timers.setTimeout(finish, ms);
+      sleepers.add(finish);
     });
   }
 
   function connectCandidate(rec) {
     return new Promise((resolve) => {
       if (stopped || typeof WebSocketCtor !== "function") {
-        resolve({ becameReady: false });
+        resolve({ becameReady: false, reason: "stopped" });
         return;
       }
       const url = `ws://127.0.0.1:${rec.port}/bridge`;
@@ -88,7 +93,7 @@ export function startKoharuService(options) {
       try {
         ws = new WebSocketCtor(url);
       } catch {
-        resolve({ becameReady: false });
+        resolve({ becameReady: false, reason: "open_failed" });
         return;
       }
       currentWs = ws;
@@ -128,16 +133,21 @@ export function startKoharuService(options) {
         close: closeSocket,
         onReady: () => {
           becameReady = true;
+          status = "connected";
           if (hsTimer !== null) timers.clearTimeout(hsTimer);
           hsTimer = null;
           activeConn = conn;
           safeLog("bridge_ready", {});
         },
         onHandshakeFailure: (reason) => {
-          safeLog("bridge_handshake_failed", { reason: reason === "update_required" ? "update_required" : "rejected" });
-          if (reason === "update_required") safeLog("bridge_status", { status: "update_required" });
           finish(reason);
         },
+        onSession: (sid) => {
+          lastSessionId = sid;
+        },
+        log: safeLog,
+        turnBudgetMs,
+        timers,
       });
 
       hsTimer = timers.setTimeout(() => {
@@ -169,32 +179,61 @@ export function startKoharuService(options) {
     });
   }
 
+  function newResumeSignal() {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
   async function mainLoop() {
     while (!stopped) {
-      let candidates = [];
+      let rawFiles = [];
       try {
-        candidates = matchDiscoveryFiles(readCandidates?.() || [], projectDir, platform);
+        rawFiles = readCandidates?.() || [];
       } catch {
-        candidates = [];
+        rawFiles = [];
       }
+      const candidates = matchDiscoveryFiles(rawFiles, projectDir, platform);
 
       let reconnectedAfterReady = false;
+      let skipBackoff = false;
       for (const rec of candidates) {
         if (stopped) break;
         const result = await connectCandidate(rec);
         if (stopped) break;
+        if (result.reason === "update_required") {
+          // 协议 / 插件版本不符：停住自动重连，避免无限重试刷日志；由 reconnect()（#57 设置页入口）或重启恢复。
+          status = "update_required";
+          safeLog("bridge_status", { status: "update_required" });
+          const gate = newResumeSignal();
+          resumeSignal = gate;
+          await gate.promise;
+          if (resumeSignal === gate) resumeSignal = null;
+          attempt = 0;
+          skipBackoff = true;
+          break;
+        }
         if (result.becameReady) {
           reconnectedAfterReady = true;
           attempt = 0;
-          break; // 曾就绪的桥断开：退出本轮候选循环立即重扫发现文件（runtime 可能重启换了端口 / 文件）
+          break; // 曾就绪的桥断开：立即重扫发现文件（runtime 可能重启换了端口 / 文件）
         }
         // 未就绪失败的候选直接换列表中的下一个（跳过残留文件），全部失败再统一退避
       }
 
       if (stopped) break;
-      if (reconnectedAfterReady) continue;
+      if (reconnectedAfterReady || skipBackoff) continue;
+      if (candidates.length === 0 && hasBridgeVersionMismatch(rawFiles, projectDir, platform)) {
+        // 发现文件协议号与插件不符：标记需更新，但不连，按退避低频重扫等 runtime 升级恢复。
+        if (status !== "update_required") safeLog("bridge_status", { status: "update_required" });
+        status = "update_required";
+      } else {
+        status = "disconnected";
+        safeLog("bridge_status", { status: "disconnected" });
+      }
       const delayMs = backoffMs(attempt++, { baseMs: reconnectBaseMs, maxMs: reconnectMaxMs });
-      safeLog("bridge_status", { status: candidates.length === 0 ? "disconnected" : "retrying" });
       await waitDelay(delayMs);
     }
   }
@@ -236,22 +275,28 @@ export function startKoharuService(options) {
       loopPromise = mainLoop().catch(() => {});
       eventsPromise = eventLoop().catch(() => {});
     },
+    getStatus() {
+      return { status, sessionId: lastSessionId };
+    },
+    reconnect() {
+      if (stopped) return;
+      for (const finish of [...sleepers]) finish();
+      closeCurrentSocket();
+      if (resumeSignal) resumeSignal.resolve();
+    },
     async stop() {
-      if (stopped && loopPromise) {
-        await Promise.allSettled([loopPromise, eventsPromise]);
-        return;
-      }
       stopped = true;
       try {
         eventAbort.abort();
       } catch {
         // ignore
       }
-      if (sleepTimer !== null) timers.clearTimeout(sleepTimer);
-      sleepTimer = null;
-      const wake = sleepWake;
-      sleepWake = null;
-      wake?.();
+      for (const finish of [...sleepers]) finish();
+      if (resumeSignal) {
+        const gate = resumeSignal;
+        resumeSignal = null;
+        gate.resolve();
+      }
       closeCurrentSocket();
       activeConn?.shutdown();
       await Promise.allSettled([loopPromise, eventsPromise]);

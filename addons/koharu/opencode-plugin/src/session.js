@@ -1,9 +1,13 @@
 // 纯函数：会话解析优先级、session_changed 事件映射、回合终态判断与回答文本提取。
 
-import { mapFinishReason, mapOpencodeError, isSessionNotFoundError } from "./bridge_protocol.js";
+import { mapFinishReason, mapOpencodeError } from "./bridge_protocol.js";
 import { normalizeProjectDir, projectDirsMatch } from "./discovery.js";
 
-export { isSessionNotFoundError };
+export function unwrapArray(res) {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  return [];
+}
 
 function isUsableRootSession(session, projectDir, platform) {
   if (!session || typeof session !== "object") return false;
@@ -30,10 +34,10 @@ export function chooseSessionCandidate({ requestedSessionId, existingSession, la
   return { mode: "create" };
 }
 
-export function latestSessionFromList(listResult, projectDir, platform) {
-  const items = Array.isArray(listResult) ? listResult : Array.isArray(listResult?.data) ? listResult.data : [];
+export function latestSessionItemFromList(listResult, projectDir, platform) {
+  const items = unwrapArray(listResult);
   for (const item of items) {
-    if (isUsableRootSession(item, projectDir, platform)) return item.id;
+    if (isUsableRootSession(item, projectDir, platform)) return item;
   }
   return null;
 }

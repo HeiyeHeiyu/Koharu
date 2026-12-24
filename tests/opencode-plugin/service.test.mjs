@@ -193,10 +193,9 @@ describe("startKoharuService (in-memory fake sockets, zero real network/sleep)",
     assert.equal(good.readyState, FakeWebSocket.CLOSED);
   });
 
-  it("update_required handshake failure is logged with status and stays isolated", async () => {
+  it("update_required handshake failure stops auto-reconnect, exposes status, and reconnect() can resume", async () => {
     FakeWebSocket.instances = [];
     const stream = makeFakeEventStream();
-    const logs = [];
     const service = startKoharuService({
       projectDir: "/proj/a",
       platform: "linux",
@@ -205,18 +204,82 @@ describe("startKoharuService (in-memory fake sockets, zero real network/sleep)",
       readCandidates: () => [discFile(3001, "t", 31)],
       WebSocketCtor: FakeWebSocket,
       handshakeTimeoutMs: 1000,
-      reconnectBaseMs: 50,
-      reconnectMaxMs: 50,
-      log: (event, fields) => {
-        logs.push({ event, ...fields });
-        queueMicrotask(notify);
-      },
+      reconnectBaseMs: 5,
+      reconnectMaxMs: 10,
     });
     service.start();
     await until(() => FakeWebSocket.instances.length >= 1);
     FakeWebSocket.instances[0].emitOpen();
     FakeWebSocket.instances[0].emitMessage({ type: "error", payload: { code: "protocol_incompatible" } });
-    await until(() => logs.some((l) => l.status === "update_required"));
+    await until(() => service.getStatus().status === "update_required");
+    assert.equal(service.getStatus().status, "update_required");
+
+    // 多个微任务周期后不应产生新的 socket（不无限重连刷日志）
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.equal(FakeWebSocket.instances.length, 1, "no automatic reconnect spam after protocol_incompatible");
+
+    // #57 设置页手动重连入口可恢复扫描
+    service.reconnect();
+    await until(() => FakeWebSocket.instances.length >= 2);
     await service.stop();
+  });
+
+  it("discovery file with wrong bridge version is reported as update_required rather than plain disconnected", async () => {
+    FakeWebSocket.instances = [];
+    const wrongBridge = {
+      name: "runtime-41.json",
+      content: JSON.stringify({ port: 3101, token: "t", bridge: 2, runtime: "0.1.0", pid: 41, project_dir: "/proj/a" }),
+    };
+    const service = startKoharuService({
+      projectDir: "/proj/a",
+      platform: "linux",
+      session: makeMinimalSession(),
+      eventSource: makeFakeEventStream(),
+      readCandidates: () => [wrongBridge],
+      WebSocketCtor: FakeWebSocket,
+      reconnectBaseMs: 50,
+      reconnectMaxMs: 50,
+    });
+    service.start();
+    await until(() => service.getStatus().status === "update_required");
+    assert.equal(FakeWebSocket.instances.length, 0, "must not connect to bridge version mismatch file");
+    await service.stop();
+  });
+
+  it("mainLoop and eventLoop backoffs use independent timers so stop() never hangs", async () => {
+    FakeWebSocket.instances = [];
+    let failSubscribe = true;
+    const eventSource = {
+      subscribe() {
+        if (failSubscribe) {
+          failSubscribe = false;
+          throw new Error("simulated event stream failure");
+        }
+        return makeFakeEventStream().subscribe({ signal: undefined });
+      },
+    };
+    const service = startKoharuService({
+      projectDir: "/proj/a",
+      platform: "linux",
+      session: makeMinimalSession(),
+      eventSource,
+      readCandidates: () => [], // mainLoop 进入长退避
+      WebSocketCtor: FakeWebSocket,
+      reconnectBaseMs: 5000,
+      reconnectMaxMs: 5000,
+    });
+    service.start();
+    // 让 mainLoop 和 eventLoop 都进入各自的退避等待（旧共享 sleepTimer 会被覆盖）
+    await Promise.resolve();
+    await Promise.resolve();
+    await until(() => eventSource && !failSubscribe);
+    const stopPromise = service.stop();
+    await Promise.race([
+      stopPromise,
+      new Promise((_, reject) => {
+        const t = setTimeout(() => reject(new Error("service.stop() hung")), 300);
+        t.unref?.();
+      }),
+    ]);
   });
 });

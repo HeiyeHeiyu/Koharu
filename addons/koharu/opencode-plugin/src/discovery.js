@@ -75,9 +75,9 @@ export function projectDirsMatch(a, b, platform) {
   return na === nb;
 }
 
-export function matchDiscoveryFiles(files, projectDir, platform) {
+function parseValidEntries(files, projectDir, platform) {
   if (!Array.isArray(files)) return [];
-  const byPid = new Map();
+  const out = [];
   for (const item of files) {
     if (!item || typeof item !== "object") continue;
     const filePid = parseDiscoveryFileName(item.name);
@@ -89,23 +89,39 @@ export function matchDiscoveryFiles(files, projectDir, platform) {
       continue;
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-    if (parsed.bridge !== BRIDGE_VERSION) continue;
     if (!Number.isInteger(parsed.port) || parsed.port < 1 || parsed.port > 65535) continue;
     if (typeof parsed.token !== "string" || parsed.token.length === 0) continue;
     if (parsed.pid !== filePid) continue;
     if (typeof parsed.runtime !== "string" || parsed.runtime.length === 0) continue;
     if (!projectDirsMatch(parsed.project_dir, projectDir, platform)) continue;
-    if (!byPid.has(filePid)) {
-      byPid.set(filePid, {
+    out.push(parsed);
+  }
+  return out;
+}
+
+export function matchDiscoveryFiles(files, projectDir, platform) {
+  const byPid = new Map();
+  for (const parsed of parseValidEntries(files, projectDir, platform)) {
+    if (parsed.bridge !== BRIDGE_VERSION) continue;
+    if (!byPid.has(parsed.pid)) {
+      byPid.set(parsed.pid, {
         port: parsed.port,
         token: parsed.token,
         bridge: parsed.bridge,
         runtime: parsed.runtime,
         pid: parsed.pid,
         project_dir: normalizeProjectDir(parsed.project_dir),
-        fileName: item.name,
+        fileName: `runtime-${parsed.pid}.json`,
       });
     }
   }
   return [...byPid.values()].sort((a, b) => b.pid - a.pid);
+}
+
+// 项目目录匹配且字段有效、但 bridge 协议号不符的发现文件存在（用于区分「版本需更新」与「未就绪」）。
+export function hasBridgeVersionMismatch(files, projectDir, platform) {
+  for (const parsed of parseValidEntries(files, projectDir, platform)) {
+    if (parsed.bridge !== BRIDGE_VERSION) return true;
+  }
+  return false;
 }

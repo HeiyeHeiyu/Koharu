@@ -191,7 +191,7 @@ if ! require_node_20; then
   fail "node >= 20 is required to run opencode plugin checks (https://nodejs.org/)"
 fi
 NODE_TEST_LOG="$ROOT/.godot/check-node-test.log"
-if ! node --test tests/opencode-plugin/*.test.mjs >"$NODE_TEST_LOG" 2>&1; then
+if ! node --test --test-timeout=10000 tests/opencode-plugin/*.test.mjs >"$NODE_TEST_LOG" 2>&1; then
   tail -n 40 "$NODE_TEST_LOG" >&2
   fail "node --test failed"
 fi
