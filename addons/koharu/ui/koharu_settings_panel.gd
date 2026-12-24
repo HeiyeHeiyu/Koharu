@@ -218,11 +218,10 @@ func _build_ui(editor_theme: Theme) -> void:
 	column.add_child(cooldown_row)
 
 	column.add_child(_section_label("section_shortcuts"))
-	var shortcut_labels: Dictionary = _builder.shortcut_labels()
 	for action: String in KoharuDiagramKeys.ACTIONS:
 		var row := HBoxContainer.new()
 		var label := Label.new()
-		label.text = str(shortcut_labels.get(action, action))
+		label.text = _action_label(action)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(label)
 		var button := Button.new()
@@ -356,6 +355,8 @@ func _overlay_labels() -> PackedStringArray:
 
 
 func _action_label(action: String) -> String:
+	if action == KoharuDiagramKeys.ACTION_FINDER:
+		return _settings.copy("shortcut_finder")
 	return str(_builder.shortcut_labels().get(action, action))
 
 

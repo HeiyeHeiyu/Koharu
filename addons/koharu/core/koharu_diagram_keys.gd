@@ -17,11 +17,12 @@ const ACTION_COLLAPSE := "collapse"
 const ACTION_AUTO := "auto"
 const ACTION_QUESTION := "question"
 const ACTION_NOTEBOOK := "notebook"
+const ACTION_FINDER := "finder"
 const ACTION_NONE := ""
 
-## 判定顺序：toggle / question / notebook 开图与否都生效；其余动作只在图示展开时生效。
-const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO, ACTION_QUESTION, ACTION_NOTEBOOK]
-const ALWAYS_ACTIVE_ACTIONS := [ACTION_TOGGLE, ACTION_QUESTION, ACTION_NOTEBOOK]
+## 判定顺序：toggle / question / notebook / finder 开图与否都生效；其余动作只在图示展开时生效。
+const ACTIONS := [ACTION_TOGGLE, ACTION_NEXT, ACTION_REPLAY, ACTION_COLLAPSE, ACTION_AUTO, ACTION_QUESTION, ACTION_NOTEBOOK, ACTION_FINDER]
+const ALWAYS_ACTIVE_ACTIONS := [ACTION_TOGGLE, ACTION_QUESTION, ACTION_NOTEBOOK, ACTION_FINDER]
 
 ## 旧版在编辑器设置（快捷键页）里注册的路径；现在只用于从旧版迁移快捷键绑定并清理旧注册。
 const SHORTCUT_PATHS := {
@@ -42,6 +43,7 @@ const DEFAULT_KEY_BINDINGS := {
 	ACTION_AUTO: {"keycode": KEY_P, "ctrl": true, "alt": true, "shift": false},
 	ACTION_QUESTION: {"keycode": KEY_Q, "ctrl": true, "alt": true, "shift": false},
 	ACTION_NOTEBOOK: {"keycode": KEY_N, "ctrl": true, "alt": true, "shift": false},
+	ACTION_FINDER: {"keycode": KEY_F, "ctrl": true, "alt": true, "shift": false},
 }
 
 

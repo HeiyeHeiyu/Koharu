@@ -45,5 +45,11 @@
     "exclusive_window": "有设置或其他独占窗口开着，先关掉它，这次只指路。",
     "target_unavailable": "目标面板或分区现在找不到，给你手动入口和路径。",
     "step_failed": "做到「{step}」时停下了，已完成的保留不回滚，入口在这里。"
+  },
+  "step_labels": {
+    "main_screen": "切换主屏",
+    "open_dock": "打开面板",
+    "open_editor_settings": "打开编辑器设置",
+    "open_project_settings": "打开项目设置"
   }
 }

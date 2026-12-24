@@ -35,6 +35,20 @@ func test_default_toggle_is_ctrl_alt_k_and_works_whether_open_or_closed() -> voi
 	assert_eq(_action(_key(KEY_K, true, true, false, true, true), false), "", "key echo ignored")
 
 
+func test_finder_default_binding_is_ctrl_alt_f_and_always_active() -> void:
+	assert_eq(_action(_key(KEY_F, true, true), false), "finder")
+	assert_eq(_action(_key(KEY_F, true, true), true), "finder")
+	var events := KoharuDiagramKeys.default_events("finder")
+	assert_eq(events.size(), 1)
+	var e := events[0] as InputEventKey
+	assert_eq(e.keycode, KEY_F)
+	assert_true(e.ctrl_pressed and e.alt_pressed)
+	assert_false(e.shift_pressed or e.meta_pressed)
+	assert_eq(_action(_key(KEY_F), false), "", "plain F must not hijack typing")
+	assert_eq(_action(_key(KEY_F, true, false), false), "")
+	assert_eq(_action(_key(KEY_F, true, true, true), false), "", "Ctrl+Alt+Shift+F is not the default finder key")
+
+
 func test_diagram_keys_only_work_while_diagram_is_open() -> void:
 	assert_eq(_action(_key(KEY_SPACE), false), "")
 	assert_eq(_action(_key(KEY_R), false), "")
@@ -59,7 +73,7 @@ func test_toggle_ignores_echo_and_key_release() -> void:
 
 
 func test_default_bindings_cover_all_actions_and_paths_are_koharu_prefixed() -> void:
-	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto", "question", "notebook"])
+	assert_eq(KoharuDiagramKeys.ACTIONS, ["toggle", "next", "replay", "collapse", "auto", "question", "notebook", "finder"])
 	for action: String in KoharuDiagramKeys.ACTIONS:
 		var events := KoharuDiagramKeys.default_events(action)
 		assert_eq(events.size(), 1, "%s has a default key" % action)

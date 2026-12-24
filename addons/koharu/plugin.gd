@@ -71,6 +71,14 @@ var _replay_anchor_rect: Rect2 = Rect2()
 var _runtime_host: KoharuRuntimeHost
 var _runtime_status_key: String = ""
 
+var _finder_copy: Dictionary = {}
+var _finder_entries: Array = []
+var _finder_card: KoharuFinderCard
+var _finder_explain_card: KoharuFinderExplainCard
+var _finder_highlight: KoharuAnchorHighlight
+var _finder_navigator: KoharuGodotFinderNavigator
+var _finder_last_query: String = ""
+
 
 func _enter_tree() -> void:
 	_settings = EditorInterface.get_editor_settings()
@@ -81,6 +89,8 @@ func _enter_tree() -> void:
 	_notes_store = KoharuNotesStore.new(_editor_data_dir())
 	_question_copy = KoharuQuestionCopy.new()
 	_notebook_copy = KoharuNotebookCopy.new()
+	_finder_copy = KoharuFinderCatalog.load_copy()
+	_finder_navigator = KoharuGodotFinderNavigator.new()
 	_anchor_collector = KoharuGodotAnchorCollector.new()
 	_config = KoharuSettings.new(_editor_data_dir())
 	_config.migrate_from_editor_settings(_settings)
@@ -111,6 +121,7 @@ func _exit_tree() -> void:
 	_unmount_question_toast()
 	_close_notebook()
 	_unmount_replay_diagram()
+	_unmount_finder_nodes()
 	_settings = null
 	_unmount_diagram()
 	var base_control := EditorInterface.get_base_control()
@@ -291,6 +302,18 @@ func _input(event: InputEvent) -> void:
 			_close_question_mode()
 			get_viewport().set_input_as_handled()
 		return
+	# 找功能输入 / 候选卡：Esc 先收输入卡；再按同一快捷键也收起；其余按键留给输入框与卡片自身处理。
+	if _finder_card_open():
+		var fkey := event as InputEventKey
+		if _is_plain_escape(fkey) or KoharuDiagramKeys.action_for_bindings(fkey, false, _diagram_bindings()) == KoharuDiagramKeys.ACTION_FINDER:
+			_close_finder_card(true)
+			get_viewport().set_input_as_handled()
+		return
+	# 找功能讲解卡：Esc 路由在问句卡 / 回放 / 小本子之前。
+	if _finder_explain_open() and _is_plain_escape(event as InputEventKey):
+		_close_finder_explain()
+		get_viewport().set_input_as_handled()
+		return
 	# 回放图示打开时 Esc 先收起回放（保留小本子列表与详情）；下一次 Esc 收起小本子。
 	if _replay_diagram_visible() and _is_plain_escape(event as InputEventKey):
 		_collapse_replay()
@@ -310,6 +333,9 @@ func _input(event: InputEvent) -> void:
 		KoharuDiagramKeys.ACTION_NOTEBOOK:
 			if _toggle_notebook():
 				get_viewport().set_input_as_handled()
+		KoharuDiagramKeys.ACTION_FINDER:
+			_trigger_finder_shortcut()
+			get_viewport().set_input_as_handled()
 		KoharuDiagramKeys.ACTION_TOGGLE:
 			if _last_anchor.is_empty():
 				return
@@ -691,6 +717,7 @@ func _position_notebook_panel() -> void:
 		KoharuDiagramPlacement.MARGIN * ui_scale)
 	var rect: Rect2 = placement["rect"]
 	_notebook_panel.position = rect.position
+	_position_finder_explain_card()
 
 
 func _ensure_notebook_highlight(base_control: Control) -> KoharuAnchorHighlight:
@@ -1135,6 +1162,10 @@ func _on_editor_resized() -> void:
 		_position_replay_diagram()
 	if _notebook_highlight != null and is_instance_valid(_notebook_highlight):
 		_notebook_highlight.hide_highlight()
+	if _finder_card_open():
+		_position_finder_card()
+	if _finder_explain_open():
+		_position_finder_explain_card()
 
 
 func _unmount_diagram() -> void:
@@ -1216,6 +1247,7 @@ func _apply_settings_live(theme: Variant) -> void:
 	var ui_scale := _overlay_ui_scale()
 	_apply_question_settings_live(theme, ui_scale)
 	_apply_notebook_settings_live(theme, ui_scale)
+	_apply_finder_settings_live(theme, ui_scale)
 	if _pack == null or _corner == null or not is_instance_valid(_corner):
 		return
 	if theme is KoharuTheme:
@@ -1316,3 +1348,239 @@ func _overlay_ui_scale() -> float:
 	if _config == null:
 		return 1.0
 	return KoharuSettings.overlay_scale(EditorInterface.get_editor_scale(), _config.overlay_size_id())
+
+
+# ---------------------------------------------------------------- finder (#75)
+
+func _finder_card_open() -> bool:
+	return _finder_card != null and is_instance_valid(_finder_card) and _finder_card.visible
+
+
+func _finder_explain_open() -> bool:
+	return _finder_explain_card != null and is_instance_valid(_finder_explain_card) and _finder_explain_card.visible
+
+
+func _trigger_finder_shortcut() -> void:
+	if _finder_explain_open():
+		_close_finder_explain()
+		_open_finder_card(_finder_last_query, true)
+		return
+	_open_finder_card("", false)
+
+
+## 打开找功能输入卡（单次授权只到选定候选为止）：收起图示 / 回放 / 问句 / 已开讲解卡，
+## 小本子保持打开；主动唤出的找功能卡不受「显示小春」开关影响；不写 notes.json / settings.cfg。
+func _open_finder_card(text: String, select_all_text: bool = false) -> void:
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null or _config == null:
+		return
+	_collapse_finder_other_layers()
+	_close_finder_explain()
+	_hide_finder_highlight()
+
+	var card := _ensure_finder_card(base_control)
+	card.move_to_front()
+	card.open_input(text, select_all_text)
+	_position_finder_card()
+
+
+func _collapse_finder_other_layers() -> void:
+	if _diagram != null and is_instance_valid(_diagram) and _diagram.visible:
+		_diagram.close()
+	_close_replay()
+	if _question_overlay_active() or _question_card_active():
+		_close_question_mode()
+
+
+func _close_finder_card(restore_focus: bool = true) -> void:
+	if _finder_card != null and is_instance_valid(_finder_card):
+		_finder_card.close(restore_focus)
+
+
+func _close_finder_explain() -> void:
+	if _finder_explain_card != null and is_instance_valid(_finder_explain_card):
+		_finder_explain_card.close()
+	_hide_finder_highlight()
+
+
+func _hide_finder_highlight() -> void:
+	if _finder_highlight != null and is_instance_valid(_finder_highlight):
+		_finder_highlight.hide_highlight()
+
+
+func _ensure_finder_card(base_control: Control) -> KoharuFinderCard:
+	if _finder_card != null and is_instance_valid(_finder_card):
+		return _finder_card
+	var card := KoharuFinderCard.new()
+	card.name = "KoharuFinderCard"
+	base_control.add_child(card)
+	card.setup(_finder_copy, _ui_theme(), _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
+	card.search_requested.connect(_on_finder_search)
+	card.candidate_chosen.connect(_on_finder_candidate_chosen)
+	_finder_card = card
+	return card
+
+
+func _ensure_finder_explain_card(base_control: Control) -> KoharuFinderExplainCard:
+	if _finder_explain_card != null and is_instance_valid(_finder_explain_card):
+		return _finder_explain_card
+	var card := KoharuFinderExplainCard.new()
+	card.name = "KoharuFinderExplainCard"
+	base_control.add_child(card)
+	card.setup(_finder_copy, _ui_theme(), _font_names(), _overlay_ui_scale(), EditorInterface.get_editor_theme())
+	card.retry_requested.connect(_on_finder_retry)
+	card.close_requested.connect(_close_finder_explain)
+	_finder_explain_card = card
+	return card
+
+
+func _ensure_finder_highlight(base_control: Control) -> KoharuAnchorHighlight:
+	if _finder_highlight != null and is_instance_valid(_finder_highlight):
+		return _finder_highlight
+	var highlight := KoharuAnchorHighlight.new()
+	highlight.name = "KoharuFinderHighlight"
+	base_control.add_child(highlight)
+	highlight.setup(_ui_theme(), _font_names(), _overlay_ui_scale())
+	_finder_highlight = highlight
+	return highlight
+
+
+func _position_finder_card() -> void:
+	if not _finder_card_open():
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var ui := _overlay_ui_scale()
+	_finder_card.size = _finder_card.get_combined_minimum_size()
+	_finder_card.position = KoharuFinderPlanner.input_card_position(
+		_finder_card.size, base_control.size, 56.0 * ui, 16.0 * ui)
+
+
+func _position_finder_explain_card() -> void:
+	if not _finder_explain_open():
+		return
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var corner_rect := _corner_rect_in_base(base_control) if (_corner != null and is_instance_valid(_corner) and _corner.visible) else Rect2()
+	var nb_rect := Rect2()
+	if _notebook_panel_visible():
+		nb_rect = Rect2(_notebook_panel.position, _notebook_panel.size)
+	_finder_explain_card.size = _finder_explain_card.get_combined_minimum_size()
+	var ui := _overlay_ui_scale()
+	_finder_explain_card.position = KoharuFinderPlanner.explain_card_position(
+		_finder_explain_card.size, base_control.size, corner_rect, nb_rect, 16.0 * ui, 12.0 * ui)
+
+
+func _on_finder_search(query: String) -> void:
+	if _config == null:
+		return
+	_finder_last_query = query
+	if _finder_entries.is_empty():
+		_finder_entries = (KoharuFinderCatalog.load_catalog() as Dictionary).get("entries", [])
+	var matches := KoharuFinderCatalog.match_catalog(_finder_entries, query)
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var card := _ensure_finder_card(base_control)
+	card.show_candidates(matches, true)
+	_position_finder_card()
+	card.move_to_front()
+
+
+func _on_finder_candidate_chosen(entry: Dictionary) -> void:
+	# 选定候选 = 一次显式授权（仅本次、仅这一条本地目录 recipe）。
+	_close_finder_card(true)
+	var actions_value: Variant = entry.get("actions", [])
+	var actions: Array = actions_value if actions_value is Array else []
+	var state := _finder_navigator.preflight_state(actions) if _finder_navigator != null else {}
+	var version_str := str(Engine.get_version_info().get("string", ""))
+	var plan_data := KoharuFinderPlanner.plan(entry, version_str, state)
+	var exec_result := KoharuFinderPlanner.execute_plan(plan_data, _finder_navigator)
+	_show_finder_result(entry, exec_result)
+
+
+func _show_finder_result(entry: Dictionary, exec_result: Dictionary) -> void:
+	var base_control := EditorInterface.get_base_control()
+	if base_control == null:
+		return
+	var highlighted := false
+	var targets := KoharuFinderPlanner.highlight_targets(exec_result, entry)
+	for target: Dictionary in targets:
+		var rect := _finder_navigator.highlight_rect_for(target, base_control) if _finder_navigator != null else Rect2()
+		if rect.size.x > 0.0 and rect.size.y > 0.0:
+			var hl := _ensure_finder_highlight(base_control)
+			var label := str(entry.get("name_zh", ""))
+			hl.show_at(rect, label, false)
+			hl.move_to_front()
+			highlighted = true
+			break
+	if not highlighted:
+		_hide_finder_highlight()
+
+	var view := KoharuFinderPlanner.explain_view(entry, exec_result, _finder_copy)
+	var explain := _ensure_finder_explain_card(base_control)
+	explain.show_view(view)
+	explain.move_to_front()
+	_position_finder_explain_card()
+	var card := _finder_card
+	if card != null and is_instance_valid(card):
+		card.move_to_front()
+
+
+func _on_finder_retry() -> void:
+	_close_finder_explain()
+	_open_finder_card(_finder_last_query, true)
+
+
+func _apply_finder_settings_live(theme: Variant, ui_scale: float) -> void:
+	if _finder_card != null and is_instance_valid(_finder_card):
+		if theme is KoharuTheme:
+			_finder_card.apply_theme(theme)
+		_finder_card.set_ui_scale(ui_scale)
+		_position_finder_card()
+	if _finder_explain_card != null and is_instance_valid(_finder_explain_card):
+		if theme is KoharuTheme:
+			_finder_explain_card.apply_theme(theme)
+		_finder_explain_card.set_ui_scale(ui_scale)
+		_position_finder_explain_card()
+	if _finder_highlight != null and is_instance_valid(_finder_highlight):
+		if theme is KoharuTheme:
+			_finder_highlight.apply_theme(theme)
+		_finder_highlight.set_ui_scale(ui_scale)
+
+
+func _unmount_finder_nodes() -> void:
+	_finder_last_query = ""
+	_finder_entries = []
+	if _finder_card != null:
+		if is_instance_valid(_finder_card):
+			_finder_card.close(false)
+			if _finder_card.search_requested.is_connected(_on_finder_search):
+				_finder_card.search_requested.disconnect(_on_finder_search)
+			if _finder_card.candidate_chosen.is_connected(_on_finder_candidate_chosen):
+				_finder_card.candidate_chosen.disconnect(_on_finder_candidate_chosen)
+			_free_node(_finder_card)
+		_finder_card = null
+	if _finder_explain_card != null:
+		if is_instance_valid(_finder_explain_card):
+			_finder_explain_card.close()
+			if _finder_explain_card.retry_requested.is_connected(_on_finder_retry):
+				_finder_explain_card.retry_requested.disconnect(_on_finder_retry)
+			_free_node(_finder_explain_card)
+		_finder_explain_card = null
+	if _finder_highlight != null:
+		if is_instance_valid(_finder_highlight):
+			_finder_highlight.hide_highlight()
+			_free_node(_finder_highlight)
+		_finder_highlight = null
+	_finder_navigator = null
+	_finder_copy = {}
+
+
+static func _free_node(node: Node) -> void:
+	var parent := node.get_parent()
+	if parent != null:
+		parent.remove_child(node)
+	node.queue_free()
