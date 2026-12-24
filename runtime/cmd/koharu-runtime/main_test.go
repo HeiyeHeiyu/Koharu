@@ -346,6 +346,8 @@ func TestDiscoveryWriteFailureRefusesReadyLine(t *testing.T) {
 		"KOHARU_RUNTIME_TOKEN": token,
 		"KOHARU_PROJECT_DIR":   projectDir,
 		"LOCALAPPDATA":         blocker,
+		"XDG_STATE_HOME":       blocker,
+		"HOME":                 blocker,
 	}, "--listen", "127.0.0.1:0")
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
