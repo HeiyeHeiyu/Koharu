@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,7 +76,8 @@ type FinderExplain struct {
 	Cautions string `json:"cautions"`
 }
 
-// FinderCandidate 是归一化后的候选；ID 仅 catalog 候选非空（model 候选恒省略 id）。
+// FinderCandidate 是归一化后的候选；ID 仅 catalog 候选非空（model 候选恒省略 id）；
+// Uncertain 为 false 时按「缺省可选字段不写」省略（消费方缺省视为 false）。
 type FinderCandidate struct {
 	Source    string        `json:"source"`
 	ID        string        `json:"id,omitempty"`
@@ -83,7 +85,7 @@ type FinderCandidate struct {
 	NameEN    string        `json:"name_en"`
 	Reason    string        `json:"reason"`
 	Explain   FinderExplain `json:"explain"`
-	Uncertain bool          `json:"uncertain"`
+	Uncertain bool          `json:"uncertain,omitempty"`
 }
 
 // FinderPayload 是 output.kind = "finder" 的 payload；Candidates 恒为非 nil 切片（空时序列化为 []）。
@@ -190,18 +192,17 @@ func parseFinderEntry(raw json.RawMessage, index int) (FinderEntry, error) {
 	if err != nil {
 		return FinderEntry{}, err
 	}
-	if err := json.Unmarshal(howRaw, &e.HowTo); err != nil || len(e.HowTo) < 1 || len(e.HowTo) > 3 {
-		return FinderEntry{}, fmt.Errorf("protocol: %s.how_to must be an array of 1-3 strings", what)
+	if e.HowTo, err = decodeStringArray(howRaw, what+".how_to", 1, 3); err != nil {
+		return FinderEntry{}, err
 	}
-	// json.Unmarshal 到 []string 遇到非字符串元素会整体报错，因此到此处元素类型已保证为 string。
 	if rawNotes, ok := fields["notes"]; ok {
 		if e.Notes, err = decodeString(rawNotes, what+".notes"); err != nil {
 			return FinderEntry{}, err
 		}
 	}
 	if rawAliases, ok := fields["aliases"]; ok {
-		if err := json.Unmarshal(rawAliases, &e.Aliases); err != nil {
-			return FinderEntry{}, fmt.Errorf("protocol: %s.aliases must be an array of strings", what)
+		if e.Aliases, err = decodeStringArray(rawAliases, what+".aliases", 0, -1); err != nil {
+			return FinderEntry{}, err
 		}
 	}
 	if rawEntry, ok := fields["entry"]; ok && string(rawEntry) != "null" {
@@ -211,8 +212,8 @@ func parseFinderEntry(raw json.RawMessage, index int) (FinderEntry, error) {
 		}
 		disp := &FinderEntryDisplay{}
 		if menuRaw, ok := entryFields["menu_path"]; ok {
-			if err := json.Unmarshal(menuRaw, &disp.MenuPath); err != nil {
-				return FinderEntry{}, fmt.Errorf("protocol: %s.entry.menu_path must be an array of strings", what)
+			if disp.MenuPath, err = decodeStringArray(menuRaw, what+".entry.menu_path", 0, -1); err != nil {
+				return FinderEntry{}, err
 			}
 		}
 		if disp.PanelName, err = optionalString(entryFields, "panel_name", what+".entry"); err != nil {
@@ -241,6 +242,36 @@ func parseFinderEntry(raw json.RawMessage, index int) (FinderEntry, error) {
 		e.Shortcuts = sh
 	}
 	return e, nil
+}
+
+// decodeStringArray 严格校验字符串数组：拒绝非数组（含 null）以及数组内的 null / 非字符串元素。
+// 不用直接 Unmarshal 进 []string 的原因：Go 会把元素 null 静默解成空字符串 ""。maxItems < 0 表示不限上限。
+func decodeStringArray(raw json.RawMessage, what string, minItems, maxItems int) ([]string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, fmt.Errorf("protocol: %s must be an array of strings", what)
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(trimmed, &items); err != nil || items == nil {
+		return nil, fmt.Errorf("protocol: %s must be an array of strings", what)
+	}
+	if len(items) < minItems || (maxItems >= 0 && len(items) > maxItems) {
+		return nil, fmt.Errorf("protocol: %s has %d items, expected %d..%d", what, len(items), minItems, maxItems)
+	}
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		// Go 的 json.Unmarshal 遇到目标 string + 源 null 也会静默写成 ""，必须先看首字符是否为引号。
+		elem := bytes.TrimSpace(item)
+		if len(elem) == 0 || elem[0] != '"' {
+			return nil, fmt.Errorf("protocol: %s[%d] must be a string", what, i)
+		}
+		s, err := decodeString(item, fmt.Sprintf("%s[%d]", what, i))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
 }
 
 func optionalString(fields map[string]json.RawMessage, key, what string) (string, error) {

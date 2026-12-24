@@ -110,9 +110,21 @@ func TestParseCandidatesNormalizesCatalogModelExplainAndUncertain(t *testing.T) 
 		if !ok || len(exp) != 5 {
 			t.Errorf("candidate %d explain must have exactly 5 keys: %v", i, exp)
 		}
-		if _, ok := c["uncertain"].(bool); !ok {
-			t.Errorf("candidate %d uncertain must be JSON boolean", i)
+		if v, has := c["uncertain"]; has {
+			if _, ok := v.(bool); !ok {
+				t.Errorf("candidate %d uncertain present but not JSON boolean: %v", i, v)
+			}
 		}
+	}
+	// uncertain=false 是缺省值，按「缺省可选字段不写」省略；uncertain=true 显式输出。
+	if _, has := cs[1]["uncertain"]; has {
+		t.Errorf("model candidate with default uncertain=false must omit uncertain: %v", cs[1])
+	}
+	if cs[0]["uncertain"] != true {
+		t.Errorf("candidate 0 uncertain=true must be emitted: %v", cs[0])
+	}
+	if _, has := cs[2]["uncertain"]; has {
+		t.Errorf("candidate 2 missing uncertain in input must omit uncertain on output: %v", cs[2])
 	}
 	if stats.Candidates != 3 || stats.Catalog != 2 || stats.Model != 1 || stats.Dropped != 0 {
 		t.Errorf("stats mismatch: %+v", stats)

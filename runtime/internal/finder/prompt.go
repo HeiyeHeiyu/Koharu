@@ -3,6 +3,7 @@
 package finder
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
@@ -11,10 +12,10 @@ import (
 )
 
 const (
-	// PromptTokenBudget 是 grounding 摘要的 token 预算上限：ceil(UTF-8 字节 / 3) ≤ 4500。
-	PromptTokenBudget = 4500
-	// MaxGroundingBytes 是与 PromptTokenBudget 等价的字节上限（ceil(n/3) ≤ 4500 ⟺ n ≤ 13500）。
-	MaxGroundingBytes = PromptTokenBudget * 3
+	// promptTokenBudget 是 grounding 摘要的 token 预算上限：ceil(UTF-8 字节 / 3) ≤ 4500。
+	promptTokenBudget = 4500
+	// maxGroundingBytes 是与 promptTokenBudget 等价的字节上限（ceil(n/3) ≤ 4500 ⟺ n ≤ 13500）。
+	maxGroundingBytes = promptTokenBudget * 3
 )
 
 // findPromptTemplate 是运行时固定 prompt 模板（约束来自 #72 / #70 与票面）：
@@ -27,7 +28,7 @@ const findPromptTemplate = `你在帮用户找 Godot 编辑器里的功能界面
 - source 只能是 "catalog" 或 "model"：
   · 推荐下面功能目录摘要里已有的功能时用 "catalog"，且 id 必须原样取自摘要中的 id 字段，绝不编造 id；
   · 摘要里没有、但凭你的编辑器知识确定存在的编辑器功能用 "model"，绝对不要写 id 字段（目录外候选不得写 id）。
-- 没有把握的候选把 uncertain 设为 true（有把握可省略或为 false）；不确定就直说，不要装确定。
+- 没有把握的候选把 uncertain 设为 true（有把握可省略），并在 reason 或 explain 文案里直接写明「不确定」，不要含糊装确定。
 - 不要编造版本差异、菜单路径、面板名或快捷键；目录摘要里没写的入口细节不要硬写。
 - 候选最多 5 条，按与用户描述的相关度从高到低排序；用户描述原文没有截断，请完整理解。
 - 每条候选必须包含：
@@ -139,14 +140,18 @@ func firstSentence(steps []string) string {
 }
 
 func withinBudget(entries []protocol.FinderEntry) bool {
-	return len(marshalGrounding(entries)) <= MaxGroundingBytes
+	return len(marshalGrounding(entries)) <= maxGroundingBytes
 }
 
+// marshalGrounding 关闭 HTML 转义（不把 '>' '<' '&' 编成 6 字节 \u00XX），
+// 保证预算量的是真实 UTF-8 字节数，同时 prompt 里的菜单路径如 Scene > New Scene 原样可读。
 func marshalGrounding(entries []protocol.FinderEntry) []byte {
-	data, err := json.Marshal(entries)
-	if err != nil {
-		// FinderEntry 只含 string / []string / 嵌套 string 字段，正常不会 marshal 失败。
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(entries); err != nil {
+		// FinderEntry 只含 string / []string / 嵌套 string 字段，正常不会 encode 失败。
 		return []byte("[]")
 	}
-	return data
+	return bytes.TrimRight(buf.Bytes(), "\n")
 }

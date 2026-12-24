@@ -83,6 +83,9 @@ func test_finder_result_fixtures_match_schema_and_anchor_ref_rules() -> void:
 
 	var finder_out: Dictionary = _fixture["finder_result_message"]["payload"]["output"]
 	assert_false(finder_out.has("anchor_ref"), "finder output in fixture omits anchor_ref")
+	var fixture_candidates: Array = finder_out["payload"]["candidates"]
+	assert_false(fixture_candidates[0].has("uncertain"), "uncertain=false default is omitted per optional-field rule")
+	assert_true(bool(fixture_candidates[1].get("uncertain", false)), "uncertain=true is explicit on uncertain candidate")
 	var errors := _validate(finder_out, output_def, "finder_result")
 	assert_true(errors.is_empty(), "finder result must match output schema: %s" % str(errors))
 

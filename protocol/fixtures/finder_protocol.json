@@ -89,8 +89,7 @@
                 "entry": "顶部菜单 Scene > New Scene",
                 "how": "点 Scene 菜单再选 New Scene",
                 "cautions": "会切换当前场景页签"
-              },
-              "uncertain": false
+              }
             },
             {
               "source": "model",

@@ -23,7 +23,7 @@
 
 - **锚点**：`editor` 必填（`"godot"`，为跨编辑器留位）。精确语义来自编辑器持久状态；拿不到就落 `region` 并标 `confidence`。`recent_actions` 只是本地化动作名，不含对象与时间戳。
 - **错误分类** `error.category`：`parse_syntax` 解析/语法错误 · `undeclared_missing_member` 未声明标识符/找不到成员 · `type_mismatch` 类型不匹配 · `call_argument` 参数/调用错误 · `resource_engine` 资源加载/引擎错误 · `fallback` 通用兜底。规则与文案见 `docs/content/v1-error-copy.md`。
-- **输出**：`output.kind` 四值（`diagram` / `explain` / `steps` / `hint`）；v1 只写 `diagram`。`undoable_actions` 只在工作模式由运行时返回，未确认前不落地；v3 学习模式永不返回。
+- **输出**：`output.kind` 五值（`diagram` / `explain` / `steps` / `hint` / `finder`）；v1 只写 `diagram`。`undoable_actions` 只在工作模式由运行时返回，未确认前不落地；v3 学习模式永不返回。
 - **notes.json**：路径 `EditorPaths.get_data_dir()/koharu/notes.json`；v2 顶层 `{version: 2, records: [...]}`。**v1 旧记录**（无 `version`、无 `type`/`anchor_type`，形如 `{ "records": [ {id, anchor, theme?, beats?, created_at, project} ] }`）读时按 `memory_anchor` 兼容；写回时升级为 v2 并先备份 `notes.json.bak`。
 - **校验**：实现时可用任意 JSON Schema 2020-12 校验器按 `#/$defs/<name>` 校验；GUT 测试亦可用字段断言对照本 schema。文档里的「reserved / 预留」字段只声明不实现，不写入 v1 输出。
 

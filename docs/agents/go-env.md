@@ -50,7 +50,7 @@
 ## 找功能 `find`（#74 已落）
 
 - `/ws` 新消息 `find`（`protocol.TypeFind`）由 `protocol.ParseFind` 校验（`query` 原文不截断、`entries ≥ 1`、白名单字段进 `FinderEntry` 结构体、未知字段宽容忽略、`options.timeout_ms` 缺省 `DefaultTimeoutMS` = 60000）。
-- `internal/finder` 包：`BuildPrompt` 只序列化 `FinderEntry` 白名单（grounding 预算 `ceil(字节/3) ≤ 4500` ⟺ 字节 ≤ 13500，裁剪序 `aliases → notes → how_to 首句 → purpose` 二分截断，绝不丢条目）；`ParseCandidates` 做 catalog id 校验/名称覆盖、model 去 id、explain 五块补空、uncertain 布尔、≤5 截断，失败回 `ErrInvalidAnswer`（桥层映射 `agent_failed`；`candidates: []` 是合法无匹配）。
+- `internal/finder` 包：`BuildPrompt` 只序列化 `FinderEntry` 白名单（关闭 HTML 转义 `SetEscapeHTML(false)`，grounding 预算按真实 UTF-8 字节 `ceil(字节/3) ≤ 4500` ⟺ 字节 ≤ 13500，裁剪序 `aliases → notes → how_to 首句 → purpose` 二分截断，绝不丢条目）；`ParseCandidates` 做 catalog id 校验/名称覆盖、model 去 id、explain 五块补空、uncertain 布尔（false 缺省省略不写，true 显式输出）、≤5 截断，失败回 `ErrInvalidAnswer`（桥层映射 `agent_failed`；`candidates: []` 是合法无匹配）。
 - `bridgeHub` 同时实现 `Adapter`（`Dispatch`）与 `server.Finder`（`Find`），两者共用 `runAsk`（桥 `h.sem` 单飞兜底、`innerCancels`/`byGodot` 取消表、会话缓存与会话失效重试一次）与 `sendAsk` / `awaitBridgeReply`；`/ws` 层 `dispatch` 与 `find` 共用 `conn.active` 单飞槽、`admitRequest` / `installFlight` / `runFlight`。自定义测试 adapter 若只实现 `Adapter` 不实现 `Finder`，收到 `find` 回 `unavailable`。
 - `protocol.Output.AnchorRef` 带 `omitempty`：finder 输出 `AnchorRef` 留空即不带 `anchor_ref` 键，dispatch 的 explain/steps/hint 仍恒带。双端 fixture 在 `protocol/fixtures/finder_protocol.json`。
 

@@ -125,6 +125,12 @@ func parseAnswer(trimmed string, truncated bool) (Parsed, string) {
 	return Parsed{Kind: kindHint, Layer: LayerHint, payload: hintPayload{Text: text}}, fallbackReason(lastReason, truncated, text)
 }
 
+// ExtractUniqueJSON 导出唯一顶层 JSON 对象的提取能力，供 finder 等其它模型输出解析器复用，
+// 避免各处各抄一份字符串感知的括号配对逻辑（内部签名与行为保持不变）。
+func ExtractUniqueJSON(text string) (string, bool, string) {
+	return extractUniqueJSON(text)
+}
+
 // extractUniqueJSON 从任意文本里找顶层平衡的 JSON 对象：
 // 恰好一个且闭合才返回 found=true；出现第二个候选或括号不闭合都返回 found=false。
 func extractUniqueJSON(text string) (string, bool, string) {

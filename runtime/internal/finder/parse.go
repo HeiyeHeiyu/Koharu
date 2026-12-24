@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/HeiyeHeiyu/koharu/runtime/internal/answer"
 	"github.com/HeiyeHeiyu/koharu/runtime/internal/protocol"
 )
 
@@ -158,87 +159,11 @@ func decodeCandidateRoot(raw string) (map[string]json.RawMessage, bool) {
 	if obj, ok := rawObject([]byte(trimmed)); ok {
 		return obj, true
 	}
-	// 尝试去掉单层代码围栏后再严格解析。
-	if unfenced, ok := stripSingleFence(trimmed); ok {
-		if obj, valid := rawObject([]byte(unfenced)); valid {
-			return obj, true
-		}
+	// 复用 answer 包的字符串感知唯一顶层对象提取（同时覆盖代码围栏与前后一句话包裹的情况）；
+	// 多个 JSON 对象或不闭合一律视为解析失败，交 agent_failed。
+	candidate, found, _ := answer.ExtractUniqueJSON(trimmed)
+	if !found {
+		return nil, false
 	}
-	// 从带前后说明文字的回答里提取唯一平衡的 JSON 对象；多个候选或不闭合算失败。
-	if candidate, found := extractUniqueObject(trimmed); found {
-		return rawObject([]byte(candidate))
-	}
-	return nil, false
-}
-
-func stripSingleFence(text string) (string, bool) {
-	lines := strings.Split(text, "\n")
-	if len(lines) < 2 {
-		return "", false
-	}
-	first := strings.TrimSpace(lines[0])
-	last := strings.TrimSpace(lines[len(lines)-1])
-	if !strings.HasPrefix(first, "```") || last != "```" {
-		return "", false
-	}
-	for _, line := range lines[1 : len(lines)-1] {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			return "", false
-		}
-	}
-	return strings.Join(lines[1:len(lines)-1], "\n"), true
-}
-
-// extractUniqueObject 返回文本中唯一一个顶层平衡且闭合的 {…} 子串；出现第二个顶层对象或未闭合时 found=false。
-func extractUniqueObject(text string) (string, bool) {
-	start := -1
-	depth := 0
-	inString := false
-	escaped := false
-	candidates := 0
-	found := ""
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		if start == -1 {
-			if c == '{' {
-				candidates++
-				if candidates > 1 {
-					return "", false
-				}
-				start = i
-				depth = 1
-				inString = false
-				escaped = false
-			}
-			continue
-		}
-		if inString {
-			if escaped {
-				escaped = false
-				continue
-			}
-			if c == '\\' {
-				escaped = true
-			} else if c == '"' {
-				inString = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inString = true
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				found = text[start : i+1]
-				start = -1
-			}
-		}
-	}
-	if candidates != 1 || start != -1 || found == "" {
-		return "", false
-	}
-	return found, true
+	return rawObject([]byte(candidate))
 }

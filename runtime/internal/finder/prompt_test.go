@@ -92,9 +92,15 @@ func TestBuildPromptIncludesConstraintsAndUntruncatedQuery(t *testing.T) {
 
 	// 固定约束要点：只答编辑器功能、catalog id 取自摘要、model 不写 id、不确定直说、
 	// 不编版本差异与菜单路径、最多 5 条、source/reason/explain 五块、只读。
+	if strings.Contains(groundingJSON, `\u003e`) {
+		t.Fatal("grounding JSON must not HTML-escape '>' into \\u003e")
+	}
+	if !strings.Contains(groundingJSON, "Scene > New Scene") {
+		t.Error("grounding JSON should contain literal menu path 'Scene > New Scene'")
+	}
 	for _, want := range []string{
 		"Godot 编辑器功能", `"candidates"`, "catalog", "model", "id", "uncertain",
-		"不确定", "版本差异", "菜单路径", "5", "source", "reason", "explain",
+		"「不确定」", "版本差异", "菜单路径", "5", "source", "reason", "explain",
 		"what", "when", "entry", "how", "cautions", "guide_reason", "navigation",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -217,6 +223,30 @@ func TestBuildPromptBudgetTrimmingOrderAndNeverDropsEntries(t *testing.T) {
 	_, e5, _ := extractBlocks(t, BuildPrompt(makeReq(30, 60, 120, 200)))
 	if len(e5) != 30 {
 		t.Fatalf("extreme case must still keep all entries, got %d", len(e5))
+	}
+}
+
+func TestBuildPromptBudgetMeasuresRealUTF8BytesNotHTMLEscaped(t *testing.T) {
+	// 构造大量含 '>' 的路径：若用默认 json.Marshal 转义成 \u003e，JSON 字节数会虚高 5 倍/字符而触发误裁剪。
+	// 真实 UTF-8 下这里总量 < 13500 字节，应完整保留 aliases / notes / 原始 purpose 不做任何裁剪。
+	entries := make([]protocol.FinderEntry, 0, 25)
+	for i := 0; i < 25; i++ {
+		entries = append(entries, protocol.FinderEntry{
+			ID: fmt.Sprintf("gt.entry_%d", i), Category: "menu", NameZH: "菜单", NameEN: "Menu",
+			Navigation: "bring", Purpose: "用于 " + strings.Repeat("A > ", 10) + "路径",
+			HowTo: []string{"点击 Menu > Sub > Item 完成操作。"},
+			Notes: "保留备注", Aliases: []string{"菜单别名"},
+		})
+	}
+	groundingJSON, out, _ := extractBlocks(t, BuildPrompt(protocol.FindRequest{Query: ">", Entries: entries}))
+	if strings.Contains(groundingJSON, `\u003e`) {
+		t.Fatal("escaped \\u003e found in grounding JSON")
+	}
+	if len(out) != 25 || out[0]["aliases"] == nil || out[0]["notes"] == nil {
+		t.Fatalf("HTML-escape inflation must not cause premature trimming: %+v", out[0])
+	}
+	if tokens := (len([]byte(groundingJSON)) + 2) / 3; tokens > 4500 {
+		t.Fatalf("budget exceeded: %d tokens (%d bytes)", tokens, len(groundingJSON))
 	}
 }
 

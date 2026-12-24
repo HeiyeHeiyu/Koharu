@@ -337,12 +337,12 @@ func (c *conn) handleDispatch(env protocol.Envelope) {
 	req.RequestID = env.ID
 	flightCtx, cancel, f, busyID := c.installFlight(env.ID, time.Duration(req.TimeoutMS)*time.Millisecond)
 	if f == nil {
-		c.replyBusy(env.ID, busyID)
+		c.replyBusy(env.ID, busyID, protocol.TypeDispatch)
 		return
 	}
-	go c.runFlight(flightCtx, cancel, f, req.RequestID, func(ctx context.Context) (protocol.ResultPayload, error) {
+	go c.runFlight(flightCtx, cancel, f, func(ctx context.Context) (protocol.ResultPayload, error) {
 		return c.s.cfg.Adapter.Dispatch(ctx, req)
-	}, nil)
+	})
 }
 
 func (c *conn) handleFind(env protocol.Envelope) {
@@ -364,16 +364,11 @@ func (c *conn) handleFind(env protocol.Envelope) {
 	}
 	flightCtx, cancel, f, busyID := c.installFlight(env.ID, time.Duration(req.TimeoutMS)*time.Millisecond)
 	if f == nil {
-		c.replyBusy(env.ID, busyID)
+		c.replyBusy(env.ID, busyID, protocol.TypeFind)
 		return
 	}
-	go c.runFlight(flightCtx, cancel, f, req.RequestID, func(ctx context.Context) (protocol.ResultPayload, error) {
+	go c.runFlight(flightCtx, cancel, f, func(ctx context.Context) (protocol.ResultPayload, error) {
 		return finderAdapter.Find(ctx, req)
-	}, func(out protocol.ResultPayload) []logging.Field {
-		if payload, ok := out.Output.Payload.(protocol.FinderPayload); ok {
-			return []logging.Field{logging.Int("candidates", int64(len(payload.Candidates)))}
-		}
-		return nil
 	})
 }
 
@@ -393,7 +388,7 @@ func (c *conn) admitRequest(env protocol.Envelope, msgType string) bool {
 	active := c.active
 	c.flightMu.Unlock()
 	if active != nil {
-		c.replyBusy(env.ID, active.id)
+		c.replyBusy(env.ID, active.id, msgType)
 		return false
 	}
 	return true
@@ -415,9 +410,9 @@ func (c *conn) installFlight(id string, timeout time.Duration) (context.Context,
 	return ctx, cancel, f, ""
 }
 
-func (c *conn) replyBusy(id, activeID string) {
+func (c *conn) replyBusy(id, activeID, msgType string) {
 	_ = c.send(id, protocol.TypeBusy, protocol.BusyPayload{ActiveID: activeID})
-	c.s.log.Info("dispatch_busy", logging.Str("id", id))
+	c.s.log.Info(msgType+"_busy", logging.Str("id", id))
 }
 
 type adapterResult struct {
@@ -427,7 +422,8 @@ type adapterResult struct {
 
 // runFlight 不依赖 adapter 配合：work 在独立 goroutine 跑，超时 / 取消 / 连接关闭由 ctx 触发并立刻给终态，
 // 之后 adapter 迟到的返回只记一条 response_ignored 日志。dispatch 与 find 共用同一终态顺序与日志脱敏规则。
-func (c *conn) runFlight(ctx context.Context, cancel context.CancelFunc, f *flight, requestID string, work func(context.Context) (protocol.ResultPayload, error), extraResultFields func(protocol.ResultPayload) []logging.Field) {
+func (c *conn) runFlight(ctx context.Context, cancel context.CancelFunc, f *flight, work func(context.Context) (protocol.ResultPayload, error)) {
+	requestID := f.id
 	startedAt := time.Now()
 	resultCh := make(chan adapterResult, 1)
 	go func() {
@@ -508,9 +504,6 @@ func (c *conn) runFlight(ctx context.Context, cancel context.CancelFunc, f *flig
 	}
 	if msgType == protocol.TypeResult {
 		fields = append(fields, logging.Str("outcome", "result"), logging.Str("kind", kind))
-		if extraResultFields != nil {
-			fields = append(fields, extraResultFields(res.outcome)...)
-		}
 	} else {
 		fields = append(fields, logging.Str("outcome", "error"), logging.Str("code", string(code)))
 	}
