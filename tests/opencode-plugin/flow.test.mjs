@@ -242,6 +242,24 @@ describe("runAsk session priority, rebuild retry and plan read-only posture", ()
     assert.deepEqual(res, { cancelled: true });
   });
 
+  it("budget timeout actually aborts real turnRouter waiters and cleans listener", async () => {
+    const router = createTurnRouter();
+    const { session, setContextQueue } = makeFakeSession();
+    setContextQueue([[], []]); // 没有任何回答
+    const p = runAsk(
+      { request_id: "r-budget", prompt: "不回" },
+      {
+        ...baseDeps,
+        session,
+        turnBudgetMs: 40,
+        waitTurn: (sid, opts) => router.waitTurn(sid, opts),
+      },
+    );
+    const res = await withTimeout(p, 800);
+    assert.equal(res.ok, false);
+    assert.equal(router.pendingCount(), 0, "turnRouter listener must be removed after budget timeout");
+  });
+
   it("maps Desktop-side interrupted (not our cancel) to a terminal error so Godot is not left waiting", async () => {
     const { session, setContextQueue } = makeFakeSession();
     setContextQueue([[], []]);

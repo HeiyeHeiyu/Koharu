@@ -69,35 +69,36 @@ async function resolveInitialSession(session, requestedId, projectDir, platform)
   return createPlanSession(session, projectDir);
 }
 
-// 单次终态等待：超时计时到点用子 controller 取消 waitTurn（trigger turnRouter 摘除 listener），不残留悬挂监听。
-function waitTurnOnce(waitTurn, sessionId, parentSignal, budgetMs, timers) {
-  return new Promise((resolve) => {
-    const wCtrl = new AbortController();
-    let timedOut = false;
-    const onParentAbort = () => wCtrl.abort();
-    parentSignal?.addEventListener?.("abort", onParentAbort, { once: true });
-    const timerId = timers.setTimeout(() => {
-      timedOut = true;
-      wCtrl.abort();
-    }, budgetMs);
-    if (parentSignal?.aborted) wCtrl.abort();
+// 回合监听句柄：创建即注册（在 prompt 之前），自带 controller 与父 signal 桥接。
+function startTurnListen(waitTurn, sessionId, parentSignal) {
+  const ctrl = new AbortController();
+  const onParent = () => ctrl.abort();
+  parentSignal?.addEventListener?.("abort", onParent, { once: true });
+  const promise = Promise.resolve(waitTurn(sessionId, { signal: ctrl.signal })).catch(() => ({
+    outcome: "failed",
+    error: { type: "agent_failed" },
+  }));
+  return {
+    promise,
+    ctrl,
+    dispose() {
+      ctrl.abort();
+      parentSignal?.removeEventListener?.("abort", onParent);
+    },
+  };
+}
 
-    Promise.resolve(waitTurn(sessionId, { signal: wCtrl.signal })).then(
-      (value) => {
-        timers.clearTimeout(timerId);
-        parentSignal?.removeEventListener?.("abort", onParentAbort);
-        wCtrl.abort();
-        if (timedOut && !parentSignal?.aborted) resolve({ timedOut: true });
-        else resolve({ value: value || { outcome: "idle" } });
-      },
-      () => {
-        timers.clearTimeout(timerId);
-        parentSignal?.removeEventListener?.("abort", onParentAbort);
-        wCtrl.abort();
-        resolve({ value: { outcome: "failed", error: { type: "agent_failed" } } });
-      },
-    );
-  });
+async function waitOnHandle(handle, timers, budgetMs) {
+  let timedOut = false;
+  const timerId = timers.setTimeout(() => {
+    timedOut = true;
+    handle.ctrl.abort();
+  }, budgetMs);
+  const outcome = await handle.promise; // handle.ctrl.abort() 会直接解除底层 waitTurn 并摘除其 listener
+  timers.clearTimeout(timerId);
+  handle.dispose();
+  if (timedOut) return { timedOut: true };
+  return { value: outcome || { outcome: "idle" } };
 }
 
 // runAsk 成功回 {ok:true, text, finish?, sessionId, messageId}；失败回 {ok:false, code}；被本端取消回 {cancelled:true}。
@@ -126,6 +127,7 @@ export async function runAsk(ask, deps) {
     outerSignal?.addEventListener?.("abort", onOuterAbort, { once: true });
     const asignal = attemptCtrl.signal;
     const deadline = Date.now() + budgetMs;
+    let currentHandle = null;
 
     try {
       const sw = await raceWithAbort(session.switchAgent({ sessionID: sessionId, agent: BRIDGE_AGENT }), asignal);
@@ -138,8 +140,7 @@ export async function runAsk(ask, deps) {
       const beforeIds = [...beforeSet];
 
       // 先注册终态监听再发 prompt：极快回合在 prompt 返回前就发终态也绝不漏接。
-      let pendingTurn = waitTurn(sessionId, { signal: asignal });
-      Promise.resolve(pendingTurn).catch(() => {});
+      currentHandle = startTurnListen(waitTurn, sessionId, asignal);
 
       const pr = await raceWithAbort(session.prompt({ sessionID: sessionId, text: typeof ask.prompt === "string" ? ask.prompt : "" }), asignal);
       if (pr.aborted || cancelledNow()) return { cancelled: true };
@@ -147,7 +148,8 @@ export async function runAsk(ask, deps) {
       while (!cancelledNow()) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) return { ok: false, code: "agent_failed" };
-        const waited = await waitTurnOnce(() => pendingTurn, sessionId, asignal, remaining, timers);
+        const waited = await waitOnHandle(currentHandle, timers, remaining);
+        currentHandle = null;
         if (waited.timedOut || cancelledNow()) {
           return cancelledNow() ? { cancelled: true } : { ok: false, code: "agent_failed" };
         }
@@ -179,8 +181,7 @@ export async function runAsk(ask, deps) {
         }
         // 收到的是上一轮残留的 idle / 终态事件（本轮还没有新消息落盘）：重挂监听继续等本轮。
         if (cancelledNow()) return { cancelled: true };
-        pendingTurn = waitTurn(sessionId, { signal: asignal });
-        Promise.resolve(pendingTurn).catch(() => {});
+        currentHandle = startTurnListen(waitTurn, sessionId, asignal);
       }
       return { cancelled: true };
     } catch (err) {
@@ -198,6 +199,7 @@ export async function runAsk(ask, deps) {
       return { ok: false, code: code === "session_not_found" ? "agent_failed" : code };
     } finally {
       outerSignal?.removeEventListener?.("abort", onOuterAbort);
+      if (currentHandle) currentHandle.dispose();
       attemptCtrl.abort();
     }
   }

@@ -196,6 +196,7 @@ export function startKoharuService(options) {
         rawFiles = [];
       }
       const candidates = matchDiscoveryFiles(rawFiles, projectDir, platform);
+      if (status !== "update_required") status = "connecting";
 
       let reconnectedAfterReady = false;
       let skipBackoff = false;
